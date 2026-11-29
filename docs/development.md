@@ -148,6 +148,26 @@ pull requests.
 | Linux | ubuntu-latest | Installs GTK4 and runs the integration tests on Xvfb |
 | Web | ubuntu-latest | Type checks for the wasm target, DOM tests on Chrome / Firefox, and a wasm build of the Gallery |
 
+On pull requests, the `changes` job first looks at the changed files and skips
+the jobs they cannot affect. The rules live in `.github/scripts/ci-changes.sh`:
+
+- A change only under a backend crate runs that platform's jobs (and the format
+  job): `naui-macos` → macOS, `naui-windows` / `naui-winui3` → all Windows jobs,
+  `naui-gtk` → Linux, `naui-web` → Web. Helpers used by a single job map the
+  same way: `.github/actions/apt-install/` → Linux,
+  `.github/scripts/gallery-smoke.ps1` → Windows, `examples/gallery/web/` → Web.
+- A change only to `docs/`, Markdown files at the root, `LICENSE-*`, `tools/` or
+  `release.yml` runs nothing.
+- Anything else (`naui-core`, `naui`, `naui-app`, `naui-charts`, `examples/`,
+  `Cargo.toml`, `Cargo.lock`, `ci.yml`, and any path the script does not know)
+  runs every job.
+
+Pushes to `main` and manual runs always run every job, which also keeps the
+caches that pull requests restore from up to date. The required check is still
+only `CI 完了`; it compares each job's result with the decision, so a job that
+was meant to run must succeed and a job that was meant to be skipped must be
+skipped.
+
 `cargo test --workspace` is not used. `crates/naui-gtk/tests/gtk4.rs` has no cfg,
 so it breaks on platforms other than Linux. Each job specifies only the packages
 for its own platform.

@@ -30,8 +30,68 @@ env:
 # 値は直近 100 回の成功した実行の最長 (2026-10 時点) に余裕を持たせたもの。
 # 止まりやすいテストのステップには、ジョブより短い上限も付ける (最長 1.6 分)。
 jobs:
+  # PR では、変わったファイルから走らせるジョブを決める。macOS のバックエンド
+  # だけを直した PR で Windows や Linux のジョブまで待たないようにするため。
+  # 対応は .github/scripts/ci-changes.sh に書き、知らないパスは全部走らせる。
+  #
+  # main への push と手動の実行は、絞らずに全部走らせる。PR のジョブは main の
+  # キャッシュ (Swatinem/rust-cache) を引き継ぐので、main で飛ばすとそのジョブの
+  # キャッシュが古いまま残る。
+  #
+  # ワークフロー全体の on.pull_request.paths では絞らない。ワークフローが
+  # 起動しないと、必須チェックの「CI 完了」が届かず PR を merge できない。
+  changes:
+    name: 変更箇所の判定
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      fmt: ${{ steps.filter.outputs.fmt }}
+      macos: ${{ steps.filter.outputs.macos }}
+      windows: ${{ steps.filter.outputs.windows }}
+      linux: ${{ steps.filter.outputs.linux }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      # PR では、取り出すのは base へ merge したコミット (refs/pull/N/merge) で、
+      # 1 つ目の親が base の先端になる。親まで取れば、PR の差分を base の今の
+      # 先端と比べられる。
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: 走らせるジョブを決める
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          changed="$RUNNER_TEMP/changed.txt"
+          result="$RUNNER_TEMP/result.txt"
+          if [ "$EVENT" = pull_request ]; then
+            # --no-renames を付ける。移動を 1 件にまとめると、移動元のパスが一覧に出ない。
+            git diff --name-only --no-renames HEAD^1 HEAD >"$changed"
+            echo "変わったファイル: $(wc -l <"$changed") 件"
+            .github/scripts/ci-changes.sh <"$changed" >"$result"
+          else
+            .github/scripts/ci-changes.sh --all >"$result"
+          fi
+          cat "$result"
+          cat "$result" >>"$GITHUB_OUTPUT"
+          {
+            echo "### 走らせるジョブ ($EVENT)"
+            echo
+            sed 's/^/- /' "$result"
+            if [ "$EVENT" = pull_request ]; then
+              echo
+              echo "<details><summary>変わったファイル</summary>"
+              echo
+              sed 's/^/- `/; s/$/`/' "$changed"
+              echo
+              echo "</details>"
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+
   fmt:
     name: 整形と lint
+    needs: changes
+    if: ${{ needs.changes.outputs.fmt == 'true' }}
     runs-on: ubuntu-latest
     # 最長 1.2 分。
     timeout-minutes: 10
@@ -54,6 +114,8 @@ jobs:
 
   macos:
     name: macOS (AppKit)
+    needs: changes
+    if: ${{ needs.changes.outputs.macos == 'true' }}
     runs-on: macos-latest
     # 最長 2.2 分。
     timeout-minutes: 20
@@ -86,6 +148,8 @@ jobs:
 
   windows:
     name: Windows (WinUI 3)
+    needs: changes
+    if: ${{ needs.changes.outputs.windows == 'true' }}
     runs-on: windows-latest
     # テストは windows-test へ分けた。こちらはビルド・lint・ドキュメントだけで、
     # 分ける前の内訳では 4.5 分ほど。
@@ -130,6 +194,8 @@ jobs:
   # 各ランタイムで、3 つのシャードの `ok   ...` を足すと統合テストの全件になる。
   windows-test:
     name: Windows (WinUI 3) テスト (${{ matrix.label }} ${{ matrix.shard }}/3)
+    needs: changes
+    if: ${{ needs.changes.outputs.windows == 'true' }}
     runs-on: windows-latest
     # 統合テストのシャード 1 つで長くて 3.5 分ほど、準備とコンパイルを足して 6 分ほど。
     timeout-minutes: 20
@@ -211,6 +277,8 @@ jobs:
   # 増えるので、そちらも見る。
   windows-msrv:
     name: Windows (最低対応 Rust)
+    needs: changes
+    if: ${{ needs.changes.outputs.windows == 'true' }}
     runs-on: windows-latest
     # 最長 3.9 分。
     timeout-minutes: 20
@@ -241,6 +309,8 @@ jobs:
   # Windows App SDK のランタイムは導入しない。同梱物だけで動くことも確かめる。
   windows-legacy:
     name: Windows Server 2022 (ランタイム同梱、24H2 より前)
+    needs: changes
+    if: ${{ needs.changes.outputs.windows == 'true' }}
     runs-on: windows-2022
     # 最長 3.9 分。
     timeout-minutes: 20
@@ -287,6 +357,8 @@ jobs:
 
   linux:
     name: Linux (GTK4 / libadwaita)
+    needs: changes
+    if: ${{ needs.changes.outputs.linux == 'true' }}
     # ubuntu-latest にしない。latest は予告なく次の版へ移り、GTK の版が変わって
     # 描画のテストが落ちる (2026-11 に 24.04 の GTK 4.14 から 26.04 の 4.22 へ
     # 移った)。版を上げるときは、テストを直してからここを書き換える。
@@ -341,6 +413,8 @@ jobs:
 
   web:
     name: Web (wasm / DOM)
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
     runs-on: ubuntu-latest
     # 最長 2.6 分。
     timeout-minutes: 20
@@ -409,21 +483,68 @@ jobs:
 
   # ブランチの保護で必須にするのはこのジョブだけにする。ジョブを足すたびに
   # 必須チェックの設定を書き換えなくても、ここの needs へ足せば済むように。
-  # needs のどれかが失敗・取り消し・飛ばしになったら落とす (if: always() が
-  # 無いと、needs の失敗でこのジョブ自体が飛ばされ、必須チェックとしては
-  # 通ったことになってしまう)。
+  # (if: always() が無いと、needs の失敗でこのジョブ自体が飛ばされ、必須
+  # チェックとしては通ったことになってしまう)。
+  #
+  # 飛ばしたジョブも通しにするが、「飛ばしてよい」とは結果だけで決めない。
+  # 各ジョブの結果を changes の判定と突き合わせ、走らせると決めたジョブは
+  # 成功、走らせないと決めたジョブは飛ばしでなければ落とす。changes が
+  # 落ちて全部飛ばされたときや、if の出力名を打ち間違えて飛ばされたときに、
+  # 緑のまま merge できてしまわないようにするため。
+  #
+  # ジョブを足したら、needs と下の expected_key の両方へ足す。
   ci-ok:
     name: CI 完了
     if: always()
-    needs: [fmt, macos, windows, windows-test, windows-msrv, windows-legacy, linux, web]
+    needs: [changes, fmt, macos, windows, windows-test, windows-msrv, windows-legacy, linux, web]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: すべてのジョブが成功したか確かめる
+      - name: 各ジョブの結果が判定どおりか確かめる
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "結果: $RESULTS"
-          for result in $RESULTS; do
-            [ "$result" = success ] || { echo "成功していないジョブがあります" >&2; exit 1; }
+          set -euo pipefail
+          # ジョブと、そのジョブを走らせるかを決める changes の出力の名前。
+          expected_key() {
+            case "$1" in
+              fmt) echo fmt ;;
+              macos) echo macos ;;
+              windows | windows-test | windows-msrv | windows-legacy) echo windows ;;
+              linux) echo linux ;;
+              web) echo web ;;
+            esac
+          }
+
+          changes="$(jq -r '.changes.result' <<<"$NEEDS")"
+          echo "changes: $changes"
+          if [ "$changes" != success ]; then
+            echo "::error::変更箇所の判定 (changes) が成功していません: $changes"
+            exit 1
+          fi
+
+          status=0
+          for job in $(jq -r 'keys[] | select(. != "changes")' <<<"$NEEDS"); do
+            result="$(jq -r --arg job "$job" '.[$job].result' <<<"$NEEDS")"
+            key="$(expected_key "$job")"
+            if [ -z "$key" ]; then
+              echo "::error::$job を走らせるかの対応が expected_key にありません"
+              status=1
+              continue
+            fi
+            case "$(jq -r --arg key "$key" '.changes.outputs[$key] // ""' <<<"$NEEDS")" in
+              true) want=success ;;
+              false) want=skipped ;;
+              *)
+                echo "::error::changes の出力 $key がありません"
+                status=1
+                continue
+                ;;
+            esac
+            echo "$job: $result (期待: $want)"
+            if [ "$result" != "$want" ]; then
+              echo "::error::$job の結果が $result でした (期待: $want)"
+              status=1
+            fi
           done
+          exit "$status"
