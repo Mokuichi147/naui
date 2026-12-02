@@ -1,0 +1,22 @@
+[package]
+name = "wgpu-demo"
+description = "2D and 3D drawing with wgpu in a naui window through naui-wgpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "wgpu-demo"
+
+# Web でもブラウザから読み込めるよう、ライブラリとしても作る (web/build.sh)。
+[lib]
+name = "wgpu_demo"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "wgpu-demo"
+path = "src/main.rs"
+
+[dependencies]
+naui.workspace = true
+naui-wgpu.workspace = true

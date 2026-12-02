@@ -10,6 +10,7 @@ members = [
     "crates/naui",
     "crates/naui-app",
     "crates/naui-charts",
+    "crates/naui-wgpu",
     "examples/counter",
     "examples/i18n",
     "examples/todo",
@@ -25,6 +26,7 @@ members = [
     "examples/signup",
     "examples/gallery",
     "examples/charts",
+    "examples/wgpu",
 ]
 exclude = ["tools/winui3-bindgen"]
 
@@ -45,6 +47,7 @@ naui-gtk = { path = "crates/naui-gtk", version = "0.20.1" }
 naui = { path = "crates/naui", version = "0.20.1" }
 naui-app = { path = "crates/naui-app", version = "0.20.1" }
 naui-charts = { path = "crates/naui-charts", version = "0.20.1" }
+naui-wgpu = { path = "crates/naui-wgpu", version = "0.20.1" }
 
 [profile.release]
 opt-level = 3
