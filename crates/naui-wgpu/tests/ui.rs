@@ -68,7 +68,10 @@ async fn drawn(ui: &Ui, view: &GpuView, title: &str, case: &str) -> Result<bool>
     waited.map(|()| true)
 }
 
-/// Waits until the texture drawn into has the host's size in physical pixels.
+/// Waits until the texture drawn into has the host's size in physical pixels,
+/// and checks the same on the platform's side where it can be read: the
+/// `CAMetalLayer`'s `drawableSize` and `contentsScale` on macOS, the canvas's
+/// drawing buffer on the Web.
 async fn sized_to_the_host(ui: &Ui, view: &GpuView) -> Result<()> {
     let waited = testing::wait_until(ui, || {
         let expected = view.size().physical_size();
@@ -84,7 +87,31 @@ async fn sized_to_the_host(ui: &Ui, view: &GpuView) -> Result<()> {
                 view.size()
             ),
         )
-    })
+    })?;
+    let size = view.size();
+    #[cfg(target_os = "macos")]
+    {
+        let (drawable, scale) = macos::layer_size(view).expect("a CAMetalLayer");
+        assert_eq!(drawable, size.physical_size(), "{size:?}");
+        assert_eq!(scale, size.scale, "{size:?}");
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast;
+        let canvas: web_sys::HtmlCanvasElement = view
+            .host()
+            .backend()
+            .hosted_element()
+            .expect("a canvas")
+            .unchecked_into();
+        assert_eq!(
+            (canvas.width(), canvas.height()),
+            size.physical_size(),
+            "{size:?}"
+        );
+    }
+    let _ = size;
+    Ok(())
 }
 
 /// Clears to `color` on each draw.
@@ -140,6 +167,18 @@ async fn draws_at_the_physical_size(ui: Ui) -> Result<()> {
         window.close();
         return Ok(());
     }
+    // どの GPU で走ったかを残す (Linux では DMA-BUF を取り込めるかも)。
+    let gpu = view.gpu().unwrap();
+    let info = gpu.adapter.get_info();
+    println!(
+        "adapter: {} ({:?}, {:?}), VULKAN_EXTERNAL_MEMORY_DMA_BUF: {}",
+        info.name,
+        info.backend,
+        info.device_type,
+        gpu.adapter
+            .features()
+            .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF)
+    );
     sized_to_the_host(&ui, &view).await?;
     if drawn(&ui, &view, TITLE, "draws_at_the_physical_size").await? {
         assert_eq!(events.borrow().first().map(String::as_str), Some("ready"));
@@ -332,9 +371,23 @@ mod linux {
 mod macos {
     use std::cell::Cell;
 
+    use naui_wgpu::GpuView;
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSApplication, NSEventMask, NSWindowOcclusionState};
     use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSString};
+    use objc2_quartz_core::CAMetalLayer;
+
+    /// The `drawableSize` (rounded) and `contentsScale` of the view's
+    /// `CAMetalLayer`.
+    pub(super) fn layer_size(view: &GpuView) -> Option<((u32, u32), f64)> {
+        let ns_view = view.host().backend().hosted_view()?;
+        let layer = ns_view.layer()?.downcast::<CAMetalLayer>().ok()?;
+        let size = layer.drawableSize();
+        Some((
+            (size.width.round() as u32, size.height.round() as u32),
+            layer.contentsScale(),
+        ))
+    }
 
     thread_local! {
         static DELIVERING: Cell<bool> = const { Cell::new(false) };

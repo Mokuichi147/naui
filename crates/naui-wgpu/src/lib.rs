@@ -849,6 +849,9 @@ impl Inner {
                             surface.configure(&gpu.device, config);
                             self.target.configured(surface, size);
                         }
+                        // 設定し直してもまだ古いときは、大きさが動いている途中のことが
+                        // ある。このコマは飛ばして、少し後に試し直す。
+                        wgpu::CurrentSurfaceTexture::Outdated => return Ok(None),
                         _ => return Err(Error::SurfaceLost),
                     }
                 }
