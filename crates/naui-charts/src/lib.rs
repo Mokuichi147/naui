@@ -137,6 +137,11 @@ struct State {
     /// The point the tooltip shows, found again at each draw from `pointer`.
     hover: Option<Hit>,
     drag: Option<Drag>,
+    /// The ranges the axes showed when last drawn without zoom: fitted to whole
+    /// ticks, they can be wider than the data, and zooming out stops at them.
+    home: Zoom,
+    /// `on_wheel` is set on the `Canvas` (from the first `set_zoomable(true)`).
+    wheel: bool,
 }
 
 /// A drag with the primary button that zooms when it is let go.
@@ -195,10 +200,13 @@ impl ChartView {
             pointer: None,
             hover: None,
             drag: None,
+            home: Zoom::new(),
+            wheel: false,
         }));
         let handlers = Rc::new(Handlers::default());
         // 描画とポインタの閉包が状態を強く持つ。ChartView を手放しても、Canvas が
         // 窓にある限り描き続けるため (状態は Canvas を持たないので循環しない)。
+        // Canvas 自身は弱参照で持つ (強く持つと Canvas と閉包が循環して解放されない)。
         canvas.on_draw({
             let state = state.clone();
             move |painter: &mut Painter| draw(&state, painter)
@@ -206,14 +214,12 @@ impl ChartView {
         canvas.on_pointer({
             let state = state.clone();
             let handlers = handlers.clone();
-            let canvas = canvas.clone();
-            move |event| pointer(&state, &handlers, &canvas, event)
-        });
-        canvas.on_wheel({
-            let state = state.clone();
-            let handlers = handlers.clone();
-            let canvas = canvas.clone();
-            move |event| wheel(&state, &handlers, &canvas, event)
+            let weak = canvas.downgrade();
+            move |event| {
+                if let Some(canvas) = weak.upgrade() {
+                    pointer(&state, &handlers, &canvas, event);
+                }
+            }
         });
         canvas.redraw();
         Ok(ChartView {
@@ -306,6 +312,18 @@ impl ChartView {
     /// [`set_zoom`](Self::set_zoom) with [`Zoom::new`] shows the whole chart again,
     /// for a button that resets the zoom, say.
     pub fn set_zoomable(&self, zoomable: bool) {
+        // ホイールは拡大できるようになってから受ける。受けるだけで外のスクロールへの
+        // 渡り方が変わる環境 (Windows のフック) があるため。
+        if zoomable && !self.state.borrow().wheel {
+            self.state.borrow_mut().wheel = true;
+            let state = self.state.clone();
+            let handlers = self.handlers.clone();
+            let weak = self.canvas.downgrade();
+            self.canvas.on_wheel(move |event| match weak.upgrade() {
+                Some(canvas) => wheel(&state, &handlers, &canvas, event),
+                None => EventResponse::Continue,
+            });
+        }
         let mut state = self.state.borrow_mut();
         state.zoomable = zoomable;
         if !zoomable && state.drag.take().is_some() {
@@ -341,7 +359,9 @@ impl ChartView {
     }
 
     /// Called when the pointer moves onto another point, with that point, or with
-    /// `None` when it moves off the points. Not called while tooltips are off.
+    /// `None` when it moves off the points or starts a drag. Not called while
+    /// tooltips are off, nor when the chart changes or is resized under a pointer
+    /// that stays still ([`hovered`](Self::hovered) tells the point then).
     /// Setting it again replaces the previous closure.
     pub fn on_hover(&self, f: impl FnMut(Option<Hit>) + 'static) {
         *self.handlers.hover.borrow_mut() = Some(Box::new(f));
@@ -359,6 +379,13 @@ fn draw(state: &Rc<RefCell<State>>, painter: &mut Painter) {
     let (pointer, drag) = {
         let mut state = state.borrow_mut();
         state.layout = Some(layout);
+        // 拡大していない軸の範囲を覚える (y は x に合わせて変わるので、どちらも拡大していないときだけ)。
+        if zoom.x.is_none() {
+            state.home.x = Some(layout.x);
+        }
+        if !zoom.is_zoomed() {
+            state.home.y = Some(layout.y);
+        }
         (state.pointer, state.drag)
     };
     let hover = pointer.and_then(|at| chart.hit_test(&layout, at));
@@ -401,6 +428,7 @@ fn pointer(state: &Rc<RefCell<State>>, handlers: &Handlers, canvas: &Canvas, eve
                     if drag.moved {
                         // 引いている間はツールチップを出さない。
                         state.pointer = None;
+                        state.hover = None;
                         redraw = true;
                     }
                 } else if state.tooltips {
@@ -415,7 +443,7 @@ fn pointer(state: &Rc<RefCell<State>>, handlers: &Handlers, canvas: &Canvas, eve
                     state.hover = hit;
                 }
             }
-            PointerPhase::Up => {
+            PointerPhase::Up if event.button == Some(PointerButton::Primary) => {
                 if let Some(drag) = state.drag.take() {
                     if drag.moved {
                         let frame = interact::selection(layout.plot, drag.from, drag.to, drag.both);
@@ -454,34 +482,36 @@ fn wheel(
         let Some(layout) = state.layout else {
             return EventResponse::Continue;
         };
-        if !state.zoomable || !layout.plot.contains(event.point) {
+        let plot = layout.plot;
+        if !state.zoomable || !plot.contains(event.point) || plot.width <= 0.0 {
             return EventResponse::Continue;
         }
-        let full = interact::full_ranges(&state.chart);
+        let full = bounds(&state);
         let zoom = state.zoom;
+        // 今の範囲は、まだ描いていないズームがあればそれから (続けて届いても重なるように)。
+        let x_now = zoom.x.unwrap_or(layout.x);
+        let y_now = zoom.y.unwrap_or(layout.y);
         if event.modifiers.primary() && event.wheel_y != 0.0 {
             // 手前へ回す (正) と広く、奥へ回すと狭く。量に応じて指数で。
             let factor = WHEEL_ZOOM.powf(event.wheel_y / WHEEL_STEP);
-            let (x, y) = layout.to_value(event.point);
+            let x = along(x_now, (event.point.x - plot.x) / plot.width);
+            let y = along(y_now, (plot.bottom() - event.point.y) / plot.height);
             let mut next = zoom;
             next.x = full
                 .x
-                .and_then(|full| interact::scale_range(layout.x, x, factor, full));
+                .and_then(|full| interact::scale_range(x_now, x, factor, full));
             // y は、拡大していれば x と一緒に。していなければ見えている点に合わせたまま。
             if zoom.y.is_some() {
                 next.y = full
                     .y
-                    .and_then(|full| interact::scale_range(layout.y, y, factor, full));
+                    .and_then(|full| interact::scale_range(y_now, y, factor, full));
             }
             next
         } else if zoom.x.is_some() && event.wheel_x.abs() > event.wheel_y.abs() {
             // 横へのスクロールで x に沿って動かす。
-            let span = layout.x.1 - layout.x.0;
-            let delta = event.wheel_x / layout.plot.width * span;
+            let delta = event.wheel_x / plot.width * (x_now.1 - x_now.0);
             let mut next = zoom;
-            next.x = full
-                .x
-                .map(|full| interact::pan_range(layout.x, delta, full));
+            next.x = full.x.map(|full| interact::pan_range(x_now, delta, full));
             next
         } else {
             return EventResponse::Continue;
@@ -498,6 +528,25 @@ fn wheel(
         handlers.zoom(zoom);
     }
     EventResponse::Handled
+}
+
+/// The value `share` of the way along `range`.
+fn along(range: (f64, f64), share: f64) -> f64 {
+    range.0 + (range.1 - range.0) * share
+}
+
+/// How far zooming out and moving go: the data, and the ranges the axes showed
+/// without zoom, whichever reach farther.
+fn bounds(state: &State) -> Zoom {
+    let data = interact::full_ranges(&state.chart);
+    let union = |a: Option<(f64, f64)>, b: Option<(f64, f64)>| match (a, b) {
+        (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
+        (a, b) => a.or(b),
+    };
+    let mut zoom = Zoom::new();
+    zoom.x = union(data.x, state.home.x);
+    zoom.y = union(data.y, state.home.y);
+    zoom
 }
 
 impl AsWidget for ChartView {

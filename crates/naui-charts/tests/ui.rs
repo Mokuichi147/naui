@@ -22,7 +22,8 @@ naui::test_cases!(
     chart_follows_light_and_dark,
     hovering_a_point_shows_its_value,
     dragging_zooms_into_the_range,
-    the_wheel_zooms_only_with_the_primary_key
+    the_wheel_zooms_only_with_the_primary_key,
+    small_wheel_steps_add_up
 );
 
 fn sales() -> Chart {
@@ -361,6 +362,45 @@ async fn the_wheel_zooms_only_with_the_primary_key(ui: Ui) -> Result<()> {
     .await?;
     assert_eq!(wheel(WHEEL_STEP * 10.0, primary), EventResponse::Handled);
     assert_eq!(view.zoom(), Zoom::new());
+    window.close();
+    Ok(())
+}
+
+/// A trackpad's small amounts zoom in from the first one, even when the axis was
+/// widened past the data to whole ticks, and amounts that arrive before the next
+/// draw add up.
+async fn small_wheel_steps_add_up(ui: Ui) -> Result<()> {
+    let window = ui.window("chart small wheel", 480.0, 320.0)?;
+    // 12..58 は目盛りに丸めると 10..60 になる。
+    let chart = Chart::new().series(Series::scatter(
+        "Dots",
+        [(12.0, 1.0), (35.0, 3.0), (58.0, 2.0)],
+    ));
+    let view = ChartView::new(&ui, chart)?;
+    view.set_zoomable(true);
+    window.set_child(&view);
+    window.show();
+    testing::wait_until(&ui, || view.layout().is_some_and(|l| l.plot().width > 0.0)).await?;
+    let layout = view.layout().unwrap();
+    let (x0, x1) = layout.x_range();
+    assert!(x0 < 12.0 && x1 > 58.0, "{x0}..{x1}");
+    let canvas = view.canvas();
+    let primary = Modifiers {
+        control: true,
+        meta: true,
+        ..Modifiers::default()
+    };
+    let center = layout.plot().center();
+    let small = PointerEvent::wheel(center, 0.0, -4.0).modifiers(primary);
+
+    assert_eq!(canvas.send_wheel(small), EventResponse::Handled);
+    let (low, high) = view.zoom().x_range().expect("最初の少しで拡大する");
+    let first = high - low;
+    assert!(first < x1 - x0, "{first}");
+    // 描き直す前の 2 つ目も、1 つ目に重ねて効く。
+    canvas.send_wheel(small);
+    let (low, high) = view.zoom().x_range().unwrap();
+    assert!(high - low < first, "{} < {first}", high - low);
     window.close();
     Ok(())
 }

@@ -105,8 +105,7 @@ impl Chart {
     /// closest to the side (within 40 pixels), so that a line can be followed by
     /// moving along it. Points outside the plot are not reached.
     ///
-    /// It looks at every point of every series, so it takes about a millisecond
-    /// for a million points.
+    /// It looks at every point of every series.
     pub fn hit_test(&self, layout: &ChartLayout, position: Point) -> Option<Hit> {
         let plot = layout.plot;
         if plot.width <= 0.0 || plot.height <= 0.0 || !reach(plot).contains(position) {
