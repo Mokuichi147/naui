@@ -174,7 +174,7 @@ distributed.
       (a click on the Dock icon), the list of recent documents, and the Dock
       menu and Windows's jump list hang on the same registration and are
       looked at with it; the Web has none of them.
-- [ ] **Desktop notifications.** macOS needs a bundle, Linux a `.desktop` file, and
+- [x] **Desktop notifications.** macOS needs a bundle, Linux a `.desktop` file, and
       Windows registration, so the conditions for each distribution method need to
       be documented.
 
