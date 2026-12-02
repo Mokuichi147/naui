@@ -10,13 +10,19 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use naui::{testing, AsWidget, Color, DrawCommand, Paint, Result, Sizing, Theme, Ui};
-use naui_charts::{series_color, Axis, Chart, ChartView, Series};
+use naui::{
+    testing, AsWidget, Color, DrawCommand, EventResponse, Modifiers, Paint, Point, PointerButton,
+    PointerEvent, PointerPhase, Result, Sizing, Theme, Ui, WHEEL_STEP,
+};
+use naui_charts::{series_color, Axis, Chart, ChartView, Hit, Series, Zoom};
 
 naui::test_cases!(
     chart_view_draws_and_redraws,
     a_dropped_view_keeps_drawing,
-    chart_follows_light_and_dark
+    chart_follows_light_and_dark,
+    hovering_a_point_shows_its_value,
+    dragging_zooms_into_the_range,
+    the_wheel_zooms_only_with_the_primary_key
 );
 
 fn sales() -> Chart {
@@ -172,6 +178,189 @@ async fn chart_follows_light_and_dark(ui: Ui) -> Result<()> {
         dark.legend_text.is_some_and(|c| luminance(c) > 128.0),
         "{dark:?}"
     );
+    window.close();
+    Ok(())
+}
+
+/// Pointer events sent to the `Canvas` find the point under the pointer and draw a
+/// tooltip with its value; moving off the plot takes it away.
+async fn hovering_a_point_shows_its_value(ui: Ui) -> Result<()> {
+    let window = ui.window("chart hover", 480.0, 320.0)?;
+    // y の値を書くたびに記録する (目盛りとツールチップの両方)。
+    let written: Rc<RefCell<Vec<f64>>> = Rc::default();
+    let chart = sales().y_axis(Axis::new().format({
+        let written = written.clone();
+        move |value| {
+            written.borrow_mut().push(value);
+            format!("{value}")
+        }
+    }));
+    let view = ChartView::new(&ui, chart)?;
+    window.set_child(&view);
+    window.show();
+    testing::wait_until(&ui, || view.layout().is_some_and(|l| l.plot().width > 0.0)).await?;
+    let hovered: Rc<RefCell<Vec<Option<Hit>>>> = Rc::default();
+    view.on_hover({
+        let hovered = hovered.clone();
+        move |hit| hovered.borrow_mut().push(hit)
+    });
+
+    // 5 月の 1 本目の棒 (90) の根元の近く。2 本目の線の点 (110) からは遠い。
+    let layout = view.layout().unwrap();
+    assert!(!written.borrow().contains(&90.0), "{:?}", written.borrow());
+    let point = layout.to_point(1.0 - 0.2, 20.0);
+    let canvas = view.canvas();
+    canvas.send_pointer(PointerEvent::new(PointerPhase::Move, point));
+    let hit = view.hovered().expect("棒");
+    assert_eq!((hit.series, hit.index, hit.value), (0, 1, (1.0, 90.0)));
+    assert_eq!(*hovered.borrow(), [Some(hit)]);
+    // 同じ点の上で動いても、知らせは増えない。
+    canvas.send_pointer(PointerEvent::new(
+        PointerPhase::Move,
+        Point::new(point.x + 1.0, point.y),
+    ));
+    assert_eq!(hovered.borrow().len(), 1);
+    // 描き直すと、ツールチップに値 (目盛りに無い 90) が書かれる。
+    testing::wait_until(&ui, || written.borrow().contains(&90.0)).await?;
+
+    // 描画域の外へ出ると消える。
+    canvas.send_pointer(PointerEvent::new(PointerPhase::Move, Point::new(1.0, 1.0)));
+    assert_eq!(view.hovered(), None);
+    assert_eq!(*hovered.borrow(), [Some(hit), None]);
+
+    // 切ると、点の上でも出ない。
+    view.set_tooltips(false);
+    canvas.send_pointer(PointerEvent::new(PointerPhase::Move, point));
+    assert_eq!(view.hovered(), None);
+    window.close();
+    Ok(())
+}
+
+/// Dragging across the plot of a zoomable view zooms `x` into the range dragged
+/// over; without `set_zoomable` it does nothing.
+async fn dragging_zooms_into_the_range(ui: Ui) -> Result<()> {
+    let window = ui.window("chart drag", 480.0, 320.0)?;
+    let chart = Chart::new().series(Series::line("Line", (0..=100).map(f64::from)));
+    let view = ChartView::new(&ui, chart)?;
+    window.set_child(&view);
+    window.show();
+    testing::wait_until(&ui, || view.layout().is_some_and(|l| l.plot().width > 0.0)).await?;
+    let zooms: Rc<RefCell<Vec<Zoom>>> = Rc::default();
+    view.on_zoom({
+        let zooms = zooms.clone();
+        move |zoom| zooms.borrow_mut().push(zoom)
+    });
+    let canvas = view.canvas();
+    let layout = view.layout().unwrap();
+    let y = layout.plot().center().y;
+    let from = Point::new(layout.to_point(20.0, 0.0).x, y);
+    let to = Point::new(layout.to_point(40.0, 0.0).x, y);
+    let drag = |canvas: &naui::Canvas| {
+        let press = |phase| PointerEvent::new(phase, from).button(Some(PointerButton::Primary));
+        canvas.send_pointer(press(PointerPhase::Down));
+        canvas.send_pointer(PointerEvent::new(PointerPhase::Move, to));
+        canvas.send_pointer(
+            PointerEvent::new(PointerPhase::Up, to).button(Some(PointerButton::Primary)),
+        );
+    };
+
+    drag(canvas);
+    assert_eq!(view.zoom(), Zoom::new(), "set_zoomable の前は何もしない");
+
+    view.set_zoomable(true);
+    drag(canvas);
+    let zoom = view.zoom();
+    let (low, high) = zoom.x_range().expect("x を拡大");
+    assert!(
+        (low - 20.0).abs() < 0.5 && (high - 40.0).abs() < 0.5,
+        "{zoom:?}"
+    );
+    assert_eq!(zoom.y_range(), None);
+    assert_eq!(*zooms.borrow(), [zoom]);
+    testing::wait_until(&ui, || {
+        view.layout().is_some_and(|l| l.x_range() == (low, high))
+    })
+    .await?;
+    // y は見えている点に合わせる。
+    let (y_low, y_high) = view.layout().unwrap().y_range();
+    assert!(y_low >= 10.0 && y_high <= 50.0, "{y_low}..{y_high}");
+
+    // 外から全体に戻す。on_zoom は呼ばれない。
+    view.set_zoom(Zoom::new());
+    assert_eq!(zooms.borrow().len(), 1);
+    testing::wait_until(&ui, || {
+        view.layout().is_some_and(|l| l.x_range().1 >= 100.0)
+    })
+    .await?;
+
+    // 押して離しただけでは拡大しない。
+    let layout = view.layout().unwrap();
+    let at = Point::new(layout.plot().center().x, y);
+    canvas.send_pointer(
+        PointerEvent::new(PointerPhase::Down, at).button(Some(PointerButton::Primary)),
+    );
+    canvas
+        .send_pointer(PointerEvent::new(PointerPhase::Up, at).button(Some(PointerButton::Primary)));
+    assert_eq!(view.zoom(), Zoom::new());
+    window.close();
+    Ok(())
+}
+
+/// The wheel zooms only with the platform's primary key held, so that a chart in a
+/// scroll view lets the page scroll.
+async fn the_wheel_zooms_only_with_the_primary_key(ui: Ui) -> Result<()> {
+    let window = ui.window("chart wheel", 480.0, 320.0)?;
+    let chart = Chart::new().series(Series::line("Line", (0..=100).map(f64::from)));
+    let view = ChartView::new(&ui, chart)?;
+    window.set_child(&view);
+    window.show();
+    testing::wait_until(&ui, || view.layout().is_some_and(|l| l.plot().width > 0.0)).await?;
+    let canvas = view.canvas();
+    let center = view.layout().unwrap().plot().center();
+    let primary = Modifiers {
+        control: true,
+        meta: true,
+        ..Modifiers::default()
+    };
+    let wheel = |amount: f64, modifiers: Modifiers| {
+        canvas.send_wheel(PointerEvent::wheel(center, 0.0, amount).modifiers(modifiers))
+    };
+
+    // set_zoomable の前は、修飾キーがあっても外へ流す。
+    assert_eq!(wheel(-WHEEL_STEP, primary), EventResponse::Continue);
+    view.set_zoomable(true);
+    assert_eq!(
+        wheel(-WHEEL_STEP, Modifiers::default()),
+        EventResponse::Continue
+    );
+    assert_eq!(view.zoom(), Zoom::new());
+
+    // 奥へ回すと拡大する。
+    assert_eq!(wheel(-WHEEL_STEP, primary), EventResponse::Handled);
+    let (low, high) = view.zoom().x_range().expect("拡大");
+    let layout = view.layout().unwrap();
+    let (x0, x1) = layout.x_range();
+    assert!(low > x0 && high < x1, "{low}..{high} in {x0}..{x1}");
+
+    // 拡大中は横のスクロールで x に沿って動く。
+    testing::wait_until(&ui, || {
+        view.layout().is_some_and(|l| l.x_range() == (low, high))
+    })
+    .await?;
+    assert_eq!(
+        canvas.send_wheel(PointerEvent::wheel(center, 40.0, 0.0)),
+        EventResponse::Handled
+    );
+    let (moved, _) = view.zoom().x_range().unwrap();
+    assert!(moved > low, "{moved} > {low}");
+
+    // 手前へ大きく回すと全体に戻る。
+    testing::wait_until(&ui, || {
+        view.layout().is_some_and(|l| l.x_range().0 == moved)
+    })
+    .await?;
+    assert_eq!(wheel(WHEEL_STEP * 10.0, primary), EventResponse::Handled);
+    assert_eq!(view.zoom(), Zoom::new());
     window.close();
     Ok(())
 }
