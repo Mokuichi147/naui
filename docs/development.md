@@ -36,6 +36,7 @@ crates/
   naui-app       Model–View–Update structure on top of naui (optional)
   naui-charts    Line, bar and scatter charts drawn on Canvas (optional)
   naui-markdown  Markdown shown with Label, Stack and Grid (optional)
+  naui-webview   A web view on NativeHost: WKWebView, WebKitGTK, WebView2, <iframe> (optional)
 examples/
   counter        Minimal sample
   i18n           Translating an app with Fluent
@@ -47,6 +48,7 @@ examples/
   gallery        Demo of every widget, by kind
   charts         Line, bar and scatter charts with naui-charts
   markdown       A Markdown editor with a live preview, with naui-markdown
+  webview        A small browser with naui-webview
 tools/
   winui3-bindgen Tool that regenerates naui-winui3's projection from .winmd files
 ```
@@ -129,6 +131,18 @@ stacks and checks that new text builds again only the blocks that changed.
 ```sh
 cargo test -p naui-markdown
 cargo test --target wasm32-unknown-unknown -p naui-markdown --test ui
+```
+
+`naui-webview`'s `tests/ui.rs` loads HTML strings and `data:` URLs (nothing from
+the network) in each platform's real web view and waits for them to be reported
+as loaded. Linux needs WebKitGTK 6.0 (`libwebkitgtk-6.0-dev`), and Windows the
+WebView2 Runtime, which the CI runners have. The test is run only with the
+Windows App SDK runtime installed: the runtime bundled by `self-contained` does
+not include WebView2's `Microsoft.Web.WebView2.Core.dll`.
+
+```sh
+cargo test -p naui-webview
+cargo test --target wasm32-unknown-unknown -p naui-webview --test ui
 ```
 
 API compatibility with other targets can be checked with `cargo check`.
