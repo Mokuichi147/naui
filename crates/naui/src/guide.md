@@ -2058,6 +2058,43 @@ chart.on_wheel(move |event| {
 # }
 ```
 
+**The pointer's shape** over the surface is set with
+[`set_cursor`](Canvas::set_cursor), from the shapes all four platforms name
+([`CursorShape`]): the arrow (the default), the I-beam, crosshairs, the pointing
+hand, "not allowed", an open and a closed hand for dragging content, and arrows
+for resizing sideways, up and down, and from either diagonal corner. The shape is
+for the whole surface; to show one over a handle and another elsewhere, set it
+again from `on_pointer` as the pointer moves. It holds while a press that
+started on the surface lasts, so a drag that leaves the surface keeps it, and a
+change shows at once when the pointer is already there (on Windows these two have
+not been checked on a real device yet).
+
+```no_run
+# use naui::{CursorShape, PointerPhase, Result, Ui};
+# fn build(ui: &Ui) -> Result<()> {
+# let chart = ui.canvas()?;
+chart.set_cursor(CursorShape::Grab);
+// Hold the surface weakly: a clone kept in its own closure is never freed.
+let surface = chart.downgrade();
+chart.on_pointer(move |event| {
+    let Some(surface) = surface.upgrade() else { return };
+    match event.phase {
+        PointerPhase::Down => surface.set_cursor(CursorShape::Grabbing),
+        PointerPhase::Up => surface.set_cursor(CursorShape::Grab),
+        _ => {}
+    }
+});
+# Ok(())
+# }
+```
+
+| | Windows | macOS | Linux | Web |
+| --- | --- | --- | --- | --- |
+| Set with | `UIElement.ProtectedCursor` (an `InputSystemCursor`) | A cursor rect (`resetCursorRects`), and `NSCursor.set` when the pointer is already over it or a press is held | `gtk_widget_set_cursor` | CSS `cursor` |
+| `Grab` / `Grabbing` | The four-way arrow (`SizeAll`) | `openHandCursor` / `closedHandCursor` | `grab` / `grabbing` | `grab` / `grabbing` |
+
+Other widgets keep the cursors their controls choose.
+
 On the Web, the browser context menu that right-clicking opens is not shown over
 the surface (because the other three platforms' drawing surfaces have none
 either).

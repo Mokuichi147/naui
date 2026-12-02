@@ -65,6 +65,8 @@ objc2-app-kit = { version = "0.3", features = [
     "NSComboBox",
     "NSComboBoxCell",
     "NSControl",
+    # Canvas の上のポインタの形。
+    "NSCursor",
     "NSDatePicker",
     "NSDatePickerCell",
     "NSDragging",

@@ -70,8 +70,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use naui_core::{
-    Color, DrawCommand, EventResponse, Modifiers, Painter, Point, PointerButton, PointerEvent,
-    PointerPhase, Result, TextColor, WheelHandler, WHEEL_STEP,
+    Color, CursorShape, DrawCommand, EventResponse, Modifiers, Painter, Point, PointerButton,
+    PointerEvent, PointerPhase, Result, TextColor, WheelHandler, WHEEL_STEP,
 };
 use naui_winui3::ICompositionDrawingSurfaceInterop;
 use naui_winui3::Microsoft::Graphics::DirectX::{DirectXAlphaMode, DirectXPixelFormat};
@@ -79,7 +79,10 @@ use naui_winui3::Microsoft::UI::Composition::{
     CompositionDrawingSurface, CompositionStretch, SpriteVisual,
 };
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
-use naui_winui3::Microsoft::UI::Input::{PointerDeviceType, PointerPointProperties};
+use naui_winui3::Microsoft::UI::Input::{
+    InputCursor, InputSystemCursor, InputSystemCursorShape, PointerDeviceType,
+    PointerPointProperties,
+};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{Grid as XamlGrid, TextBlock};
 use naui_winui3::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview;
 use naui_winui3::Microsoft::UI::Xaml::Input::{PointerEventHandler, PointerRoutedEventArgs};
@@ -210,6 +213,8 @@ struct CanvasInner {
     root: RefCell<Option<(XamlRoot, i64)>>,
     /// The `RasterizationScale` of the last draw.
     scale: Cell<f64>,
+    /// The shape last given to `set_cursor`.
+    cursor: Cell<CursorShape>,
 }
 
 /// The visual placed over the `Grid` and the surface its brush shows.
@@ -302,6 +307,7 @@ impl Canvas {
             surface: RefCell::new(None),
             root: RefCell::new(None),
             scale: Cell::new(1.0),
+            cursor: Cell::new(CursorShape::Arrow),
         }));
         CANVASES.with(|canvases| {
             let mut canvases = canvases.borrow_mut();
@@ -614,6 +620,35 @@ impl Canvas {
         self.0.actual_size()
     }
 
+    /// The shape of the pointer while it is over the surface (and while a press that
+    /// started on it lasts). It can be changed at any time, from `on_pointer` too.
+    ///
+    /// Sets `UIElement.ProtectedCursor` on the base `Grid` to an `InputSystemCursor`
+    /// (`Arrow` clears it, so the cursor of the parent shows, which is the arrow).
+    /// The member is protected, but the projection reaches it through
+    /// `IUIElementProtected`, which every `UIElement` answers to.
+    pub fn set_cursor(&self, shape: CursorShape) {
+        self.0.cursor.set(shape);
+        let Ok(element) = self.0.native.cast::<UIElement>() else {
+            return;
+        };
+        let cursor = match system_cursor_shape(shape) {
+            Some(native) => match InputSystemCursor::Create(native)
+                .and_then(|cursor| cursor.cast::<InputCursor>())
+            {
+                Ok(cursor) => Some(cursor),
+                Err(_) => return,
+            },
+            None => None,
+        };
+        let _ = element.SetProtectedCursor(cursor.as_ref());
+    }
+
+    /// The shape last given to [`set_cursor`](Self::set_cursor) (`Arrow` at first).
+    pub fn cursor(&self) -> CursorShape {
+        self.0.cursor.get()
+    }
+
     /// Draws on the spot. **For automated tests only.**
     #[doc(hidden)]
     pub fn draw_for_test(&self) {
@@ -676,6 +711,27 @@ impl Canvas {
     pub fn native_grid(&self) -> XamlGrid {
         self.0.native.clone()
     }
+}
+
+/// The `InputSystemCursorShape` shown for `shape`. `None` for the arrow, which is
+/// what shows with no cursor set.
+///
+/// WinUI has no hand shapes, so `Grab` and `Grabbing` show the four-way arrow.
+fn system_cursor_shape(shape: CursorShape) -> Option<InputSystemCursorShape> {
+    Some(match shape {
+        CursorShape::Arrow => return None,
+        CursorShape::Text => InputSystemCursorShape::IBeam,
+        CursorShape::Crosshair => InputSystemCursorShape::Cross,
+        CursorShape::PointingHand => InputSystemCursorShape::Hand,
+        CursorShape::NotAllowed => InputSystemCursorShape::UniversalNo,
+        CursorShape::Grab | CursorShape::Grabbing => InputSystemCursorShape::SizeAll,
+        CursorShape::ResizeLeftRight => InputSystemCursorShape::SizeWestEast,
+        CursorShape::ResizeUpDown => InputSystemCursorShape::SizeNorthSouth,
+        CursorShape::ResizeTopLeftBottomRight => InputSystemCursorShape::SizeNorthwestSoutheast,
+        CursorShape::ResizeTopRightBottomLeft => InputSystemCursorShape::SizeNortheastSouthwest,
+        // 新しい形が足されたら、ここで対応する形を選ぶ。
+        _ => return None,
+    })
 }
 
 /// A painter whose text widths DirectWrite measures, as it draws them.

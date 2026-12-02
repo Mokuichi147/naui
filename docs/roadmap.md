@@ -148,7 +148,7 @@ distributed.
       separate crate. A WebView builds on `NativeHost` (`WKWebView`, WebKitGTK,
       WebView2, `<iframe>`), and a code editor is a separate crate too. None of
       them needs the core.
-- [ ] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
+- [x] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
       resized cannot show it: the cursor over a `Canvas` stays the arrow.
       `NSCursor` with cursor rects, `gtk_widget_set_cursor` and CSS `cursor`
       take a shape per view. WinUI has only `UIElement.ProtectedCursor`, which
@@ -156,6 +156,11 @@ distributed.
       projection is checked first, along with which shapes all four name
       (WinUI's `InputSystemCursorShape` is the shortest list). Other widgets
       keep the cursors their controls choose.
+      Done as `Canvas::set_cursor` with `CursorShape`. The projection reaches
+      `ProtectedCursor` through `IUIElementProtected`, which every `UIElement`
+      answers to. The shapes are the arrow, I-beam, crosshairs, pointing hand,
+      "not allowed", the open and closed hand (the four-way arrow on Windows)
+      and the four resize arrows (the diagonals need macOS 15).
 - [ ] *(drawing)* **Tooltips and zooming in `naui-charts`.** Left out of the
       first release in v0.19.0. Both are built in the crate on what `Canvas`
       already has: pointer and wheel events with modifier keys, and drawing
