@@ -309,6 +309,9 @@ enum Output {
         config: wgpu::SurfaceConfiguration,
         /// Whether `config` has been applied with a size of some area.
         configured: bool,
+        /// The display scale when it was applied (Windows shows the swap chain
+        /// scaled by its inverse).
+        scale: f64,
     },
     /// A texture handed to the platform after each draw (Linux).
     Offscreen {
@@ -357,7 +360,11 @@ struct Inner {
 /// ready, [`on_ready`](Self::on_ready) is called with it and the view draws for the
 /// first time ([`on_render`](Self::on_render)).
 ///
-/// Cloning it makes another handle to the same view.
+/// Cloning it makes another handle to the same view. The view draws as long as a
+/// handle is kept: when the last one is dropped it stops drawing and lets go of
+/// the GPU, and the native view stays in its container with the last frame. The
+/// view holds its closures, so a closure that captures a handle to its own view
+/// keeps the view alive for good.
 #[derive(Clone)]
 pub struct GpuView(Rc<Inner>);
 
@@ -636,6 +643,7 @@ async fn start(inner: &Rc<Inner>, options: Options) -> Result<Ready, Error> {
                     surface,
                     config,
                     configured: false,
+                    scale: 0.0,
                 },
                 view_format,
             )
@@ -810,12 +818,18 @@ impl Inner {
                 surface,
                 config,
                 configured,
+                scale,
             } => {
                 if !*configured || (config.width, config.height) != pixels {
                     config.width = pixels.0;
                     config.height = pixels.1;
                     surface.configure(&gpu.device, config);
                     *configured = true;
+                    *scale = size.scale;
+                    self.target.configured(surface, size);
+                } else if *scale != size.scale {
+                    // 物理画素の大きさが同じまま倍率だけ変わったとき。
+                    *scale = size.scale;
                     self.target.configured(surface, size);
                 }
                 let mut reconfigured = false;

@@ -82,17 +82,20 @@ fn add_view<S: Scene>(
     let view = GpuView::new(ui)?;
 
     let scene: Rc<RefCell<Option<S>>> = Rc::default();
-    // 使っているバックエンド (GPU が開くまでは空)。
+    // 使っているバックエンド (GPU が開くまでは空) と、最後に知らされた大きさ。
+    // view 自身をクロージャに捕まえると、view とクロージャが互いを持ち合って
+    // 解放されなくなるので、表示に要る値だけを分けて持つ。
     let backend: Rc<RefCell<String>> = Rc::default();
+    let size = Rc::new(Cell::new(view.size()));
     view.on_ready({
         let scene = scene.clone();
         let backend = backend.clone();
         let status = status.clone();
-        let view = view.clone();
+        let size = size.clone();
         move |gpu, format| {
             *scene.borrow_mut() = Some(S::new(&gpu.device, format));
             *backend.borrow_mut() = format!("{:?}", gpu.adapter.get_info().backend);
-            status.set_text(&describe(view.size(), &backend.borrow()));
+            status.set_text(&describe(size.get(), &backend.borrow()));
         }
     });
     view.on_render({
@@ -105,7 +108,10 @@ fn add_view<S: Scene>(
     });
     view.on_resize({
         let status = status.clone();
-        move |size| status.set_text(&describe(size, &backend.borrow()))
+        move |host| {
+            size.set(host);
+            status.set_text(&describe(host, &backend.borrow()));
+        }
     });
     view.on_error({
         let status = status.clone();
