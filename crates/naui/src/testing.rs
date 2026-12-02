@@ -46,7 +46,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use naui_core::{Error, Result};
+use naui_core::{DesktopNotification, Error, Result};
 
 use crate::{Ui, Window};
 
@@ -149,6 +149,10 @@ thread_local! {
     /// The URLs given to [`Ui::open_url`] in the running case. `None` outside the
     /// cases that [`test_cases!`](crate::test_cases) runs, where URLs really open.
     static OPENED_URLS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    /// The desktop notifications the running case has sent and not withdrawn.
+    /// `None` outside the cases.
+    static NOTIFICATIONS: RefCell<Option<Vec<DesktopNotification>>> =
+        const { RefCell::new(None) };
 }
 
 /// The URLs the running case has given to [`Ui::open_url`], oldest first.
@@ -171,10 +175,62 @@ pub fn opened_urls(ui: &Ui) -> Vec<String> {
     OPENED_URLS.with(|urls| urls.borrow().clone().unwrap_or_default())
 }
 
-/// Starts a case: from here `Ui::open_url` records instead of opening, starting
-/// with none.
+/// The desktop notifications the running case has sent and not withdrawn,
+/// oldest first.
+///
+/// Inside the cases that [`test_cases!`](crate::test_cases) runs,
+/// [`DesktopNotifications`](crate::DesktopNotifications) does not reach the OS, so
+/// a test neither needs an app bundle (macOS) or a notification service (Linux),
+/// nor leaves notifications on the desktop. `send` checks the notification as it
+/// does natively ([`DesktopNotification::check`]) and keeps an accepted one here,
+/// in place of an earlier one with the same identifier; `withdraw` takes it out.
+/// `permission` and `request_permission` pass
+/// [`NotificationPermission::Granted`](crate::NotificationPermission::Granted).
+/// Each case starts with none. A click is simulated with
+/// [`DesktopNotifications::activate`](crate::DesktopNotifications::activate).
+///
+/// ```ignore
+/// app.export.click();
+/// let shown = testing::desktop_notifications(&ui);
+/// assert_eq!(shown[0].title(), "Export finished");
+/// ```
+pub fn desktop_notifications(ui: &Ui) -> Vec<DesktopNotification> {
+    let _ = ui;
+    NOTIFICATIONS.with(|shown| shown.borrow().clone().unwrap_or_default())
+}
+
+/// Starts a case: from here `Ui::open_url` records instead of opening, and desktop
+/// notifications are kept instead of sent, starting with none.
 fn start_recording_urls() {
     OPENED_URLS.with(|urls| *urls.borrow_mut() = Some(Vec::new()));
+    NOTIFICATIONS.with(|shown| *shown.borrow_mut() = Some(Vec::new()));
+}
+
+/// Whether desktop notifications are kept instead of sent (inside a test case).
+pub(crate) fn recording_notifications() -> bool {
+    NOTIFICATIONS.with(|shown| shown.borrow().is_some())
+}
+
+/// Keeps a notification sent inside a test case, replacing one with the same
+/// identifier where it stood.
+pub(crate) fn record_notification(notification: &DesktopNotification) {
+    NOTIFICATIONS.with(|shown| {
+        if let Some(shown) = shown.borrow_mut().as_mut() {
+            match shown.iter_mut().find(|n| n.id() == notification.id()) {
+                Some(slot) => *slot = notification.clone(),
+                None => shown.push(notification.clone()),
+            }
+        }
+    });
+}
+
+/// Takes out a notification withdrawn inside a test case.
+pub(crate) fn forget_notification(id: &str) {
+    NOTIFICATIONS.with(|shown| {
+        if let Some(shown) = shown.borrow_mut().as_mut() {
+            shown.retain(|n| n.id() != id);
+        }
+    });
 }
 
 /// Whether `Ui::open_url` records instead of opening (inside a test case).
