@@ -120,10 +120,10 @@ memory set up by hand, and it cannot be checked on CI's software renderer.
 
 | Platform | Checked |
 | --- | --- |
-| macOS | The example on a Retina display (Metal); the tests (`tests/ui.rs`) for sizes in physical pixels before and after a resize, merged redraw requests and a shared device |
-| Web | The example in a Chromium-based browser (WebGPU); the tests there with WebGPU and with WebGL2 only |
-| Linux | The tests on CI (Xvfb, Mesa's lavapipe and llvmpipe), including the pixels of the texture GTK shows |
-| Windows | Built and type-checked only. Making the `SwapChainPanel` (through its activation factory), connecting the swap chain and its scale transform need checking on a real machine |
+| macOS | The example on a Retina display (Metal). The tests (`tests/ui.rs`) on CI: sizes in physical pixels before and after a resize, drawing and presenting, merged redraw requests and a shared device |
+| Web | The example in a Chromium-based browser (WebGPU). The tests there with WebGPU and with WebGL2 only, and on CI in headless Chrome and Firefox |
+| Linux | The tests on CI (Xvfb, Mesa's lavapipe for Vulkan and llvmpipe for OpenGL ES), including the pixels of the texture GTK shows |
+| Windows | The tests on CI (DirectX 12 on WARP, at scale 1): the `SwapChainPanel` is made through its activation factory, the swap chain is connected, and frames are drawn and presented at the host's size. Not yet checked on a real machine: how it looks, and the scale transform at scales other than 1 (`IDXGISwapChain2::SetMatrixTransform`) |
 
 ```sh
 cargo test -p naui-wgpu --test ui                                  # macOS, Linux, Windows

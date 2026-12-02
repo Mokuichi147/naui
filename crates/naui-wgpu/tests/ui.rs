@@ -204,6 +204,13 @@ async fn two_views_share_a_device(ui: Ui) -> Result<()> {
         return Ok(());
     }
     let gpu = first.gpu().unwrap();
+    // WebGL2 の装置は 1 つの canvas のものなので、ほかの canvas とは共有できない
+    // (README の「Limits」)。WebGPU の無いブラウザ (CI の Chrome) がこれになる。
+    if cfg!(target_arch = "wasm32") && gpu.adapter.get_info().backend == wgpu::Backend::Gl {
+        println!("SKIP two_views_share_a_device: a WebGL2 device belongs to one canvas");
+        window.close();
+        return Ok(());
+    }
     let second = GpuView::with_options(&ui, Options::new().gpu(gpu.clone()))?;
     grid.attach(&second, naui::GridCell::new(1, 0));
     assert!(ready(&ui, &second, "two_views_share_a_device").await?);

@@ -544,8 +544,9 @@ that shape are covered in
   surface sets its own `FlowDirection` to `LeftToRight`. Drawing into a
   `SwapChainPanel` in a `NativeHost` has been checked only up to placing it,
   sizing it and reporting its size and scale: no swap chain is connected in the
-  tests. `naui-wgpu` connects one (DirectX 12) and sets its scale transform; that
-  has been built but not yet checked on a real machine.
+  tests. `naui-wgpu` connects one (DirectX 12) and draws into it in its own tests
+  on CI (at scale 1); its scale transform at other scales has not yet been
+  checked on a real machine.
 - Two-finger scrolling on a precision touchpad over a `Canvas` inside a `Scroll`
   does not reach `on_wheel`; the outer `Scroll` moves instead. `ScrollViewer`
   receives touchpad gestures itself, and they do not become wheel notifications
