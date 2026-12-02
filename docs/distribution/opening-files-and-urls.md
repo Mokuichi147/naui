@@ -164,9 +164,10 @@ front.
   file is exported from the Flatpak with its `MimeType=` line.
 - `Settings::single_instance(false)` makes the app `G_APPLICATION_NON_UNIQUE`. It
   then has no name on the bus, which D-Bus activation reaches the app by. It can
-  still send desktop notifications, but GNOME Shell returns a click on one to
-  the app ID's bus name, so such an instance does not get the click (KDE and
-  others deliver it).
+  still send desktop notifications, but GNOME Shell and Flatpak's notification
+  portal return a click on one to the app ID's bus name, so such an instance
+  does not get the click (only `org.freedesktop.Notifications`, as on KDE,
+  delivers it).
 
 ## Windows
 
