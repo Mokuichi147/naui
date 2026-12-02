@@ -45,6 +45,7 @@ examples/
   signup         An app whose UI is tested on all four platforms with naui::testing
   gallery        Demo of every widget, by kind
   charts         Line, bar and scatter charts with naui-charts
+  opener         Files and URLs opened with a single-instance app, with a .app and a .desktop file
 tools/
   winui3-bindgen Tool that regenerates naui-winui3's projection from .winmd files
 ```
@@ -72,6 +73,11 @@ Linux needs a display (Wayland or X11).
 ```sh
 cargo test -p naui-core -p naui-gtk -p naui
 ```
+
+`crates/naui-gtk/tests/single_instance.rs` launches copies of itself to check that
+a later launch hands its files to the running app, so it also needs a D-Bus
+session bus; without one it reports SKIP (CI runs the tests under
+`dbus-run-session`).
 
 Windows needs the Windows App SDK runtime and a desktop session
 (`crates/naui-windows/tests/winui3.rs`). No WinUI 3 control can be created before

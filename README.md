@@ -145,6 +145,7 @@ The guides below are currently written in Japanese.
 - [Widget implementations](docs/widgets.md): the native control and construction per platform, key data types, access to native objects
 - [Known limitations](docs/known-limitations.md): limitations per platform
 - [Bundling the runtime](docs/windows-self-contained.md): shipping the Windows App SDK with your exe
+- [Single instance, opening files and URLs](docs/distribution/opening-files-and-urls.md): what a `.app`, a `.desktop` file, Flatpak and MSIX declare for files and URL schemes to reach the app, and launches while it runs ([`examples/opener`](examples/opener))
 - [Translating apps](docs/translating.md): combining Fluent with naui, following the OS language and its changes ([`examples/i18n`](examples/i18n))
 - [Structuring large apps](docs/large-apps.md): splitting an app into crates by feature so that a change rebuilds only what it touches ([`examples/notes`](examples/notes))
 - [Development](docs/development.md): verification, crate layout, tests, CI, releases

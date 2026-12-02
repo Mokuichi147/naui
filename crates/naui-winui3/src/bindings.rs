@@ -400803,6 +400803,828 @@ pub mod Microsoft {
             }
         }
     }
+    pub mod Windows {
+        pub mod AppLifecycle {
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct AppActivationArguments(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                AppActivationArguments,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            impl AppActivationArguments {
+                pub fn Kind(&self) -> windows_core::Result<ExtendedActivationKind> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Kind)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn Data(&self) -> windows_core::Result<windows_core::IInspectable> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Data)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    }
+                }
+            }
+            impl windows_core::RuntimeType for AppActivationArguments {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, IAppActivationArguments>();
+            }
+            unsafe impl windows_core::Interface for AppActivationArguments {
+                type Vtable = <IAppActivationArguments as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID =
+                    <IAppActivationArguments as windows_core::Interface>::IID;
+            }
+            impl windows_core::RuntimeName for AppActivationArguments {
+                const NAME: &'static str = "Microsoft.Windows.AppLifecycle.AppActivationArguments";
+            }
+            unsafe impl Send for AppActivationArguments {}
+            unsafe impl Sync for AppActivationArguments {}
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct AppInstance(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                AppInstance,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            impl AppInstance {
+                pub fn UnregisterKey(&self) -> windows_core::Result<()> {
+                    let this = self;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).UnregisterKey)(
+                            windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn RedirectActivationToAsync<P0>(
+                    &self,
+                    args: P0,
+                ) -> windows_core::Result<windows_future::IAsyncAction>
+                where
+                    P0: windows_core::Param<AppActivationArguments>,
+                {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).RedirectActivationToAsync)(
+                            windows_core::Interface::as_raw(this),
+                            args.param().abi(),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    }
+                }
+                pub fn GetActivatedEventArgs(
+                    &self,
+                ) -> windows_core::Result<AppActivationArguments> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).GetActivatedEventArgs)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    }
+                }
+                pub fn Activated<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                where
+                    P0: windows_core::Param<
+                        windows::Foundation::EventHandler<AppActivationArguments>,
+                    >,
+                {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Activated)(
+                            windows_core::Interface::as_raw(this),
+                            handler.param().abi(),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn RemoveActivated(&self, token: i64) -> windows_core::Result<()> {
+                    let this = self;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).RemoveActivated)(
+                            windows_core::Interface::as_raw(this),
+                            token,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Key(&self) -> windows_core::Result<windows_core::HSTRING> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Key)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| core::mem::transmute(result__))
+                    }
+                }
+                pub fn IsCurrent(&self) -> windows_core::Result<bool> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).IsCurrent)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn ProcessId(&self) -> windows_core::Result<u32> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).ProcessId)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn GetCurrent() -> windows_core::Result<AppInstance> {
+                    Self::IAppInstanceStatics(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).GetCurrent)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    })
+                }
+                pub fn GetInstances(
+                ) -> windows_core::Result<windows_collections::IVector<AppInstance>>
+                {
+                    Self::IAppInstanceStatics(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).GetInstances)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    })
+                }
+                pub fn FindOrRegisterForKey(
+                    key: &windows_core::HSTRING,
+                ) -> windows_core::Result<AppInstance> {
+                    Self::IAppInstanceStatics(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).FindOrRegisterForKey)(
+                            windows_core::Interface::as_raw(this),
+                            core::mem::transmute_copy(key),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    })
+                }
+                pub fn Restart(
+                    arguments: &windows_core::HSTRING,
+                ) -> windows_core::Result<windows::ApplicationModel::Core::AppRestartFailureReason>
+                {
+                    Self::IAppInstanceStatics2(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Restart)(
+                            windows_core::Interface::as_raw(this),
+                            core::mem::transmute_copy(arguments),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    })
+                }
+                fn IAppInstanceStatics<
+                    R,
+                    F: FnOnce(&IAppInstanceStatics) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        AppInstance,
+                        IAppInstanceStatics,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+                fn IAppInstanceStatics2<
+                    R,
+                    F: FnOnce(&IAppInstanceStatics2) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        AppInstance,
+                        IAppInstanceStatics2,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+            }
+            impl windows_core::RuntimeType for AppInstance {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, IAppInstance>();
+            }
+            unsafe impl windows_core::Interface for AppInstance {
+                type Vtable = <IAppInstance as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID = <IAppInstance as windows_core::Interface>::IID;
+            }
+            impl windows_core::RuntimeName for AppInstance {
+                const NAME: &'static str = "Microsoft.Windows.AppLifecycle.AppInstance";
+            }
+            unsafe impl Send for AppInstance {}
+            unsafe impl Sync for AppInstance {}
+            #[repr(transparent)]
+            #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+            pub struct ExtendedActivationKind(pub i32);
+            impl ExtendedActivationKind {
+                pub const Launch: Self = Self(0i32);
+                pub const Search: Self = Self(1i32);
+                pub const ShareTarget: Self = Self(2i32);
+                pub const File: Self = Self(3i32);
+                pub const Protocol: Self = Self(4i32);
+                pub const FileOpenPicker: Self = Self(5i32);
+                pub const FileSavePicker: Self = Self(6i32);
+                pub const CachedFileUpdater: Self = Self(7i32);
+                pub const ContactPicker: Self = Self(8i32);
+                pub const Device: Self = Self(9i32);
+                pub const PrintTaskSettings: Self = Self(10i32);
+                pub const CameraSettings: Self = Self(11i32);
+                pub const RestrictedLaunch: Self = Self(12i32);
+                pub const AppointmentsProvider: Self = Self(13i32);
+                pub const Contact: Self = Self(14i32);
+                pub const LockScreenCall: Self = Self(15i32);
+                pub const VoiceCommand: Self = Self(16i32);
+                pub const LockScreen: Self = Self(17i32);
+                pub const PickerReturned: Self = Self(1000i32);
+                pub const WalletAction: Self = Self(1001i32);
+                pub const PickFileContinuation: Self = Self(1002i32);
+                pub const PickSaveFileContinuation: Self = Self(1003i32);
+                pub const PickFolderContinuation: Self = Self(1004i32);
+                pub const WebAuthenticationBrokerContinuation: Self = Self(1005i32);
+                pub const WebAccountProvider: Self = Self(1006i32);
+                pub const ComponentUI: Self = Self(1007i32);
+                pub const ProtocolForResults: Self = Self(1009i32);
+                pub const ToastNotification: Self = Self(1010i32);
+                pub const Print3DWorkflow: Self = Self(1011i32);
+                pub const DialReceiver: Self = Self(1012i32);
+                pub const DevicePairing: Self = Self(1013i32);
+                pub const UserDataAccountsProvider: Self = Self(1014i32);
+                pub const FilePickerExperience: Self = Self(1015i32);
+                pub const LockScreenComponent: Self = Self(1016i32);
+                pub const ContactPanel: Self = Self(1017i32);
+                pub const PrintWorkflowForegroundTask: Self = Self(1018i32);
+                pub const GameUIProvider: Self = Self(1019i32);
+                pub const StartupTask: Self = Self(1020i32);
+                pub const CommandLineLaunch: Self = Self(1021i32);
+                pub const BarcodeScannerProvider: Self = Self(1022i32);
+                pub const PrintSupportJobUI: Self = Self(1023i32);
+                pub const PrintSupportSettingsUI: Self = Self(1024i32);
+                pub const PhoneCallActivation: Self = Self(1025i32);
+                pub const VpnForeground: Self = Self(1026i32);
+                pub const Push: Self = Self(5000i32);
+                pub const AppNotification: Self = Self(5001i32);
+            }
+            impl windows_core::TypeKind for ExtendedActivationKind {
+                type TypeKind = windows_core::CopyType;
+            }
+            impl windows_core::RuntimeType for ExtendedActivationKind {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"enum(Microsoft.Windows.AppLifecycle.ExtendedActivationKind;i4)",
+                    );
+            }
+            windows_core::imp::define_interface!(
+                IAppActivationArguments,
+                IAppActivationArguments_Vtbl,
+                0x14f99eaf_1580_5062_bdc8_d5d1c31138fb
+            );
+            impl windows_core::RuntimeType for IAppActivationArguments {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IAppActivationArguments {
+                const NAME: &'static str = "Microsoft.Windows.AppLifecycle.IAppActivationArguments";
+            }
+            pub trait IAppActivationArguments_Impl: windows_core::IUnknownImpl {
+                fn Kind(&self) -> windows_core::Result<ExtendedActivationKind>;
+                fn Data(&self) -> windows_core::Result<windows_core::IInspectable>;
+            }
+            impl IAppActivationArguments_Vtbl {
+                pub const fn new<Identity: IAppActivationArguments_Impl, const OFFSET: isize>(
+                ) -> Self {
+                    unsafe extern "system" fn Kind<
+                        Identity: IAppActivationArguments_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut ExtendedActivationKind,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppActivationArguments_Impl::Kind(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn Data<
+                        Identity: IAppActivationArguments_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppActivationArguments_Impl::Data(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IAppActivationArguments,
+                            OFFSET,
+                        >(),
+                        Kind: Kind::<Identity, OFFSET>,
+                        Data: Data::<Identity, OFFSET>,
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IAppActivationArguments as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IAppActivationArguments_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub Kind: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut ExtendedActivationKind,
+                ) -> windows_core::HRESULT,
+                pub Data: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_interface!(
+                IAppInstance,
+                IAppInstance_Vtbl,
+                0x75766ae4_0239_5a26_b9da_d5bfc75a4866
+            );
+            impl windows_core::RuntimeType for IAppInstance {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IAppInstance {
+                const NAME: &'static str = "Microsoft.Windows.AppLifecycle.IAppInstance";
+            }
+            pub trait IAppInstance_Impl: windows_core::IUnknownImpl {
+                fn UnregisterKey(&self) -> windows_core::Result<()>;
+                fn RedirectActivationToAsync(
+                    &self,
+                    args: windows_core::Ref<'_, AppActivationArguments>,
+                ) -> windows_core::Result<windows_future::IAsyncAction>;
+                fn GetActivatedEventArgs(&self) -> windows_core::Result<AppActivationArguments>;
+                fn Activated(
+                    &self,
+                    handler: windows_core::Ref<
+                        '_,
+                        windows::Foundation::EventHandler<AppActivationArguments>,
+                    >,
+                ) -> windows_core::Result<i64>;
+                fn RemoveActivated(&self, token: i64) -> windows_core::Result<()>;
+                fn Key(&self) -> windows_core::Result<windows_core::HSTRING>;
+                fn IsCurrent(&self) -> windows_core::Result<bool>;
+                fn ProcessId(&self) -> windows_core::Result<u32>;
+            }
+            impl IAppInstance_Vtbl {
+                pub const fn new<Identity: IAppInstance_Impl, const OFFSET: isize>() -> Self {
+                    unsafe extern "system" fn UnregisterKey<
+                        Identity: IAppInstance_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IAppInstance_Impl::UnregisterKey(this).into()
+                        }
+                    }
+                    unsafe extern "system" fn RedirectActivationToAsync<
+                        Identity: IAppInstance_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        args: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstance_Impl::RedirectActivationToAsync(
+                                this,
+                                core::mem::transmute_copy(&args),
+                            ) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn GetActivatedEventArgs<
+                        Identity: IAppInstance_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstance_Impl::GetActivatedEventArgs(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn Activated<
+                        Identity: IAppInstance_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        handler: *mut core::ffi::c_void,
+                        result__: *mut i64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstance_Impl::Activated(
+                                this,
+                                core::mem::transmute_copy(&handler),
+                            ) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn RemoveActivated<
+                        Identity: IAppInstance_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        token: i64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IAppInstance_Impl::RemoveActivated(this, token).into()
+                        }
+                    }
+                    unsafe extern "system" fn Key<
+                        Identity: IAppInstance_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstance_Impl::Key(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn IsCurrent<
+                        Identity: IAppInstance_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut bool,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstance_Impl::IsCurrent(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn ProcessId<
+                        Identity: IAppInstance_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut u32,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstance_Impl::ProcessId(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IAppInstance,
+                            OFFSET,
+                        >(),
+                        UnregisterKey: UnregisterKey::<Identity, OFFSET>,
+                        RedirectActivationToAsync: RedirectActivationToAsync::<Identity, OFFSET>,
+                        GetActivatedEventArgs: GetActivatedEventArgs::<Identity, OFFSET>,
+                        Activated: Activated::<Identity, OFFSET>,
+                        RemoveActivated: RemoveActivated::<Identity, OFFSET>,
+                        Key: Key::<Identity, OFFSET>,
+                        IsCurrent: IsCurrent::<Identity, OFFSET>,
+                        ProcessId: ProcessId::<Identity, OFFSET>,
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IAppInstance as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IAppInstance_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub UnregisterKey:
+                    unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                pub RedirectActivationToAsync: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                pub GetActivatedEventArgs: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                pub Activated: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut i64,
+                ) -> windows_core::HRESULT,
+                pub RemoveActivated:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+                pub Key: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub IsCurrent: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut bool,
+                ) -> windows_core::HRESULT,
+                pub ProcessId: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut u32,
+                ) -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_interface!(
+                IAppInstanceStatics,
+                IAppInstanceStatics_Vtbl,
+                0x4f414b25_8330_5a9b_bbc1_8229d479649d
+            );
+            impl windows_core::RuntimeType for IAppInstanceStatics {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IAppInstanceStatics {
+                const NAME: &'static str = "Microsoft.Windows.AppLifecycle.IAppInstanceStatics";
+            }
+            pub trait IAppInstanceStatics_Impl: windows_core::IUnknownImpl {
+                fn GetCurrent(&self) -> windows_core::Result<AppInstance>;
+                fn GetInstances(
+                    &self,
+                ) -> windows_core::Result<windows_collections::IVector<AppInstance>>;
+                fn FindOrRegisterForKey(
+                    &self,
+                    key: &windows_core::HSTRING,
+                ) -> windows_core::Result<AppInstance>;
+            }
+            impl IAppInstanceStatics_Vtbl {
+                pub const fn new<Identity: IAppInstanceStatics_Impl, const OFFSET: isize>() -> Self
+                {
+                    unsafe extern "system" fn GetCurrent<
+                        Identity: IAppInstanceStatics_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstanceStatics_Impl::GetCurrent(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn GetInstances<
+                        Identity: IAppInstanceStatics_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstanceStatics_Impl::GetInstances(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn FindOrRegisterForKey<
+                        Identity: IAppInstanceStatics_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        key: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstanceStatics_Impl::FindOrRegisterForKey(
+                                this,
+                                core::mem::transmute(&key),
+                            ) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IAppInstanceStatics,
+                            OFFSET,
+                        >(),
+                        GetCurrent: GetCurrent::<Identity, OFFSET>,
+                        GetInstances: GetInstances::<Identity, OFFSET>,
+                        FindOrRegisterForKey: FindOrRegisterForKey::<Identity, OFFSET>,
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IAppInstanceStatics as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IAppInstanceStatics_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub GetCurrent: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub GetInstances: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                pub FindOrRegisterForKey: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_interface!(
+                IAppInstanceStatics2,
+                IAppInstanceStatics2_Vtbl,
+                0xfe9f1885_7160_5397_ba9b_5890b24fdc04
+            );
+            impl windows_core::RuntimeType for IAppInstanceStatics2 {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IAppInstanceStatics2 {
+                const NAME: &'static str = "Microsoft.Windows.AppLifecycle.IAppInstanceStatics2";
+            }
+            pub trait IAppInstanceStatics2_Impl: windows_core::IUnknownImpl {
+                fn Restart(
+                    &self,
+                    arguments: &windows_core::HSTRING,
+                ) -> windows_core::Result<windows::ApplicationModel::Core::AppRestartFailureReason>;
+            }
+            impl IAppInstanceStatics2_Vtbl {
+                pub const fn new<Identity: IAppInstanceStatics2_Impl, const OFFSET: isize>() -> Self
+                {
+                    unsafe extern "system" fn Restart<
+                        Identity: IAppInstanceStatics2_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        arguments: *mut core::ffi::c_void,
+                        result__: *mut windows::ApplicationModel::Core::AppRestartFailureReason,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IAppInstanceStatics2_Impl::Restart(
+                                this,
+                                core::mem::transmute(&arguments),
+                            ) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IAppInstanceStatics2,
+                            OFFSET,
+                        >(),
+                        Restart: Restart::<Identity, OFFSET>,
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IAppInstanceStatics2 as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IAppInstanceStatics2_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub Restart: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut windows::ApplicationModel::Core::AppRestartFailureReason,
+                ) -> windows_core::HRESULT,
+            }
+        }
+    }
 }
 pub mod Windows {
     pub mod UI {

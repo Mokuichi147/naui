@@ -574,6 +574,19 @@ impl Ui {
         self.0.languages.on_change(f);
     }
 
+    /// Never called on the Web: a page is not opened with files or with a URL
+    /// scheme of its own, so there is nothing to hand over. It exists so apps can
+    /// be written the same way on every platform. The closure is dropped.
+    pub fn on_open(&self, f: impl FnMut(&[naui_core::OpenTarget]) + 'static) {
+        drop(f);
+    }
+
+    /// Never called on the Web: opening the page again opens another tab, which
+    /// runs on its own. The closure is dropped.
+    pub fn on_reopen(&self, f: impl FnMut() + 'static) {
+        drop(f);
+    }
+
     /// The entry point for updating the screen from other threads or async code.
     ///
     /// The returned [`Tasks`] can be cloned and moved into callbacks.

@@ -37,6 +37,7 @@ mod menu_bar;
 mod native_host;
 mod navigation;
 mod number_input;
+mod open;
 mod popover;
 mod popup;
 mod radio_group;
@@ -152,6 +153,8 @@ struct UiInner {
     tasks: Tasks,
     /// The OS's preferred languages, followed through `languages::watch`.
     languages: naui_core::PreferredLanguages,
+    /// Files and URLs to open, and reopens, on their way to the app's closures.
+    open_requests: Rc<naui_core::OpenRequests>,
 }
 
 impl Ui {
@@ -173,6 +176,7 @@ impl Ui {
             toasts: RefCell::new(Vec::new()),
             tasks: Tasks::from_main_thread(std::sync::Arc::new(main_thread::MainQueue)),
             languages: naui_core::PreferredLanguages::new(languages),
+            open_requests: Rc::default(),
         }));
         languages::watch(&this.0);
         this
@@ -542,6 +546,54 @@ impl Ui {
         self.0.languages.on_change(f);
     }
 
+    /// Called with the files and URLs the app is asked to open: documents opened
+    /// with the app in the Finder, links with a URL scheme the app's `Info.plist`
+    /// claims, and the files on the command line. Setting it again replaces the
+    /// previous closure.
+    ///
+    /// LaunchServices hands them over through `application:openURLs:`, also
+    /// while the app runs (a `.app` is a single instance). Those given at launch
+    /// arrive before the UI is built, so they wait and are passed on the next
+    /// turn of the run loop after this is set.
+    pub fn on_open(&self, f: impl FnMut(&[naui_core::OpenTarget]) + 'static) {
+        if self.0.open_requests.on_open(f) {
+            let requests = self.0.open_requests.clone();
+            self.0
+                .tasks
+                .spawn(async move { requests.deliver_pending() });
+        }
+    }
+
+    /// Called when the app is opened again while it runs with nothing to open: a
+    /// click on its Dock icon, or opening it again from the Finder or with
+    /// `open` (`applicationShouldHandleReopen:hasVisibleWindows:`). Setting it
+    /// again replaces the previous closure.
+    ///
+    /// AppKit has already brought the app to the front, and then does what it
+    /// does by default (bringing back a minimized window when none is visible).
+    pub fn on_reopen(&self, f: impl FnMut() + 'static) {
+        self.0.open_requests.on_reopen(f);
+    }
+
+    /// Hands URLs to the app as LaunchServices would through
+    /// `application:openURLs:`. **For tests.**
+    #[doc(hidden)]
+    pub fn open_urls_for_test(&self, urls: &[&str]) {
+        let urls: Vec<_> = urls
+            .iter()
+            .filter_map(|url| {
+                objc2_foundation::NSURL::URLWithString(&objc2_foundation::NSString::from_str(url))
+            })
+            .collect();
+        open::open_urls(self, &objc2_foundation::NSArray::from_retained_slice(&urls));
+    }
+
+    /// Reopens the app as a click on the Dock icon would. **For tests.**
+    #[doc(hidden)]
+    pub fn reopen_for_test(&self) {
+        open::reopen(self);
+    }
+
     /// The entry point for updating the screen from other threads or async code.
     ///
     /// The returned [`Tasks`] can be cloned and moved into callbacks.
@@ -630,6 +682,22 @@ define_class!(
             }
         }
 
+        #[unsafe(method(application:openURLs:))]
+        fn open_urls(
+            &self,
+            _app: &NSApplication,
+            urls: &objc2_foundation::NSArray<objc2_foundation::NSURL>,
+        ) {
+            open::open_urls(&self.ivars().ui, urls);
+        }
+
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn should_handle_reopen(&self, _app: &NSApplication, _has_visible_windows: bool) -> bool {
+            open::reopen(&self.ivars().ui);
+            // AppKit の既定の動き (見えている窓が無ければ最小化した窓を戻す) も残す。
+            true
+        }
+
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
             true
@@ -686,6 +754,10 @@ where
     // メニューが無いと、テキスト入力で貼り付けができない。
     // 項目名は Ui::new で選んだ言語で作るので、その後に置く。
     menu_bar::install(mtm, &settings.name);
+    // コマンドラインで渡されたファイル。`.app` を LaunchServices から開いたときは
+    // ここには何も無く、`application:openURLs:` で届く。
+    // 単一インスタンスかどうかは LaunchServices が決めるので、ここでは何もしない。
+    ui.0.open_requests.open(settings.launch_targets());
     let delegate = AppDelegate::alloc(mtm).set_ivars(DelegateState {
         build: RefCell::new(Some(Box::new(build))),
         ui: ui.clone(),
