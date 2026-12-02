@@ -29,6 +29,13 @@
 //! they arrive as the right button. The modifier keys come from each event's
 //! `modifierFlags` (the same reading as key events).
 //!
+//! The cursor shape is a cursor rect over the visible part of the view
+//! (`resetCursorRects`), which AppKit applies when the pointer enters. A change while
+//! the pointer is already over the view, or while a press that started on it
+//! lasts (AppKit does not look at cursor rects during a drag), is also set at once
+//! with `NSCursor.set`. When such a drag ends outside the view, the arrow is put
+//! back, since no cursor rect was entered or left to do it.
+//!
 //! The wheel comes from `scrollWheel:`. `scrollingDeltaX` / `scrollingDeltaY` are
 //! logical pixels for finely measuring devices such as trackpads
 //! (`hasPreciseScrollingDeltas`) and lines for notched wheels (about 1 per notch),
@@ -37,25 +44,27 @@
 //! the sign is flipped. When the app returns `Continue`, it is passed to `super`,
 //! and the outer `NSScrollView` scrolls as usual.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use naui_core::{
-    text_baseline_offset, Align, Bitmap, BitmapData, Color, DrawCommand, EventResponse, Gradient,
-    GradientShape, Paint, Painter, Path, PathSegment, PointerButton, PointerEvent, PointerPhase,
-    Rect, TextColor, WheelHandler, WHEEL_STEP,
+    text_baseline_offset, Align, Bitmap, BitmapData, Color, CursorShape, DrawCommand,
+    EventResponse, Gradient, GradientShape, Paint, Painter, Path, PathSegment, PointerButton,
+    PointerEvent, PointerPhase, Rect, TextColor, WheelHandler, WHEEL_STEP,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{
-    define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message,
+    define_class, msg_send, sel, AnyThread, ClassType, DefinedClass, MainThreadMarker,
+    MainThreadOnly, Message,
 };
 use objc2_app_kit::{
     NSAffineTransformNSAppKitAdditions, NSAppearance, NSAppearanceCustomization,
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBezierPath, NSColor, NSColorSpace,
-    NSCompositingOperation, NSEvent, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
-    NSGradient, NSGradientDrawingOptions, NSGraphicsContext, NSImage, NSLineCapStyle,
-    NSLineJoinStyle, NSStringDrawing, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSCompositingOperation, NSCursor, NSCursorFrameResizeDirections, NSCursorFrameResizePosition,
+    NSEvent, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSGradient,
+    NSGradientDrawingOptions, NSGraphicsContext, NSImage, NSLineCapStyle, NSLineJoinStyle,
+    NSStringDrawing, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 use objc2_foundation::{
     NSAffineTransform, NSAffineTransformStruct, NSArray, NSAttributedStringKey, NSData,
@@ -78,6 +87,12 @@ struct CanvasState {
     /// The tracking area for receiving `mouseMoved:`. Recreated whenever the size
     /// changes.
     tracking: RefCell<Option<Retained<NSTrackingArea>>>,
+    /// The shape last given to `set_cursor`.
+    cursor: Cell<CursorShape>,
+    /// How many buttons pressed on the view are still held. While it is above 0 the
+    /// view owns the pointer (AppKit sends it the drags and the release), so a new
+    /// shape is set at once even outside the view.
+    pressed: Cell<u32>,
 }
 
 define_class!(
@@ -132,6 +147,16 @@ define_class!(
             self.setNeedsDisplay(true);
         }
 
+        /// The cursor rect for the shape. The arrow needs none: it is what shows
+        /// outside every rect.
+        #[unsafe(method(resetCursorRects))]
+        fn reset_cursor_rects(&self) {
+            let shape = self.ivars().cursor.get();
+            if shape != CursorShape::Arrow {
+                self.addCursorRect_cursor(self.visibleRect(), &native_cursor(shape));
+            }
+        }
+
         #[unsafe(method(updateTrackingAreas))]
         fn update_tracking_areas(&self) {
             let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
@@ -171,6 +196,9 @@ define_class!(
 
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
+            // 動きが来るのはボタンを放しているときだけ。離したのが届かなかった
+            // (押している間にメニューが開いたなど) ときの数え残しを捨てる。
+            self.ivars().pressed.set(0);
             self.emit_pointer(PointerPhase::Move, event, None);
         }
 
@@ -235,6 +263,8 @@ impl CanvasView {
             pointer: ValueHandler::default(),
             wheel: WheelHandler::default(),
             tracking: RefCell::new(None),
+            cursor: Cell::new(CursorShape::Arrow),
+            pressed: Cell::new(0),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         // macOS 14 からは既定でクリップしないので、面の外へ描いた分がはみ出して
@@ -244,11 +274,61 @@ impl CanvasView {
     }
 
     fn emit_pointer(&self, phase: PointerPhase, event: &NSEvent, button: Option<PointerButton>) {
+        let pressed = &self.ivars().pressed;
+        match phase {
+            PointerPhase::Down => pressed.set(pressed.get() + 1),
+            PointerPhase::Up => {
+                pressed.set(pressed.get().saturating_sub(1));
+                // 押したまま面の外へ出て離したときは、どのカーソル矩形にも
+                // 出入りしていないので、AppKit は形を戻さない。
+                if pressed.get() == 0
+                    && self.ivars().cursor.get() != CursorShape::Arrow
+                    && !self.pointer_is_inside()
+                {
+                    NSCursor::arrowCursor().set();
+                }
+            }
+            _ => {}
+        }
         self.ivars().pointer.emit(
             PointerEvent::new(phase, self.local_point(event))
                 .button(button)
                 .modifiers(crate::keys::modifiers_of(event)),
         );
+    }
+
+    /// Whether the pointer is over the visible part of the view, in a window that is
+    /// on screen.
+    fn pointer_is_inside(&self) -> bool {
+        let Some(window) = self.window() else {
+            return false;
+        };
+        if !window.isVisible() {
+            return false;
+        }
+        let in_window = window.mouseLocationOutsideOfEventStream();
+        let point = self.convertPoint_fromView(in_window, None);
+        let visible = self.visibleRect();
+        point.x >= visible.origin.x
+            && point.y >= visible.origin.y
+            && point.x < visible.origin.x + visible.size.width
+            && point.y < visible.origin.y + visible.size.height
+    }
+
+    fn set_cursor(&self, shape: CursorShape) {
+        self.ivars().cursor.set(shape);
+        let Some(window) = self.window() else {
+            return;
+        };
+        // 次にポインタが入ったときのための矩形を作り直す。
+        window.invalidateCursorRectsForView(self);
+        // 矩形はポインタが出入りしたときにしか効かないので、もう上にあるとき
+        // (押している間は外でも) はその場で替える。
+        // 押している間はこのアプリが前にいる。そうでなければキーウィンドウのときだけ
+        // (カーソル矩形と同じ)。
+        if self.ivars().pressed.get() > 0 || (window.isKeyWindow() && self.pointer_is_inside()) {
+            native_cursor(shape).set();
+        }
     }
 
     /// Converts an event's position into coordinates with the surface's top left as
@@ -325,6 +405,36 @@ impl Canvas {
         (bounds.size.width, bounds.size.height)
     }
 
+    /// The shape of the pointer while it is over the surface (and while a press that
+    /// started on it lasts). It can be changed at any time, from `on_pointer` too.
+    ///
+    /// Registered as a cursor rect over the visible part of the view, and also set
+    /// at once when the pointer is already over it or a press on it is held.
+    /// `ResizeTopLeftBottomRight` and `ResizeTopRightBottomLeft` show the arrow
+    /// before macOS 15, which has no such cursor.
+    pub fn set_cursor(&self, shape: CursorShape) {
+        self.0.view.set_cursor(shape);
+    }
+
+    /// The shape last given to [`set_cursor`](Self::set_cursor) (`Arrow` at first).
+    pub fn cursor(&self) -> CursorShape {
+        self.0.view.ivars().cursor.get()
+    }
+
+    /// The `NSCursor` the view registers for its shape (`None` for the arrow, which
+    /// needs no cursor rect). **For automated tests only.**
+    #[doc(hidden)]
+    pub fn native_cursor_for_test(&self) -> Option<Retained<NSCursor>> {
+        let shape = self.cursor();
+        (shape != CursorShape::Arrow).then(|| native_cursor(shape))
+    }
+
+    /// The `NSCursor` AppKit names for `shape`. **For automated tests only.**
+    #[doc(hidden)]
+    pub fn native_cursor_of_for_test(shape: CursorShape) -> Retained<NSCursor> {
+        native_cursor(shape)
+    }
+
     /// Delivers `event` to `on_pointer` as given (a `Wheel` one to `on_wheel`). For
     /// tests and automation.
     ///
@@ -350,6 +460,45 @@ impl Canvas {
     #[doc(hidden)]
     pub fn draw_for_test(&self) {
         self.0.native.displayIfNeeded();
+    }
+}
+
+/// The `NSCursor` shown for `shape`.
+///
+/// macOS 15 brought `columnResizeCursor`, `rowResizeCursor` and
+/// `frameResizeCursorFromPosition:inDirections:`, and deprecated the older
+/// `resizeLeftRightCursor` and `resizeUpDownCursor`, so the new ones are used where
+/// they exist. Before 15 there is no diagonal arrow, so the corners show the arrow.
+fn native_cursor(shape: CursorShape) -> Retained<NSCursor> {
+    let has = |selector| NSCursor::class().metaclass().responds_to(selector);
+    let corner = |position| {
+        if has(sel!(frameResizeCursorFromPosition:inDirections:)) {
+            NSCursor::frameResizeCursorFromPosition_inDirections(
+                position,
+                NSCursorFrameResizeDirections::All,
+            )
+        } else {
+            NSCursor::arrowCursor()
+        }
+    };
+    match shape {
+        CursorShape::Text => NSCursor::IBeamCursor(),
+        CursorShape::Crosshair => NSCursor::crosshairCursor(),
+        CursorShape::PointingHand => NSCursor::pointingHandCursor(),
+        CursorShape::NotAllowed => NSCursor::operationNotAllowedCursor(),
+        CursorShape::Grab => NSCursor::openHandCursor(),
+        CursorShape::Grabbing => NSCursor::closedHandCursor(),
+        CursorShape::ResizeLeftRight if has(sel!(columnResizeCursor)) => {
+            NSCursor::columnResizeCursor()
+        }
+        #[allow(deprecated)]
+        CursorShape::ResizeLeftRight => NSCursor::resizeLeftRightCursor(),
+        CursorShape::ResizeUpDown if has(sel!(rowResizeCursor)) => NSCursor::rowResizeCursor(),
+        #[allow(deprecated)]
+        CursorShape::ResizeUpDown => NSCursor::resizeUpDownCursor(),
+        CursorShape::ResizeTopLeftBottomRight => corner(NSCursorFrameResizePosition::TopLeft),
+        CursorShape::ResizeTopRightBottomLeft => corner(NSCursorFrameResizePosition::TopRight),
+        _ => NSCursor::arrowCursor(),
     }
 }
 

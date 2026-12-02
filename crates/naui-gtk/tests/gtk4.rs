@@ -121,6 +121,10 @@ fn main() {
             canvas_cancels_outer_kinetic_after_handled,
         ),
         (
+            "描画面のカーソルの形が描画領域の GdkCursor の名前になり、Arrow で外す",
+            canvas_cursor_sets_the_area_cursor,
+        ),
+        (
             "チェックボックスの印がラベルの字面にそろう",
             checkbox_indicator_is_aligned_to_text,
         ),
@@ -2538,6 +2542,30 @@ fn canvas_reports_wheel(ui: &Ui) -> Result<()> {
 /// `send_pointer` passes the event to `on_pointer` as given (a wheel event to
 /// `on_wheel`), and `send_wheel` returns `on_wheel`'s answer, `Continue` without
 /// one.
+fn canvas_cursor_sets_the_area_cursor(ui: &Ui) -> Result<()> {
+    use naui_core::CursorShape;
+
+    let canvas = ui.canvas()?;
+    let area = canvas.native_area();
+    let name = || area.cursor().and_then(|cursor| cursor.name());
+    assert_eq!(canvas.cursor(), CursorShape::Arrow);
+    assert_eq!(name(), None, "最初は何も置かない");
+
+    for shape in CursorShape::ALL {
+        canvas.set_cursor(shape);
+        assert_eq!(canvas.cursor(), shape);
+        if shape == CursorShape::Arrow {
+            assert_eq!(name(), None, "Arrow は外して親の矢印に任せる");
+        } else {
+            assert_eq!(name().as_deref(), Some(shape.css_name()), "{shape:?}");
+        }
+    }
+    canvas.set_cursor(CursorShape::Grabbing);
+    canvas.set_cursor(CursorShape::Arrow);
+    assert_eq!(name(), None);
+    Ok(())
+}
+
 fn canvas_send_pointer_reaches_the_closures(ui: &Ui) -> Result<()> {
     let canvas = ui.canvas()?;
     let wheel = naui_core::PointerEvent::wheel(Point::new(5.0, 6.0), 0.0, 40.0);
