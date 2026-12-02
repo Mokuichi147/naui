@@ -39,6 +39,8 @@ that shape are covered in
 | `Spinner`'s look and default size | A ring, 32 × 32 | Spokes, 32 × 32 | A ring, 16 × 16 (grows with the space up to 64 × 64) | A bar (indeterminate `<progress>`) |
 | When a `NativeHost` counts as in a window (`on_attach`) | When XAML loads it (once the window is shown), until it unloads it (also when the window is closed) | Once in the window's view tree, still after the window is closed | Once in the window's widget tree, still after the window is closed | Once in the page (reported in a microtask), still after the window is closed |
 | A view with a parent passed to a `NativeHost` | Refused (`false`) | Moved | Refused (`false`) | Moved |
+| Single instance (`Settings::single_instance`) | `AppInstance` | Always for a `.app` (LaunchServices), never for a bare executable | `GApplication` on the session bus | None |
+| Files and URLs to open (`Ui::on_open`) | Command line, MSIX activations, later launches | `application:openURLs:` (`.app`), command line | `open` signal, command line | Never |
 
 ## Common
 
@@ -882,6 +884,11 @@ that shape are covered in
   for the whole page, so the browser does not replace the page with the dropped
   file. Drops onto text fields are among them: they reach neither `on_file_drop`
   nor the field.
+
+- `Ui::on_open` and `Ui::on_reopen` are never called, and
+  `Settings::single_instance` does nothing: a page is not opened with files or a
+  URL scheme of its own, and opening it again opens another tab. See
+  [Single instance, opening files and URLs](distribution/opening-files-and-urls.md#web).
 
 ### Other threads and async
 

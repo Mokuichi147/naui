@@ -34,6 +34,7 @@
 
 #![cfg(target_os = "windows")]
 
+mod activation;
 mod adaptive_panes;
 mod app;
 #[doc(hidden)]
@@ -174,6 +175,9 @@ struct UiInner {
     shutdown: &'static ui_thread::UiThreadCell<Option<Ui>>,
     /// The user's preferred UI languages, followed through `languages::watch`.
     languages: naui_core::PreferredLanguages,
+    /// Files and URLs to open, and launches while running, on their way to the
+    /// app's closures.
+    open_requests: Rc<naui_core::OpenRequests>,
 }
 
 impl Ui {
@@ -196,6 +200,7 @@ impl Ui {
             )),
             shutdown,
             languages: naui_core::PreferredLanguages::new(languages::preferred_languages()),
+            open_requests: Rc::default(),
         }));
         languages::watch(&this.0);
         this
@@ -604,6 +609,45 @@ impl Ui {
         Clipboard::new(self.0.tasks.clone())
     }
 
+    /// Called with the files and URLs the app is asked to open: those of its
+    /// activation (the command line of a plain launch, the files of an MSIX file
+    /// type association, the URI of an MSIX protocol), and those of later launches
+    /// that `AppInstance` redirected here. Setting it again replaces the previous
+    /// closure.
+    ///
+    /// Those given at launch wait until this is set, and are passed on the next
+    /// turn of the event loop. Before a later launch's files arrive, the last
+    /// shown window is brought to the front.
+    pub fn on_open(&self, f: impl FnMut(&[naui_core::OpenTarget]) + 'static) {
+        if self.0.open_requests.on_open(f) {
+            let requests = self.0.open_requests.clone();
+            self.0
+                .tasks
+                .spawn(async move { requests.deliver_pending() });
+        }
+    }
+
+    /// Called when a later launch with nothing to open was redirected here
+    /// (`Settings::single_instance`). Setting it again replaces the previous
+    /// closure. The last shown window has already been brought to the front.
+    pub fn on_reopen(&self, f: impl FnMut() + 'static) {
+        self.0.open_requests.on_reopen(f);
+    }
+
+    /// Hands an activation to the app from another thread, as `AppInstance`'s
+    /// `Activated` does for a later launch: files and URLs, or a reopen when
+    /// `targets` is empty. **For tests.**
+    #[doc(hidden)]
+    pub fn redirect_activation_for_test(&self, targets: Vec<naui_core::OpenTarget>) {
+        activation::attach(self);
+        let activation = if targets.is_empty() {
+            activation::Activation::Reopen
+        } else {
+            activation::Activation::Open(targets)
+        };
+        let _ = std::thread::spawn(move || activation::receive(activation)).join();
+    }
+
     /// Opens a URL with the default app (the browser for `https:`, mail for
     /// `mailto:`).
     ///
@@ -701,12 +745,27 @@ where
     naui_core::set_app_language(settings.language.as_deref());
     naui_core::set_app_layout_direction(settings.resolved_layout_direction());
     let _runtime = sdk::initialize()?;
+    // XAML を始める前に、起動のされ方を読み、単一インスタンスなら動いている
+    // プロセスへ渡す。渡したらここで終わる。
+    let targets = match activation::begin(&settings) {
+        activation::Launch::Run(targets) => targets,
+        activation::Launch::HandedOver => return Ok(()),
+    };
+    let single_instance = settings.single_instance;
+    let build = move |ui: &Ui| {
+        // 起動時のファイルは、アプリが on_open を置くまで待たせる。
+        ui.0.open_requests.open(targets);
+        if single_instance {
+            activation::attach(ui);
+        }
+        build(ui)
+    };
     init_apartment(ApartmentType::SingleThreaded)
         .map_err(|e| to_error("initialize the COM apartment", e))?;
 
     let failure: &'static ui_thread::UiThreadCell<Option<Error>> =
         Box::leak(Box::new(ui_thread::UiThreadCell::new(None)));
-    let state: &'static ui_thread::UiThreadCell<Option<F>> =
+    let state: &'static ui_thread::UiThreadCell<Option<_>> =
         Box::leak(Box::new(ui_thread::UiThreadCell::new(Some(build))));
     let ui_state: &'static ui_thread::UiThreadCell<Option<Ui>> =
         Box::leak(Box::new(ui_thread::UiThreadCell::new(None)));
@@ -760,7 +819,7 @@ where
     F: FnOnce(&Ui) -> Fut + 'static,
     Fut: std::future::Future<Output = ()> + 'static,
 {
-    run(Settings::new("naui tests"), move |ui| {
+    run(test_settings(), move |ui| {
         // テストのケースは窓を閉じては次の窓を作る。既定の OnLastWindowClose の
         // ままだと、最後の窓を閉じた時点で XAML が Dispatcher を畳み始め、次の
         // ケースの窓を動かすとアクセス違反で落ちる。畳むのは `quit` からだけにする。
@@ -776,6 +835,15 @@ where
         });
         Ok(())
     })
+}
+
+/// The settings tests start with: never a single instance (a test left running
+/// would otherwise swallow the next run), and nothing read from the test runner's
+/// command line.
+fn test_settings() -> Settings {
+    Settings::new("naui tests")
+        .single_instance(false)
+        .open_targets([])
 }
 
 /// Sets `Application.DispatcherShutdownMode` to `OnExplicitShutdown`, so closing the
@@ -842,7 +910,7 @@ pub fn run_for_test<F>(build: F) -> Result<()>
 where
     F: FnOnce(&Ui) -> Result<()> + 'static,
 {
-    run(Settings::new("naui tests"), move |ui| {
+    run(test_settings(), move |ui| {
         let result = build(ui);
         // 失敗したときは `run` の側が畳むので、二重に呼ばない。
         if result.is_ok() {

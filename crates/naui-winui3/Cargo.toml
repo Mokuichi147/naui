@@ -35,6 +35,8 @@ windows-numerics = "0.3"
 windows = { version = "0.62", features = [
     "ApplicationModel_Activation",
     "ApplicationModel_Contacts",
+    # `Microsoft.Windows.AppLifecycle.AppInstance::Restart` の戻り値の型。
+    "ApplicationModel_Core",
     "ApplicationModel_DataTransfer_DragDrop",
     "Devices_Geolocation",
     "Foundation",

@@ -126,9 +126,9 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: ビルド
-        run: cargo build -p naui-core -p naui-macos -p naui -p naui-app -p naui-charts -p counter -p i18n -p todo -p checklist -p search -p notes -p signup -p gallery -p charts
+        run: cargo build -p naui-core -p naui-macos -p naui -p naui-app -p naui-charts -p counter -p i18n -p todo -p checklist -p search -p notes -p signup -p gallery -p charts -p opener
       - name: clippy
-        run: cargo clippy -p naui-core -p naui-macos -p naui -p naui-app -p naui-charts -p counter -p i18n -p todo -p checklist -p search -p notes-core -p notes-store -p notes-l10n -p notes-sidebar -p notes-list -p notes-editor -p notes -p signup -p gallery -p charts --all-targets -- -D warnings
+        run: cargo clippy -p naui-core -p naui-macos -p naui -p naui-app -p naui-charts -p counter -p i18n -p todo -p checklist -p search -p notes-core -p notes-store -p notes-l10n -p notes-sidebar -p notes-list -p notes-editor -p notes -p signup -p gallery -p charts -p opener --all-targets -- -D warnings
       # AppKit の統合テストは harness = false の自前ランナーで、
       # ネイティブのコントロールを実際に作って操作する。
       #
@@ -161,11 +161,11 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: ビルド
-        run: cargo build -p naui-core -p naui-winui3 -p naui-windows -p naui -p naui-app -p naui-charts -p counter -p i18n -p todo -p checklist -p search -p notes -p signup -p gallery -p charts
+        run: cargo build -p naui-core -p naui-winui3 -p naui-windows -p naui -p naui-app -p naui-charts -p counter -p i18n -p todo -p checklist -p search -p notes -p signup -p gallery -p charts -p opener
       # 他の環境と同じく、バックエンドのクレートまで lint をかける。
       # naui-windows は WinRT の生ポインタを触るので、警告を残さない。
       - name: clippy
-        run: cargo clippy -p naui-core -p naui-winui3 -p naui-windows -p naui -p naui-app -p naui-charts -p todo -p checklist -p search -p notes-core -p notes-store -p notes-l10n -p notes-sidebar -p notes-list -p notes-editor -p notes -p signup -p charts --all-targets -- -D warnings
+        run: cargo clippy -p naui-core -p naui-winui3 -p naui-windows -p naui -p naui-app -p naui-charts -p todo -p checklist -p search -p notes-core -p notes-store -p notes-l10n -p notes-sidebar -p notes-list -p notes-editor -p notes -p signup -p charts -p opener --all-targets -- -D warnings
       # ランタイムを同梱する経路 (build.rs と naui-winui3::self_contained) は
       # フィーチャーを付けたときだけ組み込まれる。
       - name: clippy (ランタイム同梱)
@@ -401,7 +401,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: ビルド
-        run: cargo build -p naui-core -p naui-gtk -p naui -p naui-app -p naui-charts -p counter -p i18n -p todo -p checklist -p search -p notes -p signup -p gallery -p charts
+        run: cargo build -p naui-core -p naui-gtk -p naui -p naui-app -p naui-charts -p counter -p i18n -p todo -p checklist -p search -p notes -p signup -p gallery -p charts -p opener
       # GTK4 はディスプレイを要求する。libadwaita は D-Bus のセッションバスから
       # 配色設定を読むため、dbus-run-session も通す。
       - name: テスト
@@ -436,7 +436,7 @@ jobs:
           tool: wasm-bindgen-cli@${{ steps.wb.outputs.version }}
       # __api_contract がバックエンド間のシグネチャのずれを型検査で拾う。
       - name: API 互換性を確認
-        run: cargo check --target wasm32-unknown-unknown -p naui-core -p naui-web -p naui -p naui-app -p naui-charts -p signup -p charts --all-targets
+        run: cargo check --target wasm32-unknown-unknown -p naui-core -p naui-web -p naui -p naui-app -p naui-charts -p signup -p charts -p opener --all-targets
       # Web バックエンドはウィジェットを自前で描かず、ブラウザの挙動
       # (`<label>` を押すとチェックが入る、同じ name のラジオが排他になる、
       # Flexbox が子を並べる) にそのまま乗っている。そこは実ブラウザの上

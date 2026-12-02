@@ -25,6 +25,7 @@ members = [
     "examples/signup",
     "examples/gallery",
     "examples/charts",
+    "examples/opener",
 ]
 exclude = ["tools/winui3-bindgen"]
 

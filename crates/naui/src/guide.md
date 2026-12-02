@@ -257,6 +257,42 @@ fn main() -> naui::Result<()> {
 }
 ```
 
+## Opening files and URLs
+
+[`Ui::on_open`] receives the files and URLs the app is asked to open: those on
+the command line, documents opened with the app in the file manager, and links
+with a URL scheme it registered. The app is a single instance by default
+([`Settings::single_instance`]), so launching it again while it runs hands that
+launch's files to the running app (whose window comes to the front) and the new
+process ends; a launch with nothing to open calls [`Ui::on_reopen`].
+
+```no_run
+use naui::{OpenTarget, Settings};
+
+fn main() -> naui::Result<()> {
+    naui::run(Settings::new("viewer").app_id("com.example.Viewer"), |ui| {
+        let window = ui.window("viewer", 640.0, 480.0)?;
+        window.show();
+        ui.on_open(|targets| {
+            for target in targets {
+                match target {
+                    OpenTarget::File(path) => println!("open {}", path.display()),
+                    OpenTarget::Url(url) => println!("follow {url}"),
+                }
+            }
+        });
+        Ok(())
+    })
+}
+```
+
+File types and URL schemes are declared by the package, not by the app: a
+`.app`'s `Info.plist`, a `.desktop` file, an MSIX manifest. What each way of
+distributing an app provides is in
+[Single instance, opening files and URLs](https://github.com/mokuichi147/naui/blob/main/docs/distribution/opening-files-and-urls.md),
+and [`examples/opener`](https://github.com/mokuichi147/naui/tree/main/examples/opener)
+carries the files for macOS and Linux.
+
 ## Languages
 
 [`Ui::preferred_languages`] returns the OS's preferred languages as BCP 47 tags,

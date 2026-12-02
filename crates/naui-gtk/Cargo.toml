@@ -28,3 +28,9 @@ name = "gtk4"
 path = "tests/gtk4.rs"
 # GTK4 はメインスレッドを要求するが、標準ハーネスは別スレッドで走らせるため。
 harness = false
+
+[[test]]
+name = "single_instance"
+path = "tests/single_instance.rs"
+# 自分自身を 2 つ目のプロセスとして起動し、`run` がメインスレッドで動く必要があるため。
+harness = false

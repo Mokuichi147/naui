@@ -233,5 +233,8 @@ Microsoft.UI.Xaml.WindowSizeChangedEventArgs
 Microsoft.UI.Xaml.XamlRoot
 Microsoft.UI.Xaml.XamlRootChangedEventArgs
 Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider
+Microsoft.Windows.AppLifecycle.AppActivationArguments
+Microsoft.Windows.AppLifecycle.AppInstance
+Microsoft.Windows.AppLifecycle.ExtendedActivationKind
 Windows.UI.Xaml.Interop.TypeKind
 Windows.UI.Xaml.Interop.TypeName
