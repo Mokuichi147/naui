@@ -125,7 +125,8 @@ order:
    pieces through `NativeHost`.
 
 `naui-charts`, released in v0.19.0, draws on `Canvas`, so it does not wait for
-these; its tooltips and zooming (v0.21.0) come after cursor shapes on `Canvas`.
+these; its tooltips and zooming (v0.21.0) are built on what `Canvas` already has,
+and take up cursor shapes on `Canvas` once those are in.
 
 ## v0.21.0
 
@@ -156,7 +157,7 @@ distributed.
       projection is checked first, along with which shapes all four name
       (WinUI's `InputSystemCursorShape` is the shortest list). Other widgets
       keep the cursors their controls choose.
-- [ ] *(drawing)* **Tooltips and zooming in `naui-charts`.** Left out of the
+- [x] *(drawing)* **Tooltips and zooming in `naui-charts`.** Left out of the
       first release in v0.19.0. Both are built in the crate on what `Canvas`
       already has: pointer and wheel events with modifier keys, and drawing
       again. Showing the value under the pointer needs the series' points to be
@@ -165,6 +166,18 @@ distributed.
       first: whether a tooltip is drawn on the `Canvas` or shown with a native
       widget (`Popover` anchored at a point, if all four can), and how a drag
       is shown, which the cursor shapes above help with.
+      Done in the crate: `Chart::hit_test` finds the point at a position, and
+      `ChartView` draws its value in a tooltip on the `Canvas`. A `Popover`
+      opens beside a widget, not at a point, and closes on a click outside, so
+      it does not fit a readout that follows the pointer. `Zoom` and
+      `Chart::draw_zoomed` show part of the axes, set from outside with
+      `ChartView::set_zoom`; after `ChartView::set_zoomable`, a drag zooms into
+      the range of `x` dragged over (with ⇧, the rectangle), shown as a
+      translucent band in the accent color while dragging, and the wheel zooms
+      only with ⌘ or Ctrl held, so a chart in a `Scroll` leaves plain scrolling
+      to it. The tooltip goes away when the pointer moves off the plot, but a
+      `Canvas` is not told when the pointer leaves it, so a quick move straight
+      off its edge can leave it shown.
 - [ ] **Single instance, file associations, URL schemes.** GTK's `GtkApplication`
       already gives single-instance activation and an `open` signal for files.
       macOS needs `application:openURLs:` and a bundle `Info.plist`, WinUI uses

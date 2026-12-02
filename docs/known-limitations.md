@@ -271,6 +271,11 @@ that shape are covered in
   Chromium-based browsers and Firefox deliver them to `on_wheel` as wheel events
   with Ctrl). The amount per wheel notch is normalized to `WHEEL_STEP`, but when a
   browser on the Web passes pixels, the browser's amount is kept.
+- `Canvas` is not told when the pointer leaves it: moves arrive only while the
+  pointer is over it (or during a drag). `naui-charts` takes the tooltip away when
+  the pointer moves off the plot, so after a quick move straight off the plot's
+  top or right edge, where the margin is narrow, the tooltip can stay until the
+  pointer comes back.
 - `NativeHost` only places a native view made elsewhere: naui does no GPU setup
   or drawing, and has no part in keyboard focus, accessibility or pointer input
   inside the hosted view beyond what the platform does for any child view. Its

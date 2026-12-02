@@ -111,9 +111,11 @@ NO_HEADLESS=1 cargo test --target wasm32-unknown-unknown -p naui-web
 ```
 
 `naui-charts` has unit tests that check the drawing commands without a window
-(tick steps, thinning many points, colors in light and dark), and `tests/ui.rs`,
-which draws charts on each platform's real `Canvas` with `naui::testing`, so that
-the platform measures the text and resolves the colors.
+(tick steps, thinning many points, colors in light and dark, finding the point
+under the pointer, the ranges a zoom shows), and `tests/ui.rs`, which draws
+charts on each platform's real `Canvas` with `naui::testing`, so that the
+platform measures the text and resolves the colors, and sends it pointer and
+wheel events for the tooltip and zooming.
 
 ```sh
 cargo test -p naui-charts
