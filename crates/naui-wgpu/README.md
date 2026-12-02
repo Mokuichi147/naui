@@ -99,7 +99,8 @@ view that is 8 MB a frame, so drawing is slower on Linux than elsewhere. A
 zero-copy path, exporting the frame as a DMA-BUF and showing it as a
 `GdkDmabufTexture` (GTK 4.14), is left for later: wgpu 30 can import a DMA-BUF
 (`texture_from_dmabuf_fd`) but not export one, so it needs Vulkan's external
-memory set up by hand, and it cannot be checked on CI's software renderer.
+memory set up by hand, and it cannot be checked on CI: Mesa's software Vulkan
+there does not offer DMA-BUF import either (`VULKAN_EXTERNAL_MEMORY_DMA_BUF`).
 
 ## Limits
 
@@ -121,7 +122,7 @@ memory set up by hand, and it cannot be checked on CI's software renderer.
 | Platform | Checked |
 | --- | --- |
 | macOS | The example on a Retina display (Metal). The tests (`tests/ui.rs`) on CI: sizes in physical pixels before and after a resize, drawing and presenting, merged redraw requests and a shared device |
-| Web | The example in a Chromium-based browser (WebGPU). The tests there with WebGPU and with WebGL2 only, and on CI in headless Chrome and Firefox |
+| Web | The example in a Chromium-based browser (WebGPU). The tests there with WebGPU and with WebGL2 only. On CI the tests pass in headless Chrome, which has no WebGPU and draws with WebGL2, and in headless Firefox (its log does not tell whether it drew or found no adapter) |
 | Linux | The tests on CI (Xvfb, Mesa's lavapipe for Vulkan and llvmpipe for OpenGL ES), including the pixels of the texture GTK shows |
 | Windows | The tests on CI (DirectX 12 on WARP, at scale 1): the `SwapChainPanel` is made through its activation factory, the swap chain is connected, and frames are drawn and presented at the host's size. Not yet checked on a real machine: how it looks, and the scale transform at scales other than 1 (`IDXGISwapChain2::SetMatrixTransform`) |
 
