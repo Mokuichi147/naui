@@ -66,18 +66,23 @@ impl Canvas {
     /// [`Grabbing`](CursorShape::Grabbing) on `Down` and put back
     /// [`Grab`](CursorShape::Grab) on `Up`, or pick a shape on every `Move` from
     /// what is under the pointer. A change shows at once when the pointer is already
-    /// over the surface. Other widgets keep the cursors their controls choose.
+    /// over the surface (on Windows this has not been checked on a real device). Other
+    /// widgets keep the cursors their controls choose.
     ///
     /// ```no_run
     /// # use naui::{CursorShape, PointerPhase, Ui};
     /// # fn build(ui: &Ui) -> naui::Result<()> {
     /// let canvas = ui.canvas()?;
     /// canvas.set_cursor(CursorShape::Grab);
-    /// let surface = canvas.clone();
-    /// canvas.on_pointer(move |event| match event.phase {
-    ///     PointerPhase::Down => surface.set_cursor(CursorShape::Grabbing),
-    ///     PointerPhase::Up => surface.set_cursor(CursorShape::Grab),
-    ///     _ => {}
+    /// // Hold the surface weakly: a clone kept in its own closure is never freed.
+    /// let surface = canvas.downgrade();
+    /// canvas.on_pointer(move |event| {
+    ///     let Some(surface) = surface.upgrade() else { return };
+    ///     match event.phase {
+    ///         PointerPhase::Down => surface.set_cursor(CursorShape::Grabbing),
+    ///         PointerPhase::Up => surface.set_cursor(CursorShape::Grab),
+    ///         _ => {}
+    ///     }
     /// });
     /// # Ok(())
     /// # }

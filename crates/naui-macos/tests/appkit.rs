@@ -2616,6 +2616,12 @@ fn canvas_cursor_maps_to_nscursor(ui: &Ui) -> Result<()> {
         std::ptr::eq(&*NSCursor::currentCursor(), &*NSCursor::closedHandCursor()),
         "押している間に替えた形がすぐ出る"
     );
+    // AppKit がカーソル矩形を作り直した後も、押している間は替えた形のまま。
+    pump(0.2);
+    assert!(
+        std::ptr::eq(&*NSCursor::currentCursor(), &*NSCursor::closedHandCursor()),
+        "矩形の作り直しで戻らない"
+    );
     canvas.set_cursor(CursorShape::Grab);
     assert!(std::ptr::eq(
         &*NSCursor::currentCursor(),

@@ -2066,18 +2066,23 @@ for resizing sideways, up and down, and from either diagonal corner. The shape i
 for the whole surface; to show one over a handle and another elsewhere, set it
 again from `on_pointer` as the pointer moves. It holds while a press that
 started on the surface lasts, so a drag that leaves the surface keeps it, and a
-change shows at once when the pointer is already there.
+change shows at once when the pointer is already there (on Windows these two have
+not been checked on a real device yet).
 
 ```no_run
 # use naui::{CursorShape, PointerPhase, Result, Ui};
 # fn build(ui: &Ui) -> Result<()> {
 # let chart = ui.canvas()?;
 chart.set_cursor(CursorShape::Grab);
-let surface = chart.clone();
-chart.on_pointer(move |event| match event.phase {
-    PointerPhase::Down => surface.set_cursor(CursorShape::Grabbing),
-    PointerPhase::Up => surface.set_cursor(CursorShape::Grab),
-    _ => {}
+// Hold the surface weakly: a clone kept in its own closure is never freed.
+let surface = chart.downgrade();
+chart.on_pointer(move |event| {
+    let Some(surface) = surface.upgrade() else { return };
+    match event.phase {
+        PointerPhase::Down => surface.set_cursor(CursorShape::Grabbing),
+        PointerPhase::Up => surface.set_cursor(CursorShape::Grab),
+        _ => {}
+    }
 });
 # Ok(())
 # }
