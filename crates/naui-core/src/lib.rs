@@ -455,7 +455,8 @@ impl Settings {
     /// Dock or `open` is always a single instance, whatever this says, and an
     /// executable run directly (`cargo run`) is never one. `false` on Linux makes
     /// the app `G_APPLICATION_NON_UNIQUE`, which also leaves it without the bus
-    /// name that desktop notifications and D-Bus activation reach it by. The
+    /// name that D-Bus activation, and GNOME Shell's clicks on its desktop
+    /// notifications, reach it by. The
     /// conditions for each way of distributing an app are in
     /// `docs/distribution/opening-files-and-urls.md`.
     pub fn single_instance(mut self, single: bool) -> Self {

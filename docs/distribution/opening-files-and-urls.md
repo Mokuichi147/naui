@@ -163,8 +163,10 @@ front.
   (`/run/user/<uid>/doc/…`), which the app can read and write. The `.desktop`
   file is exported from the Flatpak with its `MimeType=` line.
 - `Settings::single_instance(false)` makes the app `G_APPLICATION_NON_UNIQUE`. It
-  then has no name on the bus, which desktop notifications' actions and D-Bus
-  activation reach the app by.
+  then has no name on the bus, which D-Bus activation reaches the app by. It can
+  still send desktop notifications, but GNOME Shell returns a click on one to
+  the app ID's bus name, so such an instance does not get the click (KDE and
+  others deliver it).
 
 ## Windows
 
