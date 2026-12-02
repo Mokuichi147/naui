@@ -35,6 +35,7 @@ crates/
   naui           Facade that picks the backend for the target
   naui-app       Model–View–Update structure on top of naui (optional)
   naui-charts    Line, bar and scatter charts drawn on Canvas (optional)
+  naui-wgpu      A wgpu drawing surface placed through NativeHost (optional)
 examples/
   counter        Minimal sample
   i18n           Translating an app with Fluent
@@ -45,6 +46,7 @@ examples/
   signup         An app whose UI is tested on all four platforms with naui::testing
   gallery        Demo of every widget, by kind
   charts         Line, bar and scatter charts with naui-charts
+  wgpu           2D and 3D drawing with naui-wgpu (package wgpu-demo)
 tools/
   winui3-bindgen Tool that regenerates naui-winui3's projection from .winmd files
 ```
@@ -120,6 +122,21 @@ cargo test -p naui-charts
 cargo test --target wasm32-unknown-unknown -p naui-charts --test ui
 ```
 
+`naui-wgpu`'s `tests/ui.rs` puts a `GpuView` in a real window on each platform
+with `naui::testing` and checks that the texture drawn into has the host's size in
+physical pixels before and after a resize, that redraw requests are merged and
+that two views can share a device. On Linux it also reads back the texture GTK
+shows and checks its pixels. Where no GPU adapter can be opened, the cases print
+`SKIP` and pass; on macOS the parts that need a drawn frame print `SKIP` when the
+test window is covered by another app's window, since wgpu does not draw into a
+hidden window. CI's Linux job installs `mesa-vulkan-drivers` so that wgpu finds
+Mesa's software Vulkan (lavapipe) on the runner.
+
+```sh
+cargo test -p naui-wgpu --test ui
+cargo test --target wasm32-unknown-unknown -p naui-wgpu --test ui
+```
+
 API compatibility with other targets can be checked with `cargo check`.
 
 ```sh
@@ -158,7 +175,7 @@ the jobs they cannot affect. The rules live in `.github/scripts/ci-changes.sh`:
   `.github/scripts/gallery-smoke.ps1` → Windows, `examples/gallery/web/` → Web.
 - A change only to `docs/`, Markdown files at the root, `LICENSE-*`, `tools/` or
   `release.yml` runs nothing.
-- Anything else (`naui-core`, `naui`, `naui-app`, `naui-charts`, `examples/`,
+- Anything else (`naui-core`, `naui`, `naui-app`, `naui-charts`, `naui-wgpu`, `examples/`,
   `Cargo.toml`, `Cargo.lock`, `ci.yml`, and any path the script does not know)
   runs every job.
 

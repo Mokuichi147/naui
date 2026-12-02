@@ -128,7 +128,7 @@ python3 -m http.server 8080
 | Basics & input | `Label`, `Button`, `Checkbox`, `Toggle`, `TextInput`, `TextArea`, `PasswordInput`, `SearchInput`, `NumberInput`, `Slider`, `ProgressBar`, `Spinner` |
 | Data selection | `ComboBox`, `EditableComboBox`, `RadioGroup`, `DatePicker`, `TimePicker`, `Calendar`, `ColorPicker`, `List`, `Table`, `Tree` |
 | Files & media | `FilePicker`, `FileSaver`, `Image`, `Video`, `Audio` |
-| Drawing | `Canvas` (line, bar and scatter charts on it: [naui-charts](crates/naui-charts)), `NativeHost` (a native view made by another crate) |
+| Drawing | `Canvas` (line, bar and scatter charts on it: [naui-charts](crates/naui-charts)), `NativeHost` (a native view made by another crate; a wgpu surface on it: [naui-wgpu](crates/naui-wgpu)) |
 | Overlays | `PopupMenu`, `Popover`, `Dialog`, `Sheet`, `Toast` |
 | Navigation | `Tabs`, `Navbar`, `Dock`, `Menu`, `Breadcrumbs`, `Pagination`, `Link` |
 
@@ -150,6 +150,7 @@ The guides below are currently written in Japanese.
 - [Development](docs/development.md): verification, crate layout, tests, CI, releases
 - [naui-app](crates/naui-app): an optional Model–View–Update structure for larger apps ([`examples/todo`](examples/todo), components in [`examples/checklist`](examples/checklist), asynchronous work in [`examples/search`](examples/search))
 - [naui-charts](crates/naui-charts): line, bar and scatter charts drawn on `Canvas`, readable in light and dark ([`examples/charts`](examples/charts))
+- [naui-wgpu](crates/naui-wgpu): a wgpu drawing surface placed among native widgets through `NativeHost`, for 2D and 3D drawing on the GPU ([`examples/wgpu`](examples/wgpu))
 - [Roadmap](docs/roadmap.md): missing features and priorities
 - [API reference (docs.rs)](https://docs.rs/naui)
 

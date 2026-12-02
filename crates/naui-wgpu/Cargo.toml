@@ -1,0 +1,80 @@
+[package]
+name = "naui-wgpu"
+description = "A wgpu drawing surface for naui, placed among native widgets through NativeHost on macOS, Linux, Windows and the Web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["gui", "wgpu", "gpu", "naui", "graphics"]
+categories = ["gui", "graphics", "rendering"]
+readme = "README.md"
+
+# 描画面の作りかたが環境ごとに違うので、他の 3 環境の文書も作らせる。
+[package.metadata.docs.rs]
+default-target = "x86_64-unknown-linux-gnu"
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
+
+[dependencies]
+naui.workspace = true
+# GPU の依存はこのクレートだけが持つ (naui 本体には入れない)。
+wgpu = "30"
+
+# macOS: CAMetalLayer を裏打ちの層に持つ NSView。naui-macos と同じ objc2 の系列に揃える。
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
+objc2-app-kit = { version = "0.3", features = ["NSResponder", "NSView", "objc2-quartz-core"] }
+objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer"] }
+
+# Linux: 画面の外で描いた絵を GTK のテクスチャにして見せる (README の「Linux」)。
+# naui-gtk と同じ gtk4 の系列に揃える。
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+gtk = { version = "0.9.7", package = "gtk4", features = ["v4_10"] }
+
+# Windows: XAML の SwapChainPanel。naui-winui3 の投影に無い型なので、作るところだけ
+# 自前で呼ぶ (src/windows.rs)。windows の版は naui-winui3 と wgpu-hal に揃える。
+[target.'cfg(target_os = "windows")'.dependencies]
+naui-winui3.workspace = true
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
+    "Win32_System_WinRT",
+] }
+
+# Web: <canvas>。WebGPU が使えないブラウザでは WebGL2 に落とす。
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "30", features = ["webgl"] }
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "CssStyleDeclaration",
+    "Document",
+    "Element",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "Window",
+] }
+
+# naui::test_cases! が書く入口を使う。本物の窓に置いた描画面で確かめるので、
+# Rust 標準のテストハーネスは使わない (naui-charts と同じ)。
+[[test]]
+name = "ui"
+harness = false
+
+# macOS ではテストの間 AppKit のイベントを配る (tests/ui.rs の macos)。
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSResponder", "NSWindow"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSDate", "NSObjCRuntime", "NSString"] }
+# 面の大きさを CAMetalLayer の drawableSize と contentsScale で確かめる。
+objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer", "objc2-core-foundation"] }
+
+# Linux では GTK が見せているテクスチャを読み出して画素を確かめる。
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dev-dependencies]
+gtk = { version = "0.9.7", package = "gtk4", features = ["v4_10"] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+# 面の大きさを canvas の描画用の大きさで確かめる。
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
