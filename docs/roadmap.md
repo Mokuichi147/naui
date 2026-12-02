@@ -148,6 +148,14 @@ distributed.
       separate crate. A WebView builds on `NativeHost` (`WKWebView`, WebKitGTK,
       WebView2, `<iframe>`), and a code editor is a separate crate too. None of
       them needs the core.
+      Markdown is done as `crates/naui-markdown`: CommonMark with GitHub's
+      tables, task lists and strikethrough (read by pulldown-cmark), each
+      paragraph a `Label` with `RichText`, headings in `TextStyle`s, code blocks
+      in a `Group`, quotes beside a `Separator`, tables in a `Grid` and task
+      items with a disabled `Checkbox`. New text builds again only the blocks
+      that changed, so it follows an editor. Italic, inline code and
+      strikethrough show as plain text and code blocks are not monospaced until
+      `TextRun` has those looks. The WebView and the code editor remain.
 - [ ] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
       resized cannot show it: the cursor over a `Canvas` stays the arrow.
       `NSCursor` with cursor rects, `gtk_widget_set_cursor` and CSS `cursor`
