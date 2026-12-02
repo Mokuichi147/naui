@@ -26,7 +26,8 @@ naui::test_cases!(
     draws_at_the_physical_size,
     requests_make_one_draw,
     two_views_share_a_device,
-    the_shown_frame_has_the_drawn_color
+    the_shown_frame_has_the_drawn_color,
+    draws_with_opengl
 );
 
 /// Waits until the view's GPU is ready. `false` (after printing SKIP) when it
@@ -254,6 +255,28 @@ async fn the_shown_frame_has_the_drawn_color(ui: Ui) -> Result<()> {
         assert_eq!(pixel[2], 0, "{pixel:?}");
         assert_eq!(pixel[3], 255, "{pixel:?}");
     }
+    window.close();
+    Ok(())
+}
+
+/// With only the GL backend (WebGL2 on the Web, OpenGL ES through EGL on Linux)
+/// the view draws at the host's size too. Where GL cannot show the view's surface
+/// (macOS, Windows), there is no adapter and it is a SKIP.
+async fn draws_with_opengl(ui: Ui) -> Result<()> {
+    const TITLE: &str = "gpu gl";
+    let window = ui.window(TITLE, 300.0, 200.0)?;
+    let view = GpuView::with_options(&ui, Options::new().backends(wgpu::Backends::GL))?;
+    window.set_child(&view);
+    show(&ui, &window);
+    clear_to(&view, wgpu::Color::BLUE);
+    if !ready(&ui, &view, "draws_with_opengl").await? {
+        window.close();
+        return Ok(());
+    }
+    let backend = view.gpu().unwrap().adapter.get_info().backend;
+    assert_eq!(backend, wgpu::Backend::Gl);
+    sized_to_the_host(&ui, &view).await?;
+    drawn(&ui, &view, TITLE, "draws_with_opengl").await?;
     window.close();
     Ok(())
 }
