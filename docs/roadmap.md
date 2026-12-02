@@ -107,7 +107,7 @@ the drawing is done by separate crates.
   | --- | --- | --- |
   | `naui-charts` | Line, bar and scatter charts (released in v0.19.0) | Nothing new (draws on `Canvas`) |
   | An extension widget crate | Tags, badges and other widgets no platform has | Nothing new (`NativeHost` and `AsWidget`) |
-  | `naui-wgpu` | Fast 2D and 3D drawing with wgpu | Nothing new (`NativeHost`) |
+  | `naui-wgpu` | Fast 2D and 3D drawing with wgpu (v0.21.0) | Nothing new (`NativeHost`) |
   | A scene crate | 3D models, cameras, lights | Nothing beyond `naui-wgpu` |
   | Game crates | ECS, physics, audio, game loop | Nothing beyond `naui-wgpu` |
 
@@ -120,7 +120,7 @@ with `AsWidget` for passing their types to containers. What remains is in this
 order:
 
 1. **`naui-wgpu`** (v0.21.0), connecting a GPU surface through `NativeHost` and
-   checking basic 2D and 3D drawing and resizing.
+   checking basic 2D and 3D drawing and resizing. Done for v0.21.0.
 2. **The extension widget crate** (v0.22.0), building its widgets from native
    pieces through `NativeHost`.
 
@@ -133,7 +133,7 @@ Items that build on `NativeHost`, cursor shapes for `Canvas` and the chart
 interactions that use them, and the items that depend on how an app is
 distributed.
 
-- [ ] *(drawing)* **`naui-wgpu`.** A separate crate that connects a wgpu surface
+- [x] *(drawing)* **`naui-wgpu`.** A separate crate that connects a wgpu surface
       through `NativeHost` on all four platforms, and checks basic 2D and 3D
       drawing, resizing and scale-factor changes. `NativeHost` (v0.20.0) takes
       any view as it is and reports the size with the display scale, so the
@@ -142,7 +142,9 @@ distributed.
       where GTK 4 has no native child windows, a `GtkGLArea` with wgpu's GL
       backend or a `GtkPicture` of frames rendered offscreen
       (`GdkDmabufTexture` from GTK 4.14). Which of the two Linux ways it takes
-      is decided first.
+      is decided first. *Done: on Linux it renders offscreen and shows the
+      frames as GTK textures, copied back from the GPU for now (the README of
+      `naui-wgpu` gives the reasons and what a zero-copy DMA-BUF path needs).*
 - [ ] **WebView, a code editor, Markdown rendering.** Markdown can use `RichText`
       (added in v0.16.0) for inline parts and `Stack` for blocks, so it fits a
       separate crate. A WebView builds on `NativeHost` (`WKWebView`, WebKitGTK,
