@@ -39,6 +39,8 @@ that shape are covered in
 | `Spinner`'s look and default size | A ring, 32 × 32 | Spokes, 32 × 32 | A ring, 16 × 16 (grows with the space up to 64 × 64) | A bar (indeterminate `<progress>`) |
 | When a `NativeHost` counts as in a window (`on_attach`) | When XAML loads it (once the window is shown), until it unloads it (also when the window is closed) | Once in the window's view tree, still after the window is closed | Once in the window's widget tree, still after the window is closed | Once in the page (reported in a microtask), still after the window is closed |
 | A view with a parent passed to a `NativeHost` | Refused (`false`) | Moved | Refused (`false`) | Moved |
+| `CursorShape::Grab` / `Grabbing` on a `Canvas` | The four-way arrow (WinUI has no hand) | An open / closed hand | An open / closed hand | An open / closed hand |
+| The diagonal `CursorShape`s on a `Canvas` | Diagonal arrows | Diagonal arrows (macOS 15 and later; the arrow before) | Diagonal arrows | Diagonal arrows |
 
 ## Common
 
@@ -271,6 +273,12 @@ that shape are covered in
   Chromium-based browsers and Firefox deliver them to `on_wheel` as wheel events
   with Ctrl). The amount per wheel notch is normalized to `WHEEL_STEP`, but when a
   browser on the Web passes pixels, the browser's amount is kept.
+- `Canvas::set_cursor` takes only the shapes all four platforms name
+  (`CursorShape`): no help, wait, zoom, copy or custom image cursors. The shape
+  applies to the whole surface; to show different shapes over different parts,
+  call it again from `on_pointer` as the pointer moves. It shows while the pointer
+  is over the surface and while a press that started on it lasts. Other widgets
+  keep the cursors their controls choose; naui has no way to change them.
 - `NativeHost` only places a native view made elsewhere: naui does no GPU setup
   or drawing, and has no part in keyboard focus, accessibility or pointer input
   inside the hosted view beyond what the platform does for any child view. Its
@@ -545,6 +553,11 @@ that shape are covered in
   `SwapChainPanel` in a `NativeHost` has been checked only up to placing it,
   sizing it and reporting its size and scale: no swap chain is connected in the
   tests.
+- `Canvas::set_cursor` sets `UIElement.ProtectedCursor`, a protected member that
+  naui reaches through `IUIElementProtected`. WinUI has no hand cursors, so
+  `CursorShape::Grab` and `Grabbing` both show the four-way arrow (`SizeAll`).
+  Whether a change shows at once while the pointer rests on the surface, without
+  moving it, has not been checked on a real device yet.
 - Two-finger scrolling on a precision touchpad over a `Canvas` inside a `Scroll`
   does not reach `on_wheel`; the outer `Scroll` moves instead. `ScrollViewer`
   receives touchpad gestures itself, and they do not become wheel notifications
