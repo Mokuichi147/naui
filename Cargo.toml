@@ -11,6 +11,7 @@ members = [
     "crates/naui-app",
     "crates/naui-charts",
     "crates/naui-markdown",
+    "crates/naui-webview",
     "examples/counter",
     "examples/i18n",
     "examples/todo",
@@ -27,6 +28,7 @@ members = [
     "examples/gallery",
     "examples/charts",
     "examples/markdown",
+    "examples/webview",
 ]
 exclude = ["tools/winui3-bindgen"]
 
@@ -48,6 +50,7 @@ naui = { path = "crates/naui", version = "0.20.1" }
 naui-app = { path = "crates/naui-app", version = "0.20.1" }
 naui-charts = { path = "crates/naui-charts", version = "0.20.1" }
 naui-markdown = { path = "crates/naui-markdown", version = "0.20.1" }
+naui-webview = { path = "crates/naui-webview", version = "0.20.1" }
 
 [profile.release]
 opt-level = 3

@@ -155,7 +155,23 @@ distributed.
       items with a disabled `Checkbox`. New text builds again only the blocks
       that changed, so it follows an editor. Italic, inline code and
       strikethrough show as plain text and code blocks are not monospaced until
-      `TextRun` has those looks. The WebView and the code editor remain.
+      `TextRun` has those looks.
+      The WebView is done as `crates/naui-webview`, on `NativeHost`:
+      `WKWebView`, WebKitGTK 6.0, WinUI's `WebView2` (projected by hand in the
+      crate, since naui-winui3 does not have it) and an `<iframe>`. What all
+      four share is what an `<iframe>` allows: loading a URL or HTML, reloading,
+      being told when a page has loaded and reading its URL. Going back and
+      forward, running scripts and messages are left for later. With
+      `self-contained` on Windows the view stays empty: the bundled runtime
+      registers `Microsoft.Web.WebView2.Core.dll` but does not include it.
+      The code editor remains. It is to be built on each platform's own text
+      view through `NativeHost`, not on an editor running in the WebView:
+      GtkSourceView 5 on Linux (`sourceview5` 0.9 pairs with naui's gtk4 0.9),
+      `NSTextView` with colors set on its text storage on macOS, `RichEditBox`
+      on Windows and a `<textarea>` without colors on the Web, with the
+      highlighting worked out in the crate except on Linux. Which highlighter
+      (one that builds for wasm too) and how much `RichEditBox` needs projecting
+      are decided first.
 - [ ] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
       resized cannot show it: the cursor over a `Canvas` stays the arrow.
       `NSCursor` with cursor rects, `gtk_widget_set_cursor` and CSS `cursor`
