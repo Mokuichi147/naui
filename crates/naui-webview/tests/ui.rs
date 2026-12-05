@@ -44,39 +44,46 @@ async fn wait_for(ui: &Ui, what: &str, mut ready: impl FnMut() -> bool) -> Resul
 /// How long to wait for the shown window to load the view.
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Whether the view was loaded into the shown window, which the engines need
-/// before they load a page.
-///
-/// WebView2 starts its engine (`CoreWebView2`) only once XAML loads the control.
-/// On the Windows CI runners XAML loads nothing in a window
-/// (`FrameworkElement::IsLoaded` stays false, and default templates are not
-/// applied), so the engine never starts and no page loads. There the case is
-/// passed without checking the loads, as naui-windows' own tests do for what needs
-/// a loaded window; a real desktop runs them. Elsewhere a view that does not join
-/// the window is a failure.
-async fn view_is_loaded(ui: &Ui, host: &NativeHost) -> Result<bool> {
+/// Waits for the view to join the shown window, which the engines need before they
+/// load a page.
+async fn joins_window(ui: &Ui, host: &NativeHost) -> Result<()> {
     let step = Duration::from_millis(20);
     let mut waited = Duration::ZERO;
-    while !host.is_attached() && waited < ATTACH_TIMEOUT {
+    while !host.is_attached() {
+        if waited >= ATTACH_TIMEOUT {
+            return Err(Error::new(
+                "web view test",
+                format!(
+                    "the view did not join the window within {} s",
+                    ATTACH_TIMEOUT.as_secs()
+                ),
+            ));
+        }
         ui.tasks().sleep(step).await;
         waited += step;
     }
-    if host.is_attached() {
-        return Ok(true);
+    Ok(())
+}
+
+/// Waits for the first page to load. `false` when it cannot be checked here.
+///
+/// On the Windows runners of GitHub Actions, WebView2's engine (`CoreWebView2`)
+/// never starts: the control is made, placed and loaded into the window, and every
+/// call succeeds, but `CoreWebView2Initialized` never comes, with or without an
+/// error, so no page loads. There the case is passed without checking the loads
+/// (as naui-windows' own tests do for what the runners cannot show); on a Windows
+/// desktop a page that does not load is still a failure.
+async fn first_load(ui: &Ui, what: &str, loads: &Cell<u32>) -> Result<bool> {
+    match wait_for(ui, what, || loads.get() >= 1).await {
+        Ok(()) => Ok(true),
+        Err(_) if cfg!(target_os = "windows") && std::env::var_os("GITHUB_ACTIONS").is_some() => {
+            println!(
+                "     (CI のランナーでは WebView2 のエンジンが起動しないので、ページの読み込みは確かめずに通す)"
+            );
+            Ok(false)
+        }
+        Err(error) => Err(error),
     }
-    if cfg!(target_os = "windows") {
-        println!(
-            "     (ウィンドウの要素が読み込まれない環境なので、ページの読み込みは確かめずに通す)"
-        );
-        return Ok(false);
-    }
-    Err(Error::new(
-        "web view test",
-        format!(
-            "the view did not join the window within {} s",
-            ATTACH_TIMEOUT.as_secs()
-        ),
-    ))
 }
 
 fn counter(web: &WebView) -> Rc<Cell<u32>> {
@@ -97,13 +104,13 @@ async fn html_loads_and_is_reported(ui: Ui) -> Result<()> {
     window.set_child(&web);
     window.show();
     assert_eq!(web.url(), None, "nothing loaded yet");
-    if !view_is_loaded(&ui, web.host()).await? {
+    joins_window(&ui, web.host()).await?;
+
+    web.load_html("<!doctype html><title>Hello</title><p>Hello from naui</p>");
+    if !first_load(&ui, "the HTML page's load", &loads).await? {
         window.close();
         return Ok(());
     }
-
-    web.load_html("<!doctype html><title>Hello</title><p>Hello from naui</p>");
-    wait_for(&ui, "the HTML page's load", || loads.get() >= 1).await?;
     assert_eq!(web.url(), None);
     assert!(web.host().size().0 > 0.0, "the view fills the window");
 
@@ -123,13 +130,13 @@ async fn a_url_loads_and_is_read_back(ui: Ui) -> Result<()> {
     let loads = counter(&web);
     window.set_child(&web);
     window.show();
-    if !view_is_loaded(&ui, web.host()).await? {
+    joins_window(&ui, web.host()).await?;
+
+    web.load_url("data:text/html,%3Cp%3EFrom%20a%20URL%3C%2Fp%3E");
+    if !first_load(&ui, "the data: URL's load", &loads).await? {
         window.close();
         return Ok(());
     }
-
-    web.load_url("data:text/html,%3Cp%3EFrom%20a%20URL%3C%2Fp%3E");
-    wait_for(&ui, "the data: URL's load", || loads.get() >= 1).await?;
     let url = web.url().expect("a URL is shown");
     assert!(url.starts_with("data:text/html"), "{url}");
 
@@ -149,12 +156,12 @@ async fn reload_loads_again(ui: Ui) -> Result<()> {
     let loads = counter(&web);
     window.set_child(&web);
     window.show();
-    if !view_is_loaded(&ui, web.host()).await? {
+    joins_window(&ui, web.host()).await?;
+    web.load_html("<p>Reload me</p>");
+    if !first_load(&ui, "the first load", &loads).await? {
         window.close();
         return Ok(());
     }
-    web.load_html("<p>Reload me</p>");
-    wait_for(&ui, "the first load", || loads.get() >= 1).await?;
 
     let before = loads.get();
     web.reload();
@@ -179,14 +186,11 @@ async fn a_dropped_view_keeps_reporting(ui: Ui) -> Result<()> {
         web.host().clone()
     };
     window.show();
-    if !view_is_loaded(&ui, &host).await? {
+    joins_window(&ui, &host).await?;
+    if !first_load(&ui, "the load after the view was dropped", &loads).await? {
         window.close();
         return Ok(());
     }
-    wait_for(&ui, "the load after the view was dropped", || {
-        loads.get() >= 1
-    })
-    .await?;
     assert!(host.is_visible());
     window.close();
     Ok(())
