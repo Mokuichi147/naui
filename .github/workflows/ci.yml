@@ -404,8 +404,17 @@ jobs:
         run: cargo build -p naui-core -p naui-gtk -p naui -p naui-app -p naui-charts -p naui-markdown -p naui-webview -p counter -p i18n -p todo -p checklist -p search -p notes -p signup -p gallery -p charts -p markdown -p webview
       # GTK4 はディスプレイを要求する。libadwaita は D-Bus のセッションバスから
       # 配色設定を読むため、dbus-run-session も通す。
+      #
+      # WebKitGTK はページを bubblewrap のサンドボックスで動かすが、Ubuntu 24.04
+      # のランナーは AppArmor が特権の無いユーザー名前空間を止めているため、
+      # bwrap が「setting up uid map: Permission denied」で起動できず、
+      # naui-webview の統合テストのプロセスごと落ちる。テストが読み込むのは
+      # 文字列の HTML と data: の URL だけ (ネットワークに出ない) なので、
+      # ここではサンドボックスを切る。
       - name: テスト
         timeout-minutes: 10
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
         run: |
           xvfb-run -a --server-args="-screen 0 1280x1024x24" \
             dbus-run-session -- \

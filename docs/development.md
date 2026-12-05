@@ -138,7 +138,10 @@ the network) in each platform's real web view and waits for them to be reported
 as loaded. Linux needs WebKitGTK 6.0 (`libwebkitgtk-6.0-dev`), and Windows the
 WebView2 Runtime, which the CI runners have. The test is run only with the
 Windows App SDK runtime installed: the runtime bundled by `self-contained` does
-not include WebView2's `Microsoft.Web.WebView2.Core.dll`.
+not include WebView2's `Microsoft.Web.WebView2.Core.dll`. Where unprivileged user
+namespaces are blocked (Ubuntu 24.04's AppArmor default, as on the CI runners),
+WebKitGTK's bubblewrap sandbox cannot start, so CI sets
+`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`.
 
 ```sh
 cargo test -p naui-webview
