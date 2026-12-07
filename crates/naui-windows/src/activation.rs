@@ -318,6 +318,16 @@ mod tests {
         assert!(arguments_without_program(&[], exe).is_empty());
     }
 
+    /// Attaches an installed Windows App SDK framework package for `AppInstance`,
+    /// in both configurations. With `self-contained` the bundle would have to be
+    /// next to the test exe, which build.rs only arranges for Cargo up to 1.99
+    /// (`deps/`); from 1.100 each test exe has a directory of its own. Instancing
+    /// does not depend on where the runtime comes from, and the CI installs the
+    /// framework package for the self-contained jobs too.
+    fn runtime_for_app_instance() -> crate::sdk::Runtime {
+        crate::sdk::initialize_framework().expect("an installed Windows App SDK runtime")
+    }
+
     /// The child process of [`a_later_launch_finds_the_registered_key`] reads the
     /// key and the parent's process ID from these.
     const CHILD_KEY: &str = "NAUI_TEST_SINGLE_INSTANCE_KEY";
@@ -332,7 +342,7 @@ mod tests {
     /// own. `begin` runs here on the test's thread, as it does on the UI thread.
     #[test]
     fn a_later_launch_finds_the_registered_key() {
-        let _runtime = crate::sdk::initialize().expect("Windows App SDK runtime");
+        let _runtime = runtime_for_app_instance();
         let key = format!("naui.tests.single-instance.{}", std::process::id());
         let settings = Settings::new("naui tests").app_id(&key).open_targets([]);
         assert!(matches!(begin(&settings), Launch::Run(targets) if targets.is_empty()));
@@ -359,7 +369,7 @@ mod tests {
         let (Ok(key), Ok(parent)) = (std::env::var(CHILD_KEY), std::env::var(CHILD_PARENT)) else {
             return;
         };
-        let _runtime = crate::sdk::initialize().expect("Windows App SDK runtime");
+        let _runtime = runtime_for_app_instance();
         let instance = AppInstance::FindOrRegisterForKey(&HSTRING::from(key)).unwrap();
         assert!(!instance.IsCurrent().unwrap(), "took the key for itself");
         assert_eq!(instance.ProcessId().unwrap().to_string(), parent);
