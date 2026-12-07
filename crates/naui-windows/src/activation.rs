@@ -80,25 +80,21 @@ static CURRENT: OnceLock<(AppInstance, i64)> = OnceLock::new();
 /// Reads how this process was activated and, for a single instance, hands the
 /// launch over to the process that already runs.
 ///
-/// Runs on a thread of its own: `RedirectActivationToAsync` is waited for, and
-/// waiting on the UI thread's single-threaded apartment could deadlock. Failures of
-/// the AppLifecycle API (an old runtime, for example) leave the app running as it
-/// would without single instance, reading its command line.
+/// Called on the thread that goes on to run the UI, and must be: `AppInstance`
+/// holds the key with a named mutex, which belongs to the thread that called
+/// `FindOrRegisterForKey`. Registered on a thread that ends, the mutex is
+/// abandoned, and a later launch takes the key for itself instead of finding this
+/// process. Only the wait for `RedirectActivationToAsync` runs on a thread of its
+/// own, as waiting in a single-threaded apartment could deadlock. Failures of the
+/// AppLifecycle API (an old runtime, for example) leave the app running as it would
+/// without single instance, reading its command line.
 pub(crate) fn begin(settings: &Settings) -> Launch {
     let fallback = settings.launch_targets();
-    let single = settings.single_instance;
     let key = HSTRING::from(&settings.app_id);
-    let decided = std::thread::scope(|scope| {
-        scope
-            .spawn(|| begin_off_the_ui_thread(&key, single, &fallback))
-            .join()
-            .ok()
-            .and_then(Result::ok)
-    });
-    decided.unwrap_or(Launch::Run(fallback))
+    begin_on_this_thread(&key, settings.single_instance, &fallback).unwrap_or(Launch::Run(fallback))
 }
 
-fn begin_off_the_ui_thread(
+fn begin_on_this_thread(
     key: &HSTRING,
     single: bool,
     fallback: &[OpenTarget],
@@ -114,6 +110,9 @@ fn begin_off_the_ui_thread(
     if !single {
         return Ok(Launch::Run(targets));
     }
+    // 鍵の名前付きミューテックスは、このスレッドが持つ。UI を動かすこのスレッドが
+    // 生きている間は、後の起動がこのプロセスを見つける (別スレッドで呼ぶと、その
+    // スレッドの終わりでミューテックスが放棄され、後の起動が鍵を取ってしまう)。
     let instance = AppInstance::FindOrRegisterForKey(key)?;
     if !instance.IsCurrent()? {
         // 起動したばかりのこのプロセスは前面に出る権利を持つ。動いているほうへ
@@ -123,7 +122,14 @@ fn begin_off_the_ui_thread(
             let _ =
                 unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
         }
-        instance.RedirectActivationToAsync(&args)?.join()?;
+        let redirect = instance.RedirectActivationToAsync(&args)?;
+        // 待つのは別のスレッドで (STA で待つとデッドロックしうる)。
+        std::thread::scope(|scope| {
+            scope
+                .spawn(move || redirect.join())
+                .join()
+                .unwrap_or_else(|_| Err(windows::Win32::Foundation::E_FAIL.into()))
+        })?;
         return Ok(Launch::HandedOver);
     }
     let token = current.Activated(&EventHandler::<AppActivationArguments>::new(|_, args| {
@@ -307,6 +313,53 @@ mod tests {
             ["a.txt", "b.txt"]
         );
         assert!(arguments_without_program(&[], exe).is_empty());
+    }
+
+    /// The child process of [`a_later_launch_finds_the_registered_key`] reads the
+    /// key and the parent's process ID from these.
+    const CHILD_KEY: &str = "NAUI_TEST_SINGLE_INSTANCE_KEY";
+    const CHILD_PARENT: &str = "NAUI_TEST_SINGLE_INSTANCE_PARENT";
+
+    /// After [`begin`] has registered the key, a later process of the same exe
+    /// finds this one with it, instead of taking the key for itself.
+    ///
+    /// `AppInstance` holds the key with a named mutex owned by the thread that
+    /// registered it. Registered on a thread that has ended, the mutex is abandoned
+    /// and the later process takes the key, so every launch ran as an app of its
+    /// own. `begin` runs here on the test's thread, as it does on the UI thread.
+    #[test]
+    fn a_later_launch_finds_the_registered_key() {
+        let _runtime = crate::sdk::initialize().expect("Windows App SDK runtime");
+        let key = format!("naui.tests.single-instance.{}", std::process::id());
+        let settings = Settings::new("naui tests").app_id(&key).open_targets([]);
+        assert!(matches!(begin(&settings), Launch::Run(targets) if targets.is_empty()));
+
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "activation::tests::later_launch_of_the_same_exe",
+                "--exact",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env(CHILD_KEY, &key)
+            .env(CHILD_PARENT, std::process::id().to_string())
+            .status()
+            .expect("start the later process");
+        assert!(status.success(), "the later process took the key: {status}");
+    }
+
+    /// The later launch of [`a_later_launch_finds_the_registered_key`], run by it
+    /// as a child process. Does nothing when run on its own.
+    #[test]
+    #[ignore = "a_later_launch_finds_the_registered_key runs it in a child process"]
+    fn later_launch_of_the_same_exe() {
+        let (Ok(key), Ok(parent)) = (std::env::var(CHILD_KEY), std::env::var(CHILD_PARENT)) else {
+            return;
+        };
+        let _runtime = crate::sdk::initialize().expect("Windows App SDK runtime");
+        let instance = AppInstance::FindOrRegisterForKey(&HSTRING::from(key)).unwrap();
+        assert!(!instance.IsCurrent().unwrap(), "took the key for itself");
+        assert_eq!(instance.ProcessId().unwrap().to_string(), parent);
     }
 
     #[test]
