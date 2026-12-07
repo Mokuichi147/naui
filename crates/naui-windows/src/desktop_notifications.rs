@@ -135,6 +135,16 @@ fn manager(tasks: &Tasks) -> Result<AppNotificationManager> {
         return Ok(manager);
     }
     let context = "register the app for desktop notifications";
+    let packaged = is_packaged();
+    if !packaged {
+        // Windows App SDK は、未パッケージのアプリの通知の宛先 (AUMID) を、管理オブジェクトに
+        // 最初に触れた時点で決める。明示の AppUserModelID はそれより前に付ける。後だと、
+        // Register は Settings::app_id で登録するのに、通知は exe から作った別の ID で出て、
+        // 登録の無い宛先として黙って捨てられる。
+        // SAFETY: NUL 終端の文字列を渡すだけ。
+        unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&identity().0)) }
+            .map_err(|e| to_error(context, e))?;
+    }
     let manager = AppNotificationManager::Default().map_err(|e| to_error(context, e))?;
     // 押されたときの受け口は Register より先に付ける。後だと、その間に届いた
     // クリックが新しいプロセスの起動になる。
@@ -154,15 +164,10 @@ fn manager(tasks: &Tasks) -> Result<AppNotificationManager> {
             },
         ))
         .map_err(|e| to_error(context, e))?;
-    let registered = if is_packaged() {
+    let registered = if packaged {
         manager.Register()
     } else {
         let (app_id, name) = identity();
-        // Windows App SDK は、プロセスに明示の AppUserModelID があればそれで登録する。
-        // 無ければ exe の場所から作った ID になり、Settings::app_id と食い違う。
-        // SAFETY: NUL 終端の文字列を渡すだけ。
-        unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&app_id)) }
-            .map_err(|e| to_error(context, e))?;
         // 表示名を渡せる `Register(displayName, iconUri)` は、実在するアイコンの
         // ファイルが無いと E_INVALIDARG で断る。naui はアイコンを持たないので、
         // 引数の無い版で登録し (表示名は exe の名前になる)、表示名だけ書き換える。
