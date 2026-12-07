@@ -37,7 +37,7 @@
 //! | Code block | A selectable [`Label`] in a [`Group`](naui::Group) without a heading |
 //! | Block quote | A vertical [`Separator`] beside its blocks, in [`TextColor::Secondary`] |
 //! | List | A marker (`•`, `◦`, `1.`) beside each item's blocks |
-//! | Task list item | A disabled [`Checkbox`](naui::Checkbox) beside the item |
+//! | Task list item | A disabled [`Checkbox`](naui::Checkbox) beside the item, named after its text for screen readers |
 //! | Table | A [`Grid`](naui::Grid), the header in [`TextStyle::Heading`] |
 //! | Image alone in a paragraph | An [`Image`](naui::Image) with the alt text |
 //! | `---` | A horizontal [`Separator`] |
@@ -381,6 +381,11 @@ impl Builder<'_> {
                     let check = self.ui.checkbox("")?;
                     check.set_checked(checked);
                     check.set_enabled(false);
+                    // 項目の文字は隣のラベルにあるので、読み上げの名前には地の文を付ける。
+                    let name = task_name(item);
+                    if !name.is_empty() {
+                        check.set_accessible_label(Some(&name));
+                    }
                     row.append(&check);
                 }
                 None => {
@@ -445,6 +450,24 @@ impl Builder<'_> {
         cell.append(&label);
         Ok(cell)
     }
+}
+
+/// The name screen readers give a task list item's check box: the text of the
+/// item's own paragraphs and headings without formatting, one line. Nested lists
+/// and other blocks are left out, since their widgets are read on their own.
+fn task_name(item: &Item) -> String {
+    let mut parts = Vec::new();
+    for block in &item.blocks {
+        let text = match block {
+            Block::Paragraph(text) | Block::Heading { text, .. } => text.plain_text(),
+            _ => continue,
+        };
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !line.is_empty() {
+            parts.push(line);
+        }
+    }
+    parts.join(" ")
 }
 
 /// Keeps the line breaks and runs of spaces of a label's text (hard breaks, and the
