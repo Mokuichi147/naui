@@ -14,7 +14,7 @@
 //!     naui::run(Settings::new("browser"), |ui| {
 //!         let window = ui.window("Browser", 900.0, 600.0)?;
 //!         let web = WebView::new(ui)?;
-//!         web.load_url("https://example.com");
+//!         web.load_url("https://example.com")?;
 //!         web.on_load({
 //!             let web = web.clone();
 //!             move || println!("loaded {:?}", web.url())
@@ -109,7 +109,14 @@ impl WebView {
 
     /// Loads the page at `url` (`https:`, `file:`, `data:` and the others the engine
     /// knows).
-    pub fn load_url(&self, url: &str) {
+    ///
+    /// # Errors
+    ///
+    /// When the platform cannot take `url` as a URL: on Windows one that is not
+    /// absolute (such as `example.com`), on macOS one `NSURL` cannot read. Nothing is
+    /// loaded then. Linux and the Web hand any string to the engine, which shows its
+    /// error page for one it cannot load.
+    pub fn load_url(&self, url: &str) -> Result<()> {
         self.inner.load_url(url)
     }
 

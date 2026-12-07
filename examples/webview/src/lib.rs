@@ -85,8 +85,10 @@ fn build(ui: &Ui) -> Result<()> {
             } else {
                 format!("https://{text}")
             };
-            status.set_text(&format!("Loading {url}…"));
-            web.load_url(&url);
+            match web.load_url(&url) {
+                Ok(()) => status.set_text(&format!("Loading {url}…")),
+                Err(error) => status.set_text(&error.to_string()),
+            }
         }
     };
     address.on_submit({
@@ -113,7 +115,7 @@ fn build(ui: &Ui) -> Result<()> {
     root.append(&footer);
     window.set_child(&root);
     window.show();
-    web.load_url(START);
+    web.load_url(START)?;
     Ok(())
 }
 

@@ -3,15 +3,17 @@
 //! naui-winui3's projection does not have `WebView2`, and projecting the class
 //! with `windows-bindgen` brings in every member it inherits, many of whose types
 //! naui-winui3 leaves out. So the few members used here are projected by hand in
-//! [`abi`]: the IIDs and the order of `IWebView2`'s vtable are those
-//! `windows-bindgen` 0.62 writes from `Microsoft.UI.Xaml.winmd` (Windows App SDK
-//! 2.3) and `Microsoft.Web.WebView2.Core.winmd` (WebView2 1.0.3719).
+//! [`abi`]: the IIDs and the order of `IWebView2`'s and `ICoreWebView2`'s vtables are
+//! those `windows-bindgen` 0.62 writes from `Microsoft.UI.Xaml.winmd` (Windows App
+//! SDK 2.3) and `Microsoft.Web.WebView2.Core.winmd` (WebView2 1.0.3719), and match
+//! C++/WinRT's headers.
 //!
-//! The control loads its engine (`CoreWebView2`) on its own the first time
-//! `Source` is set, but `NavigateToString` needs it loaded already, so HTML given
-//! before that waits for `CoreWebView2Initialized`.
+//! The control's engine (`CoreWebView2`) lives in `Microsoft.Web.WebView2.Core.dll`,
+//! which `build.rs` places next to the exe. Pages are loaded through the engine
+//! (`Navigate`, `NavigateToString`), which is ready only after
+//! `CoreWebView2Initialized`, so a page asked for before that waits for it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::thread::ThreadId;
@@ -23,26 +25,131 @@ use windows_core::{Interface, HSTRING};
 
 use crate::Events;
 
-use abi::{CoreWebView2InitializedEventArgs, CoreWebView2NavigationCompletedEventArgs, WebView2};
+use abi::{
+    CoreWebView2, CoreWebView2InitializedEventArgs, CoreWebView2NavigationCompletedEventArgs,
+    WebView2,
+};
 
 pub(crate) struct Platform {
     view: WebView2,
     state: Rc<State>,
 }
 
+/// A page asked for.
+enum Page {
+    Url(String),
+    Html(String),
+}
+
 struct State {
     events: Rc<Events>,
-    /// Whether the engine has loaded (`CoreWebView2Initialized` came without an
-    /// error).
-    ready: RefCell<bool>,
-    /// HTML waiting for the engine to load.
-    pending_html: RefCell<Option<String>>,
-    /// Whether the page asked for last is HTML given as a string.
-    showing_html: RefCell<bool>,
+    /// The engine, once `CoreWebView2Initialized` has come without an error.
+    core: RefCell<Option<CoreWebView2>>,
+    /// Whether the engine has been asked to load (`EnsureCoreWebView2Async`).
+    starting: Cell<bool>,
+    /// The page asked for before the engine had loaded.
+    pending: RefCell<Option<Page>>,
+    /// The HTML given last to `load_html`, for reloading it.
+    html: RefCell<Option<String>>,
+    /// The URL given last to `load_url`. The engine reports an empty `Source` for a
+    /// `data:` URL, so it is read back from here then.
+    requested_url: RefCell<Option<String>>,
+    /// Whether a load started here has not finished yet.
+    loading: Cell<bool>,
+    /// A reload asked for while loading, done once the load has finished.
+    reload_after_load: Cell<bool>,
 }
 
 fn error(what: impl std::fmt::Display) -> Error {
     Error::new("WebView", what.to_string())
+}
+
+impl State {
+    /// Starts loading `page`, or keeps it until the engine has loaded.
+    fn open(&self, view: &WebView2, page: Page) {
+        match &page {
+            Page::Url(url) => *self.requested_url.borrow_mut() = Some(url.clone()),
+            Page::Html(html) => *self.html.borrow_mut() = Some(html.clone()),
+        }
+        self.reload_after_load.set(false);
+        let core = self.core.borrow().clone();
+        match core {
+            Some(core) => self.start(&core, &page),
+            None => {
+                *self.pending.borrow_mut() = Some(page);
+                if !self.starting.replace(true) {
+                    // 完了は CoreWebView2Initialized で受ける。
+                    let _ = view.ensure_core_webview2();
+                }
+            }
+        }
+    }
+
+    /// Loads `page` in the engine.
+    ///
+    /// URLs go to the engine's `Navigate`, not to the XAML control's `Source`: the
+    /// control's `NavigationCompleted` does not come for a `data:` URL, while the
+    /// engine's does, so the loads are followed on the engine.
+    fn start(&self, core: &CoreWebView2, page: &Page) {
+        let started = match page {
+            Page::Url(url) => core.navigate(&HSTRING::from(url.as_str())),
+            Page::Html(html) => core.navigate_to_string(&HSTRING::from(html.as_str())),
+        };
+        self.loading.set(started.is_ok());
+    }
+
+    /// The URL of the page shown, as the engine reports it.
+    fn source(&self, core: &CoreWebView2) -> Option<String> {
+        let url = core.source().ok()?;
+        if url.is_empty() {
+            // data: の URL では Source が空になる。
+            return self.requested_url.borrow().clone();
+        }
+        Some(url)
+    }
+
+    /// Whether the page shown is the one given to `load_html` (and not a page reached
+    /// from it through a link).
+    fn shows_html(&self, core: &CoreWebView2) -> bool {
+        self.html.borrow().is_some() && core.source().is_ok_and(|url| is_string_page(&url))
+    }
+
+    fn reload(&self) {
+        let core = self.core.borrow().clone();
+        let Some(core) = core else {
+            // 待っているページは、エンジンが起動すれば読み込まれる。
+            return;
+        };
+        if self.loading.get() {
+            // 読み込み中に頼まれた再読み込みは、終わってから行う (取りこぼさない)。
+            self.reload_after_load.set(true);
+            return;
+        }
+        if self.shows_html(&core) {
+            // 文字列のページは、同じ文字列で開き直す。
+            let html = self.html.borrow().clone();
+            if let Some(html) = html {
+                self.start(&core, &Page::Html(html));
+            }
+        } else if core.reload().is_ok() {
+            self.loading.set(true);
+        }
+    }
+
+    /// The engine's `NavigationCompleted`.
+    fn loaded(&self) {
+        self.loading.set(false);
+        self.events.loaded();
+        if self.reload_after_load.replace(false) {
+            self.reload();
+        }
+    }
+}
+
+/// The URL the engine reports for a page given to `NavigateToString`: `about:blank`,
+/// or with older engines a `data:` URL of the string.
+fn is_string_page(url: &str) -> bool {
+    url == "about:blank" || url.starts_with("data:text/html;charset=utf-8;base64,")
 }
 
 impl Platform {
@@ -50,20 +157,14 @@ impl Platform {
         let view = WebView2::new().map_err(error)?;
         let state = Rc::new(State {
             events,
-            ready: RefCell::new(false),
-            pending_html: RefCell::new(None),
-            showing_html: RefCell::new(false),
+            core: RefCell::new(None),
+            starting: Cell::new(false),
+            pending: RefCell::new(None),
+            html: RefCell::new(None),
+            requested_url: RefCell::new(None),
+            loading: Cell::new(false),
+            reload_after_load: Cell::new(false),
         });
-
-        let completed = UiThread::new(state.clone());
-        view.navigation_completed(&TypedEventHandler::<
-            WebView2,
-            CoreWebView2NavigationCompletedEventArgs,
-        >::new(move |_, _| {
-            completed.get().events.loaded();
-            Ok(())
-        }))
-        .map_err(error)?;
 
         let initialized = UiThread::new(state.clone());
         view.core_webview2_initialized(&TypedEventHandler::<
@@ -74,13 +175,27 @@ impl Platform {
             let failed = args
                 .as_ref()
                 .is_some_and(|args| args.exception().is_ok_and(|code| code.is_err()));
+            let Some(view) = sender.as_ref() else {
+                return Ok(());
+            };
             if failed {
                 return Ok(());
             }
-            *state.ready.borrow_mut() = true;
-            let html = state.pending_html.borrow_mut().take();
-            if let (Some(html), Some(view)) = (html, sender.as_ref()) {
-                view.navigate_to_string(&HSTRING::from(html))?;
+            let core = view.core_webview2()?;
+            let completed = UiThread::new(Rc::downgrade(initialized.get()));
+            core.navigation_completed(&TypedEventHandler::<
+                CoreWebView2,
+                CoreWebView2NavigationCompletedEventArgs,
+            >::new(move |_, _| {
+                if let Some(state) = completed.get().upgrade() {
+                    state.loaded();
+                }
+                Ok(())
+            }))?;
+            *state.core.borrow_mut() = Some(core);
+            let page = state.pending.borrow_mut().take();
+            if let Some(page) = page {
+                state.start(&state.core.borrow().clone().expect("just set"), &page);
             }
             Ok(())
         }))
@@ -95,44 +210,35 @@ impl Platform {
         &self.state.events
     }
 
-    pub(crate) fn load_url(&self, url: &str) {
-        self.state.pending_html.borrow_mut().take();
-        *self.state.showing_html.borrow_mut() = false;
-        if let Ok(uri) = Uri::CreateUri(&HSTRING::from(url)) {
-            let _ = self.view.set_source(&uri);
-        }
+    pub(crate) fn load_url(&self, url: &str) -> Result<()> {
+        // エンジンの起動前でも、開けない URL (相対の URL など) はここで呼び出し側へ
+        // 返す。Navigate も同じく絶対 URI でないものを断る。
+        Uri::CreateUri(&HSTRING::from(url))
+            .map_err(|e| Error::new("WebView", format!("cannot load {url:?}: {e}")))?;
+        self.state.open(&self.view, Page::Url(url.to_string()));
+        Ok(())
     }
 
     pub(crate) fn load_html(&self, html: &str) {
-        *self.state.showing_html.borrow_mut() = true;
-        if *self.state.ready.borrow() {
-            let _ = self.view.navigate_to_string(&HSTRING::from(html));
-        } else {
-            let first = self.state.pending_html.borrow().is_none();
-            *self.state.pending_html.borrow_mut() = Some(html.to_string());
-            if first {
-                // 完了は CoreWebView2Initialized で受ける。
-                let _ = self.view.ensure_core_webview2();
-            }
-        }
+        self.state.open(&self.view, Page::Html(html.to_string()));
     }
 
     pub(crate) fn reload(&self) {
-        if *self.state.ready.borrow() {
-            let _ = self.view.reload();
-        }
+        self.state.reload();
     }
 
     pub(crate) fn url(&self) -> Option<String> {
-        if *self.state.showing_html.borrow() && self.state.pending_html.borrow().is_some() {
+        let core = self.state.core.borrow().clone();
+        let Some(core) = core else {
+            return match &*self.state.pending.borrow() {
+                Some(Page::Url(url)) => Some(url.clone()),
+                _ => None,
+            };
+        };
+        if self.state.shows_html(&core) {
             return None;
         }
-        let url = self.view.source().ok()?.AbsoluteUri().ok()?.to_string();
-        // NavigateToString のページは、版によって about:blank か data: の URL になる。
-        if *self.state.showing_html.borrow() && url.starts_with("data:") {
-            return None;
-        }
-        Some(url)
+        self.state.source(&core)
     }
 }
 
@@ -167,12 +273,12 @@ impl<T> UiThread<T> {
     }
 }
 
-/// The members of `WebView2` used here, projected by hand.
+/// The members of `WebView2` and `CoreWebView2` used here, projected by hand.
 #[allow(non_snake_case, non_camel_case_types, clippy::upper_case_acronyms)]
 mod abi {
     use std::ffi::c_void;
 
-    use windows::Foundation::{TypedEventHandler, Uri};
+    use windows::Foundation::TypedEventHandler;
     use windows_core::{
         IInspectable, IInspectable_Vtbl, IUnknown, Interface, Result, RuntimeName, RuntimeType,
         Type, HRESULT, HSTRING,
@@ -195,24 +301,24 @@ mod abi {
     #[repr(C)]
     pub struct IWebView2_Vtbl {
         pub base__: IInspectable_Vtbl,
-        CoreWebView2: Unused,
+        CoreWebView2: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
         EnsureCoreWebView2Async:
             unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
         ExecuteScriptAsync: Unused,
-        Source: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
-        SetSource: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+        Source: Unused,
+        SetSource: Unused,
         CanGoForward: Unused,
         SetCanGoForward: Unused,
         CanGoBack: Unused,
         SetCanGoBack: Unused,
         DefaultBackgroundColor: Unused,
         SetDefaultBackgroundColor: Unused,
-        Reload: unsafe extern "system" fn(*mut c_void) -> HRESULT,
+        Reload: Unused,
         GoForward: Unused,
         GoBack: Unused,
-        NavigateToString: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+        NavigateToString: Unused,
         Close: Unused,
-        NavigationCompleted: Event,
+        NavigationCompleted: Unused,
         RemoveNavigationCompleted: Unused,
         WebMessageReceived: Unused,
         RemoveWebMessageReceived: Unused,
@@ -276,27 +382,13 @@ mod abi {
             }
         }
 
-        pub fn source(&self) -> Result<Uri> {
+        /// The engine. Fails before `CoreWebView2Initialized`.
+        pub fn core_webview2(&self) -> Result<CoreWebView2> {
             unsafe {
                 let mut result = core::ptr::null_mut();
-                (self.vtable().Source)(self.as_raw(), &mut result).ok()?;
+                (self.vtable().CoreWebView2)(self.as_raw(), &mut result).ok()?;
                 Type::from_abi(result)
             }
-        }
-
-        pub fn set_source(&self, uri: &Uri) -> Result<()> {
-            unsafe { (self.vtable().SetSource)(self.as_raw(), uri.as_raw()).ok() }
-        }
-
-        pub fn navigate_to_string(&self, html: &HSTRING) -> Result<()> {
-            unsafe {
-                (self.vtable().NavigateToString)(self.as_raw(), core::mem::transmute_copy(html))
-                    .ok()
-            }
-        }
-
-        pub fn reload(&self) -> Result<()> {
-            unsafe { (self.vtable().Reload)(self.as_raw()).ok() }
         }
 
         /// Starts loading the engine. The `IAsyncAction` it returns is let go: the
@@ -310,17 +402,6 @@ mod abi {
             }
         }
 
-        pub fn navigation_completed(
-            &self,
-            handler: &TypedEventHandler<WebView2, CoreWebView2NavigationCompletedEventArgs>,
-        ) -> Result<i64> {
-            unsafe {
-                let mut token = 0;
-                (self.vtable().NavigationCompleted)(self.as_raw(), handler.as_raw(), &mut token)
-                    .map(|| token)
-            }
-        }
-
         pub fn core_webview2_initialized(
             &self,
             handler: &TypedEventHandler<WebView2, CoreWebView2InitializedEventArgs>,
@@ -330,6 +411,126 @@ mod abi {
                 (self.vtable().CoreWebView2Initialized)(self.as_raw(), handler.as_raw(), &mut token)
                     .map(|| token)
             }
+        }
+    }
+
+    windows_core::imp::define_interface!(
+        ICoreWebView2,
+        ICoreWebView2_Vtbl,
+        0x3a3f559a_e5e9_5338_bb67_4eb0504a4f14
+    );
+    impl RuntimeType for ICoreWebView2 {
+        const SIGNATURE: windows_core::imp::ConstBuffer =
+            windows_core::imp::ConstBuffer::for_interface::<Self>();
+    }
+
+    type StringArg = unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT;
+
+    /// `ICoreWebView2`'s vtable up to `Reload`, in its order. Slots not used are left
+    /// as `usize`.
+    #[repr(C)]
+    pub struct ICoreWebView2_Vtbl {
+        pub base__: IInspectable_Vtbl,
+        Settings: Unused,
+        Source: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+        BrowserProcessId: Unused,
+        CanGoBack: Unused,
+        CanGoForward: Unused,
+        DocumentTitle: Unused,
+        ContainsFullScreenElement: Unused,
+        NavigationStarting: Unused,
+        RemoveNavigationStarting: Unused,
+        ContentLoading: Unused,
+        RemoveContentLoading: Unused,
+        SourceChanged: Unused,
+        RemoveSourceChanged: Unused,
+        HistoryChanged: Unused,
+        RemoveHistoryChanged: Unused,
+        NavigationCompleted: Event,
+        RemoveNavigationCompleted: Unused,
+        FrameNavigationStarting: Unused,
+        RemoveFrameNavigationStarting: Unused,
+        FrameNavigationCompleted: Unused,
+        RemoveFrameNavigationCompleted: Unused,
+        ScriptDialogOpening: Unused,
+        RemoveScriptDialogOpening: Unused,
+        PermissionRequested: Unused,
+        RemovePermissionRequested: Unused,
+        ProcessFailed: Unused,
+        RemoveProcessFailed: Unused,
+        WebMessageReceived: Unused,
+        RemoveWebMessageReceived: Unused,
+        NewWindowRequested: Unused,
+        RemoveNewWindowRequested: Unused,
+        DocumentTitleChanged: Unused,
+        RemoveDocumentTitleChanged: Unused,
+        ContainsFullScreenElementChanged: Unused,
+        RemoveContainsFullScreenElementChanged: Unused,
+        WebResourceRequested: Unused,
+        RemoveWebResourceRequested: Unused,
+        WindowCloseRequested: Unused,
+        RemoveWindowCloseRequested: Unused,
+        Navigate: StringArg,
+        NavigateToString: StringArg,
+        AddScriptToExecuteOnDocumentCreatedAsync: Unused,
+        RemoveScriptToExecuteOnDocumentCreated: Unused,
+        ExecuteScriptAsync: Unused,
+        CapturePreviewAsync: Unused,
+        Reload: unsafe extern "system" fn(*mut c_void) -> HRESULT,
+    }
+
+    /// `Microsoft.Web.WebView2.Core.CoreWebView2`.
+    #[repr(transparent)]
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct CoreWebView2(IUnknown);
+    windows_core::imp::interface_hierarchy!(CoreWebView2, IUnknown, IInspectable);
+    impl RuntimeType for CoreWebView2 {
+        const SIGNATURE: windows_core::imp::ConstBuffer =
+            windows_core::imp::ConstBuffer::for_class::<Self, ICoreWebView2>();
+    }
+    unsafe impl Interface for CoreWebView2 {
+        type Vtable = ICoreWebView2_Vtbl;
+        const IID: windows_core::GUID = <ICoreWebView2 as Interface>::IID;
+    }
+    impl RuntimeName for CoreWebView2 {
+        const NAME: &'static str = "Microsoft.Web.WebView2.Core.CoreWebView2";
+    }
+
+    impl CoreWebView2 {
+        /// The URL of the page shown.
+        pub fn source(&self) -> Result<String> {
+            unsafe {
+                // 空の HSTRING は null。呼び出し側が受け取った文字列を持つ。
+                let mut result = core::mem::MaybeUninit::<HSTRING>::zeroed();
+                (self.vtable().Source)(self.as_raw(), result.as_mut_ptr().cast()).ok()?;
+                Ok(result.assume_init().to_string())
+            }
+        }
+
+        pub fn navigate(&self, url: &HSTRING) -> Result<()> {
+            unsafe { (self.vtable().Navigate)(self.as_raw(), core::mem::transmute_copy(url)).ok() }
+        }
+
+        pub fn navigate_to_string(&self, html: &HSTRING) -> Result<()> {
+            unsafe {
+                (self.vtable().NavigateToString)(self.as_raw(), core::mem::transmute_copy(html))
+                    .ok()
+            }
+        }
+
+        pub fn navigation_completed(
+            &self,
+            handler: &TypedEventHandler<CoreWebView2, CoreWebView2NavigationCompletedEventArgs>,
+        ) -> Result<i64> {
+            unsafe {
+                let mut token = 0;
+                (self.vtable().NavigationCompleted)(self.as_raw(), handler.as_raw(), &mut token)
+                    .map(|| token)
+            }
+        }
+
+        pub fn reload(&self) -> Result<()> {
+            unsafe { (self.vtable().Reload)(self.as_raw()).ok() }
         }
     }
 

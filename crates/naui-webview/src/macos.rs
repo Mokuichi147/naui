@@ -74,12 +74,16 @@ impl Platform {
         self.view.ivars()
     }
 
-    pub(crate) fn load_url(&self, url: &str) {
-        let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
-            return;
+    pub(crate) fn load_url(&self, url: &str) -> Result<()> {
+        let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+            return Err(Error::new(
+                "WebView",
+                format!("cannot load {url:?}: not a URL"),
+            ));
         };
-        let request = NSURLRequest::requestWithURL(&url);
+        let request = NSURLRequest::requestWithURL(&ns_url);
         unsafe { self.view.loadRequest(&request) };
+        Ok(())
     }
 
     pub(crate) fn load_html(&self, html: &str) {

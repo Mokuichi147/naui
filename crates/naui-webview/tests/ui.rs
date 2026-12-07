@@ -65,25 +65,33 @@ async fn joins_window(ui: &Ui, host: &NativeHost) -> Result<()> {
     Ok(())
 }
 
-/// Waits for the first page to load. `false` when it cannot be checked here.
+/// Makes a web view, first placing WebView2's `Microsoft.Web.WebView2.Core.dll` next
+/// to this test exe on Windows if it is not there.
 ///
-/// On the Windows runners of GitHub Actions, WebView2's engine (`CoreWebView2`)
-/// never starts: the control is made, placed and loaded into the window, and every
-/// call succeeds, but `CoreWebView2Initialized` never comes, with or without an
-/// error, so no page loads. There the case is passed without checking the loads
-/// (as naui-windows' own tests do for what the runners cannot show); on a Windows
-/// desktop a page that does not load is still a failure.
-async fn first_load(ui: &Ui, what: &str, loads: &Cell<u32>) -> Result<bool> {
-    match wait_for(ui, what, || loads.get() >= 1).await {
-        Ok(()) => Ok(true),
-        Err(_) if cfg!(target_os = "windows") && std::env::var_os("GITHUB_ACTIONS").is_some() => {
-            println!(
-                "     (CI のランナーでは WebView2 のエンジンが起動しないので、ページの読み込みは確かめずに通す)"
-            );
-            Ok(false)
+/// naui-webview's build.rs places the DLL where exes go. From Cargo 1.100 each test
+/// exe has its own directory (`<profile>/build/<pkg>/<hash>/out/`), which build.rs
+/// cannot know, so the DLL it placed in `<profile>/naui-webview/` is copied from
+/// there. Up to 1.99 build.rs places it in `<profile>/deps/` itself.
+fn web_view(ui: &Ui) -> Result<WebView> {
+    #[cfg(target_os = "windows")]
+    {
+        const DLL: &str = "Microsoft.Web.WebView2.Core.dll";
+        let exe = std::env::current_exe().expect("テストの exe の場所が分からない");
+        let directory = exe.parent().expect("テストの exe の親が無い");
+        if !directory.join(DLL).is_file() {
+            let source = directory
+                .ancestors()
+                .skip(1)
+                .map(|ancestor| ancestor.join("naui-webview").join(DLL))
+                .find(|source| source.is_file())
+                .expect("build.rs が並べた naui-webview/Microsoft.Web.WebView2.Core.dll が上の階層に無い");
+            let target = directory.join(DLL);
+            if std::fs::hard_link(&source, &target).is_err() {
+                std::fs::copy(&source, &target).expect("WebView2 の DLL を写せない");
+            }
         }
-        Err(error) => Err(error),
     }
+    WebView::new(ui)
 }
 
 fn counter(web: &WebView) -> Rc<Cell<u32>> {
@@ -99,7 +107,7 @@ fn counter(web: &WebView) -> Rc<Cell<u32>> {
 /// it.
 async fn html_loads_and_is_reported(ui: Ui) -> Result<()> {
     let window = ui.window("web view", 480.0, 320.0)?;
-    let web = WebView::new(&ui)?;
+    let web = web_view(&ui)?;
     let loads = counter(&web);
     window.set_child(&web);
     window.show();
@@ -107,10 +115,7 @@ async fn html_loads_and_is_reported(ui: Ui) -> Result<()> {
     joins_window(&ui, web.host()).await?;
 
     web.load_html("<!doctype html><title>Hello</title><p>Hello from naui</p>");
-    if !first_load(&ui, "the HTML page's load", &loads).await? {
-        window.close();
-        return Ok(());
-    }
+    wait_for(&ui, "the HTML page's load", || loads.get() >= 1).await?;
     assert_eq!(web.url(), None);
     assert!(web.host().size().0 > 0.0, "the view fills the window");
 
@@ -126,19 +131,31 @@ async fn html_loads_and_is_reported(ui: Ui) -> Result<()> {
 /// A URL loads and is read back.
 async fn a_url_loads_and_is_read_back(ui: Ui) -> Result<()> {
     let window = ui.window("web view", 480.0, 320.0)?;
-    let web = WebView::new(&ui)?;
+    let web = web_view(&ui)?;
     let loads = counter(&web);
     window.set_child(&web);
     window.show();
     joins_window(&ui, web.host()).await?;
 
-    web.load_url("data:text/html,%3Cp%3EFrom%20a%20URL%3C%2Fp%3E");
-    if !first_load(&ui, "the data: URL's load", &loads).await? {
-        window.close();
-        return Ok(());
+    // Windows は絶対 URI でないものを、読み込む前に断る。
+    if cfg!(target_os = "windows") {
+        assert!(
+            web.load_url("example.com").is_err(),
+            "a relative URL is refused"
+        );
     }
+
+    web.load_url("data:text/html,%3Cp%3EFrom%20a%20URL%3C%2Fp%3E")?;
+    wait_for(&ui, "the data: URL's load", || loads.get() >= 1).await?;
     let url = web.url().expect("a URL is shown");
     assert!(url.starts_with("data:text/html"), "{url}");
+
+    // charset を付けた data: の URL も読み込まれ、読み返せる。
+    let before = loads.get();
+    web.load_url("data:text/html;charset=utf-8,%3Cp%3ECharset%3C%2Fp%3E")?;
+    wait_for(&ui, "the second data: URL's load", || loads.get() > before).await?;
+    let url = web.url().expect("a URL is shown");
+    assert!(url.starts_with("data:text/html;charset=utf-8"), "{url}");
 
     // URL から文字列へ戻ると、URL は無くなる。
     let before = loads.get();
@@ -149,23 +166,30 @@ async fn a_url_loads_and_is_read_back(ui: Ui) -> Result<()> {
     Ok(())
 }
 
-/// `reload` loads the page again and reports it.
+/// `reload` loads the page again and reports it, also when it is called right after
+/// a load, for a page given as a string and for a URL.
 async fn reload_loads_again(ui: Ui) -> Result<()> {
     let window = ui.window("web view", 480.0, 320.0)?;
-    let web = WebView::new(&ui)?;
+    let web = web_view(&ui)?;
     let loads = counter(&web);
     window.set_child(&web);
     window.show();
     joins_window(&ui, web.host()).await?;
     web.load_html("<p>Reload me</p>");
-    if !first_load(&ui, "the first load", &loads).await? {
-        window.close();
-        return Ok(());
-    }
+    wait_for(&ui, "the first load", || loads.get() >= 1).await?;
 
     let before = loads.get();
     web.reload();
     wait_for(&ui, "the reload", || loads.get() > before).await?;
+    assert_eq!(web.url(), None, "still the page given as a string");
+
+    let before = loads.get();
+    web.load_url("data:text/html,%3Cp%3EReload%20me%20too%3C%2Fp%3E")?;
+    wait_for(&ui, "the URL's load", || loads.get() > before).await?;
+    let before = loads.get();
+    web.reload();
+    wait_for(&ui, "the URL's reload", || loads.get() > before).await?;
+    assert!(web.url().is_some_and(|url| url.starts_with("data:")));
     window.close();
     Ok(())
 }
@@ -176,7 +200,7 @@ async fn a_dropped_view_keeps_reporting(ui: Ui) -> Result<()> {
     let window = ui.window("web view", 480.0, 320.0)?;
     let loads = Rc::new(Cell::new(0));
     let host = {
-        let web = WebView::new(&ui)?;
+        let web = web_view(&ui)?;
         web.on_load({
             let loads = loads.clone();
             move || loads.set(loads.get() + 1)
@@ -187,10 +211,10 @@ async fn a_dropped_view_keeps_reporting(ui: Ui) -> Result<()> {
     };
     window.show();
     joins_window(&ui, &host).await?;
-    if !first_load(&ui, "the load after the view was dropped", &loads).await? {
-        window.close();
-        return Ok(());
-    }
+    wait_for(&ui, "the load after the view was dropped", || {
+        loads.get() >= 1
+    })
+    .await?;
     assert!(host.is_visible());
     window.close();
     Ok(())

@@ -36,8 +36,9 @@ impl Platform {
         &self.events
     }
 
-    pub(crate) fn load_url(&self, url: &str) {
+    pub(crate) fn load_url(&self, url: &str) -> Result<()> {
         self.view.load_uri(url);
+        Ok(())
     }
 
     pub(crate) fn load_html(&self, html: &str) {

@@ -161,9 +161,10 @@ distributed.
       crate, since naui-winui3 does not have it) and an `<iframe>`. What all
       four share is what an `<iframe>` allows: loading a URL or HTML, reloading,
       being told when a page has loaded and reading its URL. Going back and
-      forward, running scripts and messages are left for later. With
-      `self-contained` on Windows the view stays empty: the bundled runtime
-      registers `Microsoft.Web.WebView2.Core.dll` but does not include it.
+      forward, running scripts and messages are left for later. On Windows the
+      crate's build script places WebView2's `Microsoft.Web.WebView2.Core.dll`
+      next to the exe, which neither the installed nor the bundled Windows App
+      SDK runtime includes.
       The code editor remains. It is to be built on each platform's own text
       view through `NativeHost`, not on an editor running in the WebView:
       GtkSourceView 5 on Linux (`sourceview5` 0.9 pairs with naui's gtk4 0.9),

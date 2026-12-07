@@ -52,6 +52,14 @@ naui-winui3.workspace = true
 windows-core = "0.62"
 windows = { version = "0.62", features = ["Foundation"] }
 
+# build.rs が WebView2 の Microsoft.Web.WebView2.Core.dll を nuget.org から取って
+# exe の隣へ並べる (naui-winui3 の同梱と同じ組み合わせ)。ビルドする機械が Windows
+# のときだけ使う。
+[target.'cfg(windows)'.build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+sha2 = "0.11"
+zip = { version = "7", default-features = false, features = ["deflate-flate2"] }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = [

@@ -15,7 +15,7 @@ fn main() -> naui::Result<()> {
     naui::run(Settings::new("browser"), |ui| {
         let window = ui.window("Browser", 900.0, 600.0)?;
         let web = WebView::new(ui)?;
-        web.load_url("https://example.com");
+        web.load_url("https://example.com")?;
         web.on_load({
             let web = web.clone();
             move || println!("loaded {:?}", web.url())
@@ -49,9 +49,14 @@ parent.
   Ubuntu, `webkitgtk6.0-devel` on Fedora).
 - **Windows**: the Microsoft Edge WebView2 Runtime, which Windows 11 has and
   Windows 10 receives with Edge. The control itself comes with the Windows App SDK
-  runtime naui uses. **With naui's `self-contained` feature the view stays empty**:
-  the runtime bundled next to the exe registers WebView2's
-  `Microsoft.Web.WebView2.Core.dll` but does not include it yet.
+  runtime naui uses, but its engine is in WebView2's
+  `Microsoft.Web.WebView2.Core.dll`, which the Windows App SDK registers and does
+  not include (installed or bundled by naui's `self-contained`). The build script
+  fetches it from nuget.org (`Microsoft.Web.WebView2` 1.0.3719.77, with its
+  `WebView2-LICENSE.txt` and `WebView2-NOTICE.txt`) and places it next to the exes
+  in the target directory; **ship it next to your exe**, or the view stays empty.
+  `NAUI_WINAPPSDK_PACKAGES` points the build to a directory holding the `.nupkg`
+  instead of downloading, as for naui's `self-contained`.
 - **The Web**: a site that forbids being framed (`X-Frame-Options`,
   `frame-ancestors`) is not shown, and the URL of a page from another origin
   cannot be read, so `url` returns the URL last loaded there.

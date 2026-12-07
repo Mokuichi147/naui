@@ -866,18 +866,21 @@ dependencies = [
 name = "naui-webview"
 version = "0.20.1"
 dependencies = [
+ "flate2",
  "naui",
  "naui-winui3",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
+ "sha2",
  "wasm-bindgen",
  "wasm-bindgen-test",
  "web-sys",
  "webkit6",
  "windows",
  "windows-core",
+ "zip",
 ]
 
 [[package]]

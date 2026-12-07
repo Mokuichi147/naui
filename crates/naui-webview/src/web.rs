@@ -64,10 +64,11 @@ impl Platform {
         &self.events
     }
 
-    pub(crate) fn load_url(&self, url: &str) {
+    pub(crate) fn load_url(&self, url: &str) -> Result<()> {
         self.requested.set(true);
         let _ = self.frame.remove_attribute("srcdoc");
         self.frame.set_src(url);
+        Ok(())
     }
 
     pub(crate) fn load_html(&self, html: &str) {
