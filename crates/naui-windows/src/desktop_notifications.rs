@@ -1,37 +1,48 @@
-//! Desktop notifications through WinRT's `ToastNotificationManager`.
+//! Desktop notifications through the Windows App SDK's `AppNotificationManager`.
 //!
 //! Windows shows a notification under an app identity (an AppUserModelID): its
 //! name and icon in the notification, and the switch the user turns it off with
-//! in Settings. A packaged app (MSIX) has one from its package. An app that is not
-//! packaged (`cargo run`, a plain exe, an MSI or setup installer) has to be
-//! registered: naui writes the identity under the current user
-//! (`HKCU\Software\Classes\AppUserModelId\<Settings::app_id>`, with
-//! `DisplayName` set to `Settings::name`) the first time notifications are used,
-//! in the place where Windows App SDK's `AppNotificationManager::Register` writes
-//! its key for such apps (it also registers a COM activator, which naui does
-//! not). The key stays after the app exits; an uninstaller removes it.
+//! in Settings. A packaged app (MSIX) has one from its package. For an app that is
+//! not packaged (`cargo run`, a plain exe, an MSI or setup installer),
+//! `AppNotificationManager::Register` writes one under the current user the first
+//! time notifications are used: the process's AppUserModelID is set to
+//! `Settings::app_id` first, and Windows App SDK registers it under
+//! `HKCU\Software\Classes\AppUserModelId\<app_id>` with `Settings::name` as its
+//! display name and a COM activator (`HKCU\Software\Classes\CLSID\{...}`) that
+//! starts the exe when a notification is clicked after the app has exited. No
+//! Start menu shortcut is needed. The keys stay after the app exits; an
+//! uninstaller removes them (see `docs/distribution/notifications.md`).
 //!
-//! A click comes in through the notification's `Activated` event, on a thread of
-//! the notification platform's own, so only the identifier travels to the UI
-//! thread, through a `Tasks` channel. There is no COM activator: a click after
-//! the app has exited (from Notification Center) starts nothing.
+//! A click while the app runs comes in through `NotificationInvoked`, on a thread
+//! of the notification platform's own, so only the identifier travels to the UI
+//! thread, through a `Tasks` channel. The handler is attached before `Register`:
+//! the other way round, a click arriving in between would start a new process.
+//! A click that starts the app (from Notification Center, after it exited) is read
+//! at launch, before the app's `build` runs, and kept until the app sets
+//! `on_activate` ([`take_launch`]).
+//!
+//! The identifier is the notification's `Tag` (in the group `naui`, so that
+//! `withdraw` names it), and the toast's `launch` argument, which comes back with
+//! the click.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 
 use naui_core::{
     check_desktop_notification_id, DesktopNotification, Error, NotificationActivations,
     NotificationPermission, Result, Sender, Tasks,
 };
-use windows::Data::Xml::Dom::XmlDocument;
+use naui_winui3::Microsoft::Windows::AppLifecycle::{AppInstance, ExtendedActivationKind};
+use naui_winui3::Microsoft::Windows::AppNotifications::{
+    AppNotification, AppNotificationActivatedEventArgs, AppNotificationManager,
+    AppNotificationSetting,
+};
+use windows::Data::Xml::Dom::{IXmlNode, XmlDocument};
 use windows::Foundation::TypedEventHandler;
-use windows::Win32::Foundation::{APPMODEL_ERROR_NO_PACKAGE, ERROR_NOT_FOUND, ERROR_SUCCESS};
+use windows::Win32::Foundation::{APPMODEL_ERROR_NO_PACKAGE, ERROR_NOT_FOUND};
 use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
 use windows::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
-use windows::UI::Notifications::{
-    NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier,
-};
-use windows_core::{IInspectable, Interface, HSTRING};
+use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows_core::{Interface, Ref, HSTRING};
 
 use crate::to_error;
 
@@ -39,9 +50,9 @@ use crate::to_error;
 /// its tag (the identifier) in that group.
 const GROUP: &str = "naui";
 
-/// How many sent notifications are held so that their `Activated` event still
-/// fires. Older ones are let go.
-const MAX_HELD: usize = 32;
+/// The argument Windows App SDK registers for its COM activator: the exe is started
+/// with it when a notification is clicked while no process of the app runs.
+const LAUNCHED_BY_NOTIFICATION: &str = "----AppNotificationActivated:";
 
 /// The app identity `run` was given.
 struct Identity {
@@ -49,18 +60,18 @@ struct Identity {
     name: String,
 }
 
+/// The registered manager, and the handler attached to it.
+struct Registration {
+    manager: AppNotificationManager,
+    token: i64,
+}
+
 thread_local! {
     static IDENTITY: RefCell<Option<Identity>> = const { RefCell::new(None) };
     /// The app's `on_activate`.
     static ACTIVATIONS: NotificationActivations = NotificationActivations::new();
-    /// Where `Activated` sends the identifier, made on first use on the UI thread.
-    static CLICKS: RefCell<Option<Sender<String>>> = const { RefCell::new(None) };
-    /// The notifications sent, newest last. A `ToastNotification` whose last
-    /// reference is gone no longer raises `Activated`.
-    static HELD: RefCell<VecDeque<(String, ToastNotification)>> =
-        const { RefCell::new(VecDeque::new()) };
-    /// The notifier, made (and the identity registered) on first use.
-    static NOTIFIER: RefCell<Option<Notifier>> = const { RefCell::new(None) };
+    /// The manager, registered on first use on the UI thread.
+    static REGISTRATION: RefCell<Option<Registration>> = const { RefCell::new(None) };
 }
 
 /// Remembers the identity from `Settings`. Called by `run`.
@@ -97,12 +108,13 @@ fn is_packaged() -> bool {
     status != APPMODEL_ERROR_NO_PACKAGE
 }
 
-/// Writes the identity of an app that is not packaged under the current user.
-fn register(app_id: &str, name: &str) -> Result<()> {
+/// Replaces the display name `Register` wrote for an app that is not packaged (the
+/// exe's file name) with `Settings::name`.
+fn set_display_name(app_id: &str, name: &str) -> windows_core::Result<()> {
     let key = HSTRING::from(format!(r"Software\Classes\AppUserModelId\{app_id}"));
     let value: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: 文字列は NUL 終端の UTF-16 で、長さはバイト数で渡す。
-    let status = unsafe {
+    unsafe {
         RegSetKeyValueW(
             HKEY_CURRENT_USER,
             &key,
@@ -111,80 +123,136 @@ fn register(app_id: &str, name: &str) -> Result<()> {
             Some(value.as_ptr().cast()),
             (value.len() * 2) as u32,
         )
-    };
-    if status == ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(Error::new(
-            "register the app for desktop notifications",
-            format!("RegSetKeyValueW failed ({})", status.0),
+    }
+    .ok()
+}
+
+/// The manager, registered (and the click handler attached) on first use.
+fn manager(tasks: &Tasks) -> Result<AppNotificationManager> {
+    if let Some(manager) =
+        REGISTRATION.with(|slot| slot.borrow().as_ref().map(|r| r.manager.clone()))
+    {
+        return Ok(manager);
+    }
+    let context = "register the app for desktop notifications";
+    let manager = AppNotificationManager::Default().map_err(|e| to_error(context, e))?;
+    // 押されたときの受け口は Register より先に付ける。後だと、その間に届いた
+    // クリックが新しいプロセスの起動になる。
+    let sender: Sender<String> = tasks.channel(|id: String| {
+        ACTIVATIONS.with(|activations| activations.activate(&id));
+    });
+    let token = manager
+        .NotificationInvoked(&TypedEventHandler::<
+            AppNotificationManager,
+            AppNotificationActivatedEventArgs,
+        >::new(
+            move |_, args: Ref<'_, AppNotificationActivatedEventArgs>| {
+                if let Some(args) = args.as_ref() {
+                    let _ = sender.send(args.Argument()?.to_string());
+                }
+                Ok(())
+            },
         ))
-    }
-}
-
-/// The notifier, and the identity `History` needs for an app that is not
-/// packaged.
-#[derive(Clone)]
-struct Notifier {
-    notifier: ToastNotifier,
-    /// `None` for a packaged app, whose identity comes from the package.
-    app_id: Option<HSTRING>,
-}
-
-fn notifier() -> Result<Notifier> {
-    if let Some(notifier) = NOTIFIER.with(|slot| slot.borrow().clone()) {
-        return Ok(notifier);
-    }
-    let context = "use desktop notifications";
-    let notifier = if is_packaged() {
-        Notifier {
-            notifier: ToastNotificationManager::CreateToastNotifier()
-                .map_err(|e| to_error(context, e))?,
-            app_id: None,
-        }
+        .map_err(|e| to_error(context, e))?;
+    let registered = if is_packaged() {
+        manager.Register()
     } else {
         let (app_id, name) = identity();
-        register(&app_id, &name)?;
-        let app_id = HSTRING::from(app_id);
-        Notifier {
-            notifier: ToastNotificationManager::CreateToastNotifierWithId(&app_id)
-                .map_err(|e| to_error(context, e))?,
-            app_id: Some(app_id),
-        }
+        // Windows App SDK は、プロセスに明示の AppUserModelID があればそれで登録する。
+        // 無ければ exe の場所から作った ID になり、Settings::app_id と食い違う。
+        // SAFETY: NUL 終端の文字列を渡すだけ。
+        unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&app_id)) }
+            .map_err(|e| to_error(context, e))?;
+        // 表示名を渡せる `Register(displayName, iconUri)` は、実在するアイコンの
+        // ファイルが無いと E_INVALIDARG で断る。naui はアイコンを持たないので、
+        // 引数の無い版で登録し (表示名は exe の名前になる)、表示名だけ書き換える。
+        manager
+            .Register()
+            .and_then(|()| set_display_name(&app_id, &name))
     };
-    NOTIFIER.with(|slot| *slot.borrow_mut() = Some(notifier.clone()));
-    Ok(notifier)
+    if let Err(e) = registered {
+        let _ = manager.RemoveNotificationInvoked(token);
+        return Err(to_error(context, e));
+    }
+    REGISTRATION.with(|slot| {
+        *slot.borrow_mut() = Some(Registration {
+            manager: manager.clone(),
+            token,
+        })
+    });
+    Ok(manager)
 }
 
-/// `ToastNotifier.Setting`, read as a permission.
+/// Reads the click that started the app, if it was started by one. Called by
+/// `OnLaunched` before the app's `build`: the identifier is kept until the app sets
+/// `on_activate`.
+pub(crate) fn take_launch(tasks: &Tasks) {
+    // 普通の起動なら何もしない (登録もしない)。通知から起動されたときだけ、
+    // 登録して COM の起動を受けてから引数を読む。
+    if !std::env::args().any(|arg| arg.starts_with(LAUNCHED_BY_NOTIFICATION)) {
+        return;
+    }
+    if manager(tasks).is_err() {
+        return;
+    }
+    let Ok(args) = AppInstance::GetCurrent().and_then(|app| app.GetActivatedEventArgs()) else {
+        return;
+    };
+    if args.Kind().ok() != Some(ExtendedActivationKind::AppNotification) {
+        return;
+    }
+    let id = args
+        .Data()
+        .and_then(|data| data.cast::<AppNotificationActivatedEventArgs>())
+        .and_then(|args| args.Argument());
+    if let Ok(id) = id {
+        ACTIVATIONS.with(|activations| activations.activate(&id.to_string()));
+    }
+}
+
+/// Lets go of the registration when the app ends (`AppNotificationManager.Unregister`),
+/// so that a click after this starts a new process instead of reaching this one.
+/// The registry keys stay (`UnregisterAll` removes them; it is for uninstallers).
+pub(crate) fn unregister() {
+    if let Some(registration) = REGISTRATION.with(|slot| slot.borrow_mut().take()) {
+        let _ = registration
+            .manager
+            .RemoveNotificationInvoked(registration.token);
+        let _ = registration.manager.Unregister();
+    }
+}
+
+/// `AppNotificationManager.Setting`, read as a permission.
 ///
-/// For an app that is not packaged, Windows knows the identity only once a
-/// notification has been shown under it, and fails with `ERROR_NOT_FOUND`
+/// For an app that is not packaged, Windows may know the identity only once a
+/// notification has been shown under it, and fail with `ERROR_NOT_FOUND`
 /// (`0x80070490`) until then. The user cannot have turned off an app Settings
 /// does not list yet, so that is read as `Granted`.
-fn setting(notifier: &Notifier) -> Result<NotificationPermission> {
-    match notifier.notifier.Setting() {
+fn setting(manager: &AppNotificationManager) -> Result<NotificationPermission> {
+    match manager.Setting() {
         Ok(setting) => Ok(permission_of(setting)),
         Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => Ok(NotificationPermission::Granted),
         Err(e) => Err(to_error("read whether desktop notifications are on", e)),
     }
 }
 
-fn permission_of(setting: NotificationSetting) -> NotificationPermission {
-    if setting == NotificationSetting::Enabled {
+fn permission_of(setting: AppNotificationSetting) -> NotificationPermission {
+    if setting == AppNotificationSetting::Enabled {
         NotificationPermission::Granted
     } else {
         NotificationPermission::Denied
     }
 }
 
-/// The toast's XML, with the title and the body put in as text nodes (so that
-/// nothing in them is read as markup).
-fn content(notification: &DesktopNotification) -> windows_core::Result<XmlDocument> {
+/// The toast's XML, with the identifier as its `launch` argument and the title and
+/// the body put in as text nodes (so that nothing in them is read as markup).
+fn content(notification: &DesktopNotification) -> windows_core::Result<HSTRING> {
     let xml = XmlDocument::new()?;
     xml.LoadXml(&HSTRING::from(
         r#"<toast><visual><binding template="ToastGeneric"></binding></visual></toast>"#,
     ))?;
+    xml.DocumentElement()?
+        .SetAttribute(&HSTRING::from("launch"), &HSTRING::from(notification.id()))?;
     let binding = xml
         .GetElementsByTagName(&HSTRING::from("binding"))?
         .Item(0)?;
@@ -193,27 +261,14 @@ fn content(notification: &DesktopNotification) -> windows_core::Result<XmlDocume
         let text = xml.CreateElement(&HSTRING::from("text"))?;
         text.AppendChild(
             &xml.CreateTextNode(&HSTRING::from(line))?
-                .cast::<windows::Data::Xml::Dom::IXmlNode>()?,
+                .cast::<IXmlNode>()?,
         )?;
-        binding.AppendChild(&text.cast::<windows::Data::Xml::Dom::IXmlNode>()?)?;
+        binding.AppendChild(&text.cast::<IXmlNode>()?)?;
     }
-    Ok(xml)
+    xml.GetXml()
 }
 
-/// The sender `Activated` uses, made on the UI thread on first use.
-fn clicks(tasks: &Tasks) -> Sender<String> {
-    CLICKS.with(|slot| {
-        slot.borrow_mut()
-            .get_or_insert_with(|| {
-                tasks.channel(|id: String| {
-                    ACTIVATIONS.with(|activations| activations.activate(&id));
-                })
-            })
-            .clone()
-    })
-}
-
-/// Desktop notifications (`ToastNotificationManager`). Get it with
+/// Desktop notifications (Windows App SDK's `AppNotificationManager`). Get it with
 /// [`Ui::desktop_notifications`](crate::Ui::desktop_notifications).
 #[derive(Clone)]
 pub struct DesktopNotifications {
@@ -226,11 +281,10 @@ impl DesktopNotifications {
     }
 
     /// Passes whether the app's notifications are on in Settings
-    /// (`ToastNotifier.Setting`). Windows never asks, so this is either
-    /// `Granted` or `Denied`. Registers the app's identity first if it is not
-    /// packaged (see the module docs).
+    /// (`AppNotificationManager.Setting`). Windows never asks, so this is either
+    /// `Granted` or `Denied`. Registers the app first (see the module docs).
     pub fn permission(&self, f: impl FnOnce(Result<NotificationPermission>) + 'static) {
-        let result = notifier().and_then(|notifier| setting(&notifier));
+        let result = manager(&self.tasks).and_then(|manager| setting(&manager));
         self.tasks.spawn(async move { f(result) });
     }
 
@@ -239,11 +293,11 @@ impl DesktopNotifications {
         self.permission(f)
     }
 
-    /// Shows `notification` (`ToastNotifier.Show`), replacing one shown with the
-    /// same identifier, and passes whether Windows took it.
+    /// Shows `notification` (`AppNotificationManager.Show`), replacing one shown
+    /// with the same identifier, and passes whether Windows took it.
     ///
     /// `Err` when the user turned the app's notifications off in Settings, or the
-    /// identity could not be registered.
+    /// app could not be registered (as when it runs as administrator).
     pub fn send(&self, notification: &DesktopNotification, f: impl FnOnce(Result<()>) + 'static) {
         let result = self.show(notification);
         self.tasks.spawn(async move { f(result) });
@@ -252,66 +306,37 @@ impl DesktopNotifications {
     fn show(&self, notification: &DesktopNotification) -> Result<()> {
         let context = "send the desktop notification";
         notification.check()?;
-        let notifier = notifier()?;
-        if !setting(&notifier)?.is_granted() {
+        let manager = manager(&self.tasks)?;
+        if !setting(&manager)?.is_granted() {
             return Err(Error::new(
                 context,
                 "the user turned notifications off for the app in Settings",
             ));
         }
         let toast = content(notification)
-            .and_then(|xml| ToastNotification::CreateToastNotification(&xml))
+            .and_then(|xml| AppNotification::CreateInstance(&xml))
             .map_err(|e| to_error(context, e))?;
-        let id = HSTRING::from(notification.id());
-        toast.SetTag(&id).map_err(|e| to_error(context, e))?;
+        toast
+            .SetTag(&HSTRING::from(notification.id()))
+            .map_err(|e| to_error(context, e))?;
         toast
             .SetGroup(&HSTRING::from(GROUP))
             .map_err(|e| to_error(context, e))?;
-        let sender = clicks(&self.tasks);
-        let owned_id = notification.id().to_string();
-        toast
-            .Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
-                move |_, _| {
-                    let _ = sender.send(owned_id.clone());
-                    Ok(())
-                },
-            ))
-            .map_err(|e| to_error(context, e))?;
-        notifier
-            .notifier
-            .Show(&toast)
-            .map_err(|e| to_error(context, e))?;
-        HELD.with(|held| {
-            let mut held = held.borrow_mut();
-            held.retain(|(held_id, _)| held_id != notification.id());
-            if held.len() == MAX_HELD {
-                held.pop_front();
-            }
-            held.push_back((notification.id().to_string(), toast));
-        });
-        Ok(())
+        manager.Show(&toast).map_err(|e| to_error(context, e))
     }
 
     /// Removes the notification with identifier `id` from the screen and from
-    /// Notification Center (`ToastNotificationHistory.RemoveGroupedTag`). Nothing
-    /// happens if there is none.
+    /// Notification Center (`AppNotificationManager.RemoveByTagAndGroupAsync`).
+    /// Nothing happens if there is none.
     pub fn withdraw(&self, id: &str) {
         if check_desktop_notification_id(id).is_err() {
             return;
         }
-        HELD.with(|held| held.borrow_mut().retain(|(held_id, _)| held_id != id));
-        let Ok(notifier) = notifier() else {
+        let Ok(manager) = manager(&self.tasks) else {
             return;
         };
-        let Ok(history) = ToastNotificationManager::History() else {
-            return;
-        };
-        let tag = HSTRING::from(id);
-        let group = HSTRING::from(GROUP);
-        let _ = match &notifier.app_id {
-            Some(app_id) => history.RemoveGroupedTagWithId(&tag, &group, app_id),
-            None => history.RemoveGroupedTag(&tag, &group),
-        };
+        // 終わりを待たない。返り値を捨てても取り下げは進む。
+        let _ = manager.RemoveByTagAndGroupAsync(&HSTRING::from(id), &HSTRING::from(GROUP));
     }
 
     /// Called with a notification's identifier when the user clicks it. Setting it
@@ -324,5 +349,52 @@ impl DesktopNotifications {
     /// tests and automation.
     pub fn activate(&self, id: &str) {
         ACTIVATIONS.with(|activations| activations.activate(id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The identifier comes back with a click as the toast's `launch` argument, and
+    /// the title and body are text, not markup.
+    #[test]
+    fn content_carries_the_identifier_and_escapes_the_text() {
+        let notification = DesktopNotification::new("export-1", "<b>Done</b> & more")
+            .with_body("report \"final\".pdf");
+        let xml = content(&notification).expect("XML").to_string();
+        assert!(xml.contains(r#"<toast launch="export-1">"#), "{xml}");
+        assert!(
+            xml.contains("<text>&lt;b&gt;Done&lt;/b&gt; &amp; more</text>"),
+            "{xml}"
+        );
+        assert!(xml.contains("report \"final\".pdf"), "{xml}");
+    }
+
+    /// An empty body adds no second line.
+    #[test]
+    fn content_leaves_out_an_empty_body() {
+        let xml = content(&DesktopNotification::new("a", "Title"))
+            .expect("XML")
+            .to_string();
+        assert_eq!(xml.matches("<text>").count(), 1, "{xml}");
+    }
+
+    /// Only `Enabled` is a permission; every way of turning it off is `Denied`.
+    #[test]
+    fn only_enabled_is_granted() {
+        assert_eq!(
+            permission_of(AppNotificationSetting::Enabled),
+            NotificationPermission::Granted
+        );
+        for setting in [
+            AppNotificationSetting::DisabledForApplication,
+            AppNotificationSetting::DisabledForUser,
+            AppNotificationSetting::DisabledByGroupPolicy,
+            AppNotificationSetting::DisabledByManifest,
+            AppNotificationSetting::Unsupported,
+        ] {
+            assert_eq!(permission_of(setting), NotificationPermission::Denied);
+        }
     }
 }

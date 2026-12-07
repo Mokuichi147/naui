@@ -41,7 +41,7 @@ that shape are covered in
 | A view with a parent passed to a `NativeHost` | Refused (`false`) | Moved | Refused (`false`) | Moved |
 | Desktop notifications under `cargo run` | Shown (naui registers the app's identity under the current user) | Not shown: every method passes `Err` (needs a `.app`) | Not shown on GNOME without `<app_id>.desktop` installed, and the app is not told; shown on KDE and others | Needs `https:` or localhost |
 | Asking for permission to show desktop notifications | Never asked (a switch in Settings) | Asked once | Never asked, and whether they are off cannot be read | Asked once, only inside a user action |
-| A click on a desktop notification | Reaches `on_activate` while the app runs; nothing comes forward | Brings the app forward; also arrives when it launched the app | Reaches `on_activate` while the app runs; nothing comes forward | Brings the page back and closes the notification |
+| A click on a desktop notification | Reaches `on_activate`, also when it launched the app; nothing comes forward | Brings the app forward; also arrives when it launched the app | Reaches `on_activate` while the app runs; nothing comes forward | Brings the page back and closes the notification |
 
 ## Common
 
@@ -352,11 +352,13 @@ that shape are covered in
   notification, a reply field, images, a custom sound, scheduling for later and
   the Dock or taskbar badge are not offered: the Web's `new Notification` has no
   buttons and no schedule.
-- A click after the app has exited starts nothing on Windows (naui registers no
-  COM activator) and reaches nothing on Linux and the Web. Only macOS hands the
-  click that launched the app to `on_activate`.
-- On Windows, an app that is not packaged shows no icon in its notifications, and
-  the registry key naui writes for it stays after the app exits.
+- A click after the app has exited reaches nothing on Linux and the Web. macOS
+  and Windows start the app and hand the click to `on_activate`.
+- On Windows, naui has no setting for the icon of an app that is not packaged.
+  The registration Windows App SDK writes for such an app (an AppUserModelID and
+  a COM activator under `HKEY_CURRENT_USER\Software\Classes`) stays after the app
+  exits; an uninstaller removes it. Windows App SDK does not support app
+  notifications for an app run as administrator.
 
 ### naui-app
 

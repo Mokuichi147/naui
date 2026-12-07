@@ -8,7 +8,7 @@ use naui_core::{DesktopNotification, NotificationPermission, Result, Tasks};
 /// | --- | --- | --- |
 /// | macOS | `UNUserNotificationCenter` | Asked once, with [`request_permission`](Self::request_permission) |
 /// | Linux | `GNotification` (`g_application_send_notification`) | Never asked |
-/// | Windows | `ToastNotificationManager` (WinRT) | Never asked; the user turns them off in Settings |
+/// | Windows | `AppNotificationManager` (Windows App SDK) | Never asked; the user turns them off in Settings |
 /// | Web | The Notification API (`new Notification`) | Asked once, with [`request_permission`](Self::request_permission) |
 ///
 /// **These are not [`Toast`](crate::Toast)s.** A toast is shown inside a window,
@@ -72,8 +72,8 @@ impl DesktopNotifications {
     ///
     /// Linux always passes [`NotificationPermission::Granted`]: GTK cannot read
     /// whether the user turned the app's notifications off. Windows reads the
-    /// switch in Settings (`ToastNotifier.Setting`). `Err` where notifications
-    /// cannot be used at all (see the [type-level docs](Self)).
+    /// switch in Settings (`AppNotificationManager.Setting`). `Err` where
+    /// notifications cannot be used at all (see the [type-level docs](Self)).
     #[inline]
     pub fn permission(&self, f: impl FnOnce(Result<NotificationPermission>) + 'static) {
         if crate::testing::recording_notifications() {
@@ -148,8 +148,8 @@ impl DesktopNotifications {
     /// Called with a notification's identifier when the user clicks it. Setting it
     /// again replaces the previous closure.
     ///
-    /// Only clicks while the app is running arrive, with one exception: on macOS a
-    /// click that launches the app arrives once this is set. Whether the app comes
+    /// Clicks while the app is running arrive. On macOS and Windows a click that
+    /// launches the app also arrives, once this is set. Whether the app comes
     /// to the front differs: macOS brings it forward, and on the Web naui calls
     /// `window.focus()` and closes the notification; on Linux and Windows nothing
     /// moves, so call [`Window::show`](crate::Window::show) here to bring a window

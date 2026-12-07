@@ -3710,7 +3710,7 @@ notifications.on_activate(move |id| {
 
 | naui | Windows | macOS | Linux | Web |
 | --- | --- | --- | --- | --- |
-| Native | `ToastNotificationManager` | `UNUserNotificationCenter` | `GNotification` | `Notification` |
+| Native | `AppNotificationManager` (Windows App SDK) | `UNUserNotificationCenter` | `GNotification` | `Notification` |
 | Asks the user | No (a switch in Settings) | Once, with `request_permission` | No | Once, with `request_permission`, inside a user action |
 | A click brings the app forward | No | Yes | No | Yes (naui calls `window.focus()`) |
 | `send` passes `Err` | When turned off in Settings | When macOS refuses the app (not before the user has been asked: macOS takes it, but shows notifications only once they are allowed) | Never (the service does not answer) | Unless the permission is granted |

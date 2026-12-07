@@ -28,13 +28,13 @@ notifications", which is why naui names them after the desktop.
 | Linux, `cargo run` on KDE and others | Yes | — | — |
 | Linux, a package that installs `<app_id>.desktop` (`.deb`, `.rpm`, AppImage with the desktop file installed) | Yes | A `.desktop` file named after `Settings::app_id` | See `cargo run` on GNOME |
 | Linux, Flatpak | Yes (through the notification portal) | Nothing beyond what Flatpak requires | Turned off by the user: dropped without a word |
-| Windows, `cargo run`, a plain exe, an MSI or setup installer | Yes | Nothing; naui registers the identity under the current user | Turned off by the user in Settings: `Err` from `send` |
+| Windows, `cargo run`, a plain exe, an MSI or setup installer | Yes | Nothing; naui registers the identity under the current user (through Windows App SDK) | Turned off by the user in Settings: `Err` from `send` |
 | Windows, MSIX | Yes | Nothing beyond the package | As above |
 | Web, `https:` or `http://localhost` | Yes, once the user allows them | Ask from a click | `Err` where the Notification API is missing (plain `http:`, iOS Safari outside a home-screen web app, Chrome on Android) |
 
-On every platform, a click reaches `on_activate` only while the app is running,
-except on macOS, where a click that launched the app arrives once `on_activate`
-is set. Inside a test case run by `naui::test_cases!` nothing reaches the OS on
+On every platform, a click reaches `on_activate` while the app is running. On
+macOS and Windows a click on a notification left after the app has exited
+starts the app, and the click arrives once `on_activate` is set. Inside a test case run by `naui::test_cases!` nothing reaches the OS on
 any platform (see `naui::testing::desktop_notifications`).
 
 ## macOS
@@ -127,52 +127,73 @@ How a click comes back:
 
 ## Windows
 
-naui uses WinRT's `ToastNotificationManager` (`Windows.UI.Notifications`). Windows
-shows a notification under an AppUserModelID.
+naui uses the Windows App SDK's `AppNotificationManager`
+(`Microsoft.Windows.AppNotifications`), from the runtime naui already attaches for
+WinUI 3. Windows shows a notification under an AppUserModelID.
 
 | Distribution method | Identity | What happens |
 | --- | --- | --- |
-| MSIX | The package's | Works. naui uses `CreateToastNotifier()` |
-| `cargo run`, a plain exe, an MSI or setup installer, with or without the Windows App SDK runtime bundled (`self-contained`) | `Settings::app_id`, registered by naui | Works. See below |
+| MSIX | The package's | Works. naui calls `Register()` so that clicks come back to the app |
+| `cargo run`, a plain exe, an MSI or setup installer, with or without the Windows App SDK runtime bundled (`self-contained`) | `Settings::app_id`, registered through Windows App SDK | Works without a Start menu shortcut. See below |
 
-For an app that is not packaged, naui writes the identity under the current user
-the first time notifications are used (`permission`, `request_permission`,
-`send` or `withdraw`):
+WinRT's own `ToastNotificationManager` is not used: on Windows 11 (checked on
+10.0.26300) it shows nothing for an app that is not packaged unless a Start menu
+shortcut carries the AppUserModelID, even with the identity in the registry.
+Windows App SDK's registration adds a COM activator to the identity, which is
+also what lets a click start the app after it has exited.
+
+For an app that is not packaged, the first time notifications are used
+(`permission`, `request_permission`, `send` or `withdraw`) naui sets the
+process's AppUserModelID to `Settings::app_id` and calls
+`AppNotificationManager::Register`, which writes under the current user:
 
 ```text
 HKEY_CURRENT_USER\Software\Classes\AppUserModelId\<Settings::app_id>
-    DisplayName = <Settings::name>
+    DisplayName = <Settings::name>      (naui replaces the exe name Windows App SDK writes)
+    CustomActivator = {CLSID}
+HKEY_CURRENT_USER\Software\Classes\CLSID\{CLSID}\LocalServer32
+    (default) = "<path of the exe>" ----AppNotificationActivated:
 ```
 
-Windows App SDK's `AppNotificationManager::Register` and the Windows Community
-Toolkit write a key in the same place for such apps, with a COM activator as
-well; naui writes only `DisplayName`. It stays after the app exits; an
-uninstaller should delete it. Changing `Settings::app_id` makes Windows treat the
-app as a new one (a new entry in Settings > System > Notifications). No icon is
-registered, so the notification shows no app icon.
+- The keys stay after the app exits. `AppNotificationManager::UnregisterAll`
+  removes them; an uninstaller should delete them (naui cannot run when the app is
+  uninstalled). When the app exits, naui calls `Unregister`, which only lets go of
+  the running process, so that a later click starts the app again.
+- The COM activator names the exe by its path.
+- Changing `Settings::app_id` makes Windows treat the app as a new one (a new
+  entry in Settings > System > Notifications).
+- `Register(displayName, iconUri)` refuses to register without an icon file, and
+  naui has no setting for the icon, so naui uses `Register()` and then writes
+  `DisplayName` itself.
+- Setting the process's AppUserModelID can also change how the taskbar groups
+  the app's windows (by `Settings::app_id` instead of the exe's path).
 
 How it behaves:
 
 - Windows never asks. `permission` and `request_permission` read the app's switch
-  in Settings (`ToastNotifier.Setting`): `Granted` when it is on, `Denied` when the
-  user, a group policy or the manifest turned it off. Before the first
-  notification, Windows does not know an app that is not packaged and the switch
-  cannot be read; naui passes `Granted` then.
-- `send` passes `Err` when the switch is off.
+  in Settings (`AppNotificationManager.Setting`): `Granted` when it is on, `Denied`
+  when the user, a group policy or the manifest turned it off, or when Windows
+  reports notifications as unsupported.
+- `send` passes `Err` when the switch is off, and when the app cannot be
+  registered. Windows App SDK does not support app notifications for an app run
+  as administrator.
 - Notifications have the identifier as their `Tag`, in the group `naui`, so one
   sent with the same identifier replaces the earlier one and `withdraw` removes it
-  from Notification Center.
-- A click reaches `on_activate` through the notification's `Activated` event while
-  the app runs. naui registers no COM activator, so a click on a notification left
-  in Notification Center after the app has exited starts nothing. Nothing comes to
-  the front; call `Window::show` in `on_activate`.
+  from the screen and from Notification Center (`RemoveByTagAndGroupAsync`). The
+  identifier is also the toast's `launch` argument, which comes back with a click.
+- A click while the app runs reaches `on_activate` through `NotificationInvoked`,
+  from the popup and from Notification Center.
+- A click after the app has exited starts the exe through the COM activator, with
+  `----AppNotificationActivated:` on its command line. naui reads the click before
+  the app's `build` runs (`AppInstance::GetActivatedEventArgs`) and passes it to
+  `on_activate` once that is set. The app starts as it normally does, with its
+  windows; nothing else comes to the front. Call `Window::show` in `on_activate`.
 
-Not yet checked on a real machine: that a notification appears for an app that
-is not packaged with only the registry key above (no Start menu shortcut), that
-`Activated` fires for it when the popup is clicked, what a click in Notification
-Center does while the app is still running, and whether notifications appear for
-an app run as administrator (Windows App SDK's `AppNotificationManager` refuses
-elevated processes).
+Not yet checked on a real machine with `AppNotificationManager`: the popup on
+screen, the clicks (from the popup, from Notification Center, and the one that
+starts the app), the icon shown, and an app run as administrator. Registering,
+reading the switch, replacing by identifier and `withdraw` were checked without
+a screen (`GetAllAsync`).
 
 ## Web
 

@@ -607,7 +607,8 @@ impl Ui {
     }
 
     /// Notifications Windows shows outside the app's windows, in Notification
-    /// Center (`ToastNotificationManager`). Not the in-window [`Toast`].
+    /// Center (Windows App SDK's `AppNotificationManager`). Not the in-window
+    /// [`Toast`].
     pub fn desktop_notifications(&self) -> DesktopNotifications {
         DesktopNotifications::new(self.0.tasks.clone())
     }
@@ -726,6 +727,7 @@ where
         Ok(())
     }))
     .map_err(|e| to_error("Application::Start", e))?;
+    desktop_notifications::unregister();
 
     match failure.with_mut_cross_thread(|slot| slot.take()) {
         Some(e) => Err(e),
