@@ -43,9 +43,12 @@
 //!   `webkitgtk6.0-devel` on Fedora) to build and run.
 //! - **Windows** needs the Microsoft Edge WebView2 Runtime, which Windows 11 has
 //!   (and Windows 10 receives with Edge). The control comes with the Windows App
-//!   SDK runtime that naui already uses; with naui's `self-contained` feature, the
-//!   runtime bundled next to the exe does not have WebView2's own component
-//!   (`Microsoft.Web.WebView2.Core.dll`) yet, so the view stays empty there.
+//!   SDK runtime that naui already uses, but its engine is in WebView2's
+//!   `Microsoft.Web.WebView2.Core.dll`, which the build script fetches from
+//!   nuget.org and places next to the exes in the target directory: ship it next to
+//!   your exe, or the view stays empty. The engine keeps its data in
+//!   `%LOCALAPPDATA%\<exe name>\WebView2`, or in the folder
+//!   `WEBVIEW2_USER_DATA_FOLDER` names when it is set before the first view is made.
 //! - **The Web** shows pages in an `<iframe>`, so a site that forbids being framed
 //!   (`X-Frame-Options`, `frame-ancestors`) is not shown, and the URL of a page from
 //!   another origin cannot be read ([`WebView::url`] returns the URL that was

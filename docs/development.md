@@ -141,7 +141,10 @@ WebView2 Runtime, which the CI runners have. WebView2's engine also needs
 App SDK runtime nor the one bundled by `self-contained` includes it, so
 naui-webview's `build.rs` fetches it from nuget.org (the `Microsoft.Web.WebView2`
 version WinUI depends on) and places it where exes go, as naui-winui3 does for
-the bundled runtime. Without it the view is placed but stays empty. Where unprivileged user
+the bundled runtime. Without it the view is placed but stays empty. The tests keep
+the engine's data next to the test exe (`naui-webview-tests.WebView2`) instead of
+in `%LOCALAPPDATA%\<exe name>\WebView2`, since the test exe's name changes with
+every build. Where unprivileged user
 namespaces are blocked (Ubuntu 24.04's AppArmor default, as on the CI runners),
 WebKitGTK's bubblewrap sandbox cannot start, so CI sets
 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`.

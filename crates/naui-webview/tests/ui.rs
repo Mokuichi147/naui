@@ -90,6 +90,14 @@ fn web_view(ui: &Ui) -> Result<WebView> {
                 std::fs::copy(&source, &target).expect("WebView2 の DLL を写せない");
             }
         }
+        // エンジンのデータは既定では %LOCALAPPDATA%\<exe 名>\WebView2 に置かれ、
+        // テストの exe 名はビルドごとに変わる。ターゲットのディレクトリに留める。
+        if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
+            std::env::set_var(
+                "WEBVIEW2_USER_DATA_FOLDER",
+                directory.join("naui-webview-tests.WebView2"),
+            );
+        }
     }
     WebView::new(ui)
 }

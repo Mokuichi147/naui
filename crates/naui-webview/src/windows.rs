@@ -152,8 +152,46 @@ fn is_string_page(url: &str) -> bool {
     url == "about:blank" || url.starts_with("data:text/html;charset=utf-8;base64,")
 }
 
+/// The environment variable the WebView2 loader reads the user data folder from.
+const USER_DATA_FOLDER: &str = "WEBVIEW2_USER_DATA_FOLDER";
+
+/// Points the engine's user data folder (cookies, cache, local storage) at
+/// `%LOCALAPPDATA%\<exe name>\WebView2`, unless `WEBVIEW2_USER_DATA_FOLDER` is set
+/// already.
+///
+/// Left alone, the XAML control of an unpackaged app puts the folder next to the exe
+/// (`<exe>.WebView2`), which fails when the exe is installed somewhere the user cannot
+/// write to, such as `Program Files`.
+///
+/// The folder is given through the environment variable rather than through a
+/// `CoreWebView2Environment` handed to `EnsureCoreWebView2Async`: the loader reads the
+/// variable for every engine the process starts, including one the control starts by
+/// itself, and it needs no more of the engine's API projected by hand (the
+/// environment's asynchronous factory and its options). The variable is set once,
+/// before the first control is made.
+fn place_user_data() {
+    static PLACED: std::sync::Once = std::sync::Once::new();
+    PLACED.call_once(|| {
+        if std::env::var_os(USER_DATA_FOLDER).is_some() {
+            return;
+        }
+        let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+            return;
+        };
+        let Some(name) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.file_stem().map(|stem| stem.to_os_string()))
+        else {
+            return;
+        };
+        let folder = std::path::Path::new(&local).join(name).join("WebView2");
+        std::env::set_var(USER_DATA_FOLDER, folder);
+    });
+}
+
 impl Platform {
     pub(crate) fn new(host: &NativeHost, events: Rc<Events>) -> Result<Platform> {
+        place_user_data();
         let view = WebView2::new().map_err(error)?;
         let state = Rc::new(State {
             events,

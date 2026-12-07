@@ -56,7 +56,10 @@ parent.
   `WebView2-LICENSE.txt` and `WebView2-NOTICE.txt`) and places it next to the exes
   in the target directory; **ship it next to your exe**, or the view stays empty.
   `NAUI_WINAPPSDK_PACKAGES` points the build to a directory holding the `.nupkg`
-  instead of downloading, as for naui's `self-contained`.
+  instead of downloading, as for naui's `self-contained`. The engine keeps its
+  data (cookies, cache, local storage) in `%LOCALAPPDATA%\<exe name>\WebView2`,
+  or in the folder `WEBVIEW2_USER_DATA_FOLDER` names when it is set before the
+  first view is made.
 - **The Web**: a site that forbids being framed (`X-Frame-Options`,
   `frame-ancestors`) is not shown, and the URL of a page from another origin
   cannot be read, so `url` returns the URL last loaded there.
