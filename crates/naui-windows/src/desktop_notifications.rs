@@ -6,7 +6,9 @@
 //! not packaged (`cargo run`, a plain exe, an MSI or setup installer),
 //! `AppNotificationManager::Register` writes one under the current user the first
 //! time notifications are used: the process's AppUserModelID is set to
-//! `Settings::app_id` first, and Windows App SDK registers it under
+//! `Settings::app_id` before `AppNotificationManager` is first touched (Windows App
+//! SDK fixes where the notifications go at that point; set later, they go to an ID
+//! made from the exe and are dropped), and Windows App SDK registers it under
 //! `HKCU\Software\Classes\AppUserModelId\<app_id>` with `Settings::name` as its
 //! display name and a COM activator (`HKCU\Software\Classes\CLSID\{...}`) that
 //! starts the exe when a notification is clicked after the app has exited. No

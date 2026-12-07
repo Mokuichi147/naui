@@ -78,6 +78,8 @@ flate2 = "1.1"
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 naui-winui3.workspace = true
 windows-core = "0.62"
+# デスクトップ通知が Settings::app_id 宛てに出たかを、その AUMID の通知の履歴で確かめる。
+windows = { version = "0.62", features = ["UI_Notifications"] }
 
 [[test]]
 name = "winui3"

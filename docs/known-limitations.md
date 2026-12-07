@@ -356,9 +356,15 @@ that shape are covered in
   and Windows start the app and hand the click to `on_activate`.
 - On Windows, naui has no setting for the icon of an app that is not packaged.
   The registration Windows App SDK writes for such an app (an AppUserModelID and
-  a COM activator under `HKEY_CURRENT_USER\Software\Classes`) stays after the app
-  exits; an uninstaller removes it. Windows App SDK does not support app
-  notifications for an app run as administrator.
+  a COM activator under `HKEY_CURRENT_USER\Software\Classes`), and the entries
+  Windows itself keeps for the app's notifications, stay after the app exits; an
+  uninstaller removes them (the keys are listed in
+  [the distribution notes](distribution/notifications.md#windows)). Windows App
+  SDK does not support app notifications for an app run as administrator.
+- An app that uses Windows App SDK's `AppNotificationManager` itself must not
+  touch it before naui's first desktop-notification call: Windows App SDK fixes
+  where notifications go at that point, and naui sets the AppUserModelID just
+  before it.
 
 ### naui-app
 

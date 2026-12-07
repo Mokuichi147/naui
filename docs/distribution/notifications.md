@@ -136,16 +136,15 @@ WinUI 3. Windows shows a notification under an AppUserModelID.
 | MSIX | The package's | Works. naui calls `Register()` so that clicks come back to the app |
 | `cargo run`, a plain exe, an MSI or setup installer, with or without the Windows App SDK runtime bundled (`self-contained`) | `Settings::app_id`, registered through Windows App SDK | Works without a Start menu shortcut. See below |
 
-WinRT's own `ToastNotificationManager` is not used: on Windows 11 (checked on
-10.0.26300) it shows nothing for an app that is not packaged unless a Start menu
-shortcut carries the AppUserModelID, even with the identity in the registry.
-Windows App SDK's registration adds a COM activator to the identity, which is
-also what lets a click start the app after it has exited.
+WinRT's own `ToastNotificationManager` is not used: Windows App SDK's
+registration adds a COM activator to the identity, which is what lets a click
+start the app after it has exited.
 
 For an app that is not packaged, the first time notifications are used
 (`permission`, `request_permission`, `send` or `withdraw`) naui sets the
-process's AppUserModelID to `Settings::app_id` and calls
-`AppNotificationManager::Register`, which writes under the current user:
+process's AppUserModelID to `Settings::app_id`, then gets
+`AppNotificationManager` and calls `Register`, which writes under the current
+user:
 
 ```text
 HKEY_CURRENT_USER\Software\Classes\AppUserModelId\<Settings::app_id>
@@ -155,10 +154,15 @@ HKEY_CURRENT_USER\Software\Classes\CLSID\{CLSID}\LocalServer32
     (default) = "<path of the exe>" ----AppNotificationActivated:
 ```
 
-- The keys stay after the app exits. `AppNotificationManager::UnregisterAll`
-  removes them; an uninstaller should delete them (naui cannot run when the app is
-  uninstalled). When the app exits, naui calls `Unregister`, which only lets go of
-  the running process, so that a later click starts the app again.
+- The order matters. Windows App SDK decides which AppUserModelID an unpackaged
+  app's notifications go to when `AppNotificationManager` is first touched. If the
+  process's AppUserModelID is set only after that, `Register` still writes the
+  keys for `Settings::app_id`, but the notifications go to an ID Windows App SDK
+  makes from the exe, which has no registration, and Windows drops them without a
+  word while `send` passes `Ok`. An app that also uses `AppNotificationManager`
+  directly must not touch it before naui's first call.
+- When the app exits, naui calls `Unregister`, which only lets go of the running
+  process, so that a later click starts the app again. The keys stay.
 - The COM activator names the exe by its path.
 - Changing `Settings::app_id` makes Windows treat the app as a new one (a new
   entry in Settings > System > Notifications).
@@ -189,11 +193,34 @@ How it behaves:
   `on_activate` once that is set. The app starts as it normally does, with its
   windows; nothing else comes to the front. Call `Window::show` in `on_activate`.
 
-Not yet checked on a real machine with `AppNotificationManager`: the popup on
-screen, the clicks (from the popup, from Notification Center, and the one that
-starts the app), the icon shown, and an app run as administrator. Registering,
-reading the switch, replacing by identifier and `withdraw` were checked without
-a screen (`GetAllAsync`).
+What an uninstaller removes (naui cannot run when the app is uninstalled). All of
+it is under the current user, for each user who ran the app:
+
+| Key | Written by |
+| --- | --- |
+| `HKCU\Software\Classes\AppUserModelId\<Settings::app_id>` | Windows App SDK's `Register` (naui rewrites `DisplayName`) |
+| `HKCU\Software\Classes\CLSID\{CLSID}`, the CLSID being the `CustomActivator` above | Windows App SDK's `Register` |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\<Settings::app_id>` | Windows, once a notification has been shown (the user's switch and counters) |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications\Backup\<Settings::app_id>` | Windows, likewise |
+
+Running the app once with a call to `AppNotificationManager::UnregisterAll`
+(after naui has registered it, so that it names the same AppUserModelID) removes
+the first two; whether it also removes the two Windows writes has not been
+checked.
+
+Checked on Windows 11 10.0.26300, without a Start menu shortcut, with the app
+started from Explorer: the popup on screen with `Settings::name`, a click on the
+popup and on the entry in Notification Center while the app runs, a click in
+Notification Center after the app has exited (which starts it), replacing by
+identifier, `withdraw`, and `send` passing `Err` after the switch is turned off in
+Settings. Not checked: an app run as administrator, and the icon (none is set, so
+Windows shows a generic one).
+
+When checking this yourself, start the app from Explorer or an ordinary terminal.
+A process started from inside some packaged (MSIX) desktop apps, such as the
+Claude desktop app, runs with `HKCU\Software\Classes` virtualized into that
+package's private registry: the registration above is invisible to Windows, and
+nothing is shown although `send` passes `Ok`.
 
 ## Web
 
