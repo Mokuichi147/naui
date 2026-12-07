@@ -271,15 +271,18 @@ fn launched_again(ui: &Ui, activation: Activation) {
 /// (`AllowSetForegroundWindow`), so Windows lets it.
 fn bring_to_front(ui: &Ui) {
     use windows::Win32::UI::WindowsAndMessaging::{
-        IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+        IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
     };
 
     let windows = ui.0.windows.borrow();
+    // WinUI 3 の `Window.Visible` は最小化している間 false になるので、表示中かは
+    // Win32 の WS_VISIBLE で見る (最小化しても立ったまま、hide では落ちる)。
     let Some(hwnd) = windows
         .iter()
         .rev()
-        .filter(|window| window.is_visible())
-        .find_map(|window| window.hwnd())
+        .filter_map(|window| window.hwnd())
+        // SAFETY: naui の窓の HWND を、UI スレッドから渡している。
+        .find(|&hwnd| unsafe { IsWindowVisible(hwnd) }.as_bool())
     else {
         return;
     };

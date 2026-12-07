@@ -740,6 +740,10 @@ const CASES: &[Case] = &[
         redirected_activations_reach_the_closures,
     ),
     (
+        "別の起動が届くと、最小化した窓が元に戻る",
+        a_redirected_launch_restores_the_minimized_window,
+    ),
+    (
         "ポップオーバーの向きが Flyout の Placement へ届く",
         popover_position_reaches_the_flyout,
     ),
@@ -7712,6 +7716,40 @@ fn redirected_activations_reach_the_closures(ui: &Ui) -> Result<()> {
     pump_until(Duration::from_secs(5), || reopened.get() == 1);
     assert_eq!(reopened.get(), 1);
     assert_eq!(seen.borrow().len(), 2, "何も無い起動は on_open へ来ない");
+    Ok(())
+}
+
+/// A later launch brings back the window even while it is minimized. WinUI 3's
+/// `Window.Visible` is false while the window is minimized, so the window to bring
+/// forward cannot be picked by it (it was, and nothing came back).
+fn a_redirected_launch_restores_the_minimized_window(ui: &Ui) -> Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_MINIMIZE};
+
+    let window = ui.window("最小化からの復帰", 320.0, 240.0)?;
+    window.set_child(&ui.label("復帰")?);
+    window.show();
+    let native = window
+        .native_window()
+        .cast::<naui_winui3::IWindowNative>()
+        .expect("IWindowNative");
+    // SAFETY: HWND は window が閉じるまで有効で、UI スレッドから読んでいる。
+    let hwnd = unsafe { native.WindowHandle() }.expect("HWND");
+    // SAFETY: 上の HWND を、UI スレッドから最小化するだけ。
+    let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+    // SAFETY: 上の HWND の状態を読むだけ。
+    let iconic = || unsafe { IsIconic(hwnd) }.as_bool();
+    pump_until(Duration::from_secs(5), iconic);
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        assert!(iconic(), "最小化できること");
+        ui.on_reopen(|| {});
+        ui.redirect_activation_for_test(Vec::new());
+        pump_until(Duration::from_secs(5), || !iconic());
+        assert!(!iconic(), "別の起動で最小化から戻る");
+    }));
+    window.close();
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
     Ok(())
 }
 
