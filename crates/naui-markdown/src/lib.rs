@@ -4,14 +4,16 @@
 //! light and dark, and selection.
 //!
 //! ```no_run
-//! use naui::{Settings, Orientation};
+//! use naui::{ScrollPolicy, Settings};
 //! use naui_markdown::MarkdownView;
 //!
 //! fn main() -> naui::Result<()> {
 //!     naui::run(Settings::new("readme"), |ui| {
 //!         let window = ui.window("Read me", 640.0, 480.0)?;
 //!         let view = MarkdownView::new(ui, "# Hello\n\nSome **bold** text and a [link](https://example.com).")?;
+//!         // Scroll only vertically, so that paragraphs wrap to the window's width.
 //!         let scroll = ui.scroll()?;
+//!         scroll.set_policy(ScrollPolicy::Never, ScrollPolicy::Auto);
 //!         scroll.set_child(&view);
 //!         window.set_child(&scroll);
 //!         window.show();
@@ -70,7 +72,10 @@ pub use document::{Block, ColumnAlign, Document, Item};
 /// (`stack.append(&view)`), and the common methods
 /// ([`set_sizing`](AsWidget::set_sizing), [`set_visible`](AsWidget::set_visible) and
 /// the others) reach the `Stack` inside it. It does not scroll: put it in a
-/// [`Scroll`](naui::Scroll) for text longer than the window.
+/// [`Scroll`](naui::Scroll) for text longer than the window, scrolling only
+/// vertically (`set_policy(ScrollPolicy::Never, ScrollPolicy::Auto)`). A `Scroll`
+/// that may also scroll horizontally gives the view its one-line width on GTK, and
+/// paragraphs no longer wrap.
 ///
 /// The widgets keep working when the view is dropped, as other widgets in a
 /// container do; keep the view to change the text later.

@@ -6,7 +6,8 @@
 //! 始まるリンクは文書の中の見出しを指すので、開かずに下の行へ知らせる。
 
 use naui::{
-    AsWidget, EventResponse, Orientation, Padding, Result, Settings, Sizing, TextColor, Ui,
+    AsWidget, EventResponse, Orientation, Padding, Result, ScrollPolicy, Settings, Sizing,
+    TextColor, Ui,
 };
 use naui_markdown::MarkdownView;
 
@@ -66,7 +67,9 @@ fn build(ui: &Ui) -> Result<()> {
     let view = MarkdownView::new(ui, SAMPLE)?;
     view.root().set_padding(Padding::all(20.0));
     view.set_sizing(Sizing::fill_width());
+    // 縦にだけスクロールする。横にも広がれると、GTK では段落が折り返さない。
     let scroll = ui.scroll()?;
+    scroll.set_policy(ScrollPolicy::Never, ScrollPolicy::Auto);
     scroll.set_child(&view);
     scroll.set_sizing(Sizing::fill());
 
