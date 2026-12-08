@@ -2539,9 +2539,8 @@ fn canvas_reports_wheel(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
-/// `send_pointer` passes the event to `on_pointer` as given (a wheel event to
-/// `on_wheel`), and `send_wheel` returns `on_wheel`'s answer, `Continue` without
-/// one.
+/// `set_cursor` puts a cursor made from the shape's CSS name on the drawing area,
+/// `cursor` reads it back, and `Arrow` clears it.
 fn canvas_cursor_sets_the_area_cursor(ui: &Ui) -> Result<()> {
     use naui_core::CursorShape;
 
@@ -2566,6 +2565,9 @@ fn canvas_cursor_sets_the_area_cursor(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
+/// `send_pointer` passes the event to `on_pointer` as given (a wheel event to
+/// `on_wheel`), and `send_wheel` returns `on_wheel`'s answer, `Continue` without
+/// one.
 fn canvas_send_pointer_reaches_the_closures(ui: &Ui) -> Result<()> {
     let canvas = ui.canvas()?;
     let wheel = naui_core::PointerEvent::wheel(Point::new(5.0, 6.0), 0.0, 40.0);

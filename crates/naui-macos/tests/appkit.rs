@@ -2527,8 +2527,8 @@ fn canvas_draws_the_broader_vocabulary(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
-/// Mouse presses, drags and releases arrive converted from window coordinates to
-/// surface coordinates.
+/// `set_cursor` maps each shape to AppKit's named `NSCursor`, `cursor` reads it
+/// back, and `Arrow` places no cursor rect.
 fn canvas_cursor_maps_to_nscursor(ui: &Ui) -> Result<()> {
     use naui_core::CursorShape;
     use objc2_app_kit::{NSCursor, NSCursorFrameResizeDirections, NSCursorFrameResizePosition};
@@ -2632,6 +2632,8 @@ fn canvas_cursor_maps_to_nscursor(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
+/// Mouse presses, drags and releases arrive converted from window coordinates to
+/// surface coordinates.
 fn canvas_reports_pointer_events(ui: &Ui) -> Result<()> {
     use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventType, CGMouseButton};
 
