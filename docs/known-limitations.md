@@ -118,6 +118,15 @@ that shape are covered in
 
 ### Widgets
 
+- A `Scroll` that may scroll horizontally (`set_policy` with a horizontal `Auto`
+  or `Always`) lets its content grow wider than the visible area, and how wide
+  wrapping text (`Label::set_wrap`) gets before it wraps is left to each toolkit.
+  On Linux it keeps its one-line width and the `Scroll` scrolls horizontally
+  (`GtkViewport` gives the content its natural width). On the Web the content's
+  column is the visible width as long as the longest word fits, so it wraps there
+  (read from the CSS, not checked in a browser). Windows and macOS have not been
+  checked. The default (horizontal `Never`, vertical `Auto`, the same on all four)
+  wraps at the visible width everywhere, so keep it for paragraphs of text.
 - `SplitView` has only two panes and one divider. To split into three or more,
   nest them. There is no setting to collapse a pane (hide it at width 0).
 - `Flow` lays its children out in rows only: there is no vertical flow that wraps

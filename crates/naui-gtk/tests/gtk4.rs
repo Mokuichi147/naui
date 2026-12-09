@@ -429,6 +429,10 @@ fn main() {
             scroll_gives_the_child_its_natural_height,
         ),
         (
+            "既定のスクロールの中のラベルが見える幅で折り返す",
+            default_scroll_wraps_labels_at_the_visible_width,
+        ),
+        (
             "Fill のスクロールは窓の最小幅を決めず、min_width で決まる",
             fill_scroll_leaves_the_window_minimum_to_min_width,
         ),
@@ -5044,6 +5048,11 @@ fn scroll_keeps_child_and_policy(ui: &Ui) -> Result<()> {
         .downcast()
         .expect("GtkViewport");
     assert_eq!(viewport.child(), Some(bin_of(&stack)));
+    // 既定は他の環境と同じく、横 Never・縦 Auto。
+    assert_eq!(
+        native.policy(),
+        (gtk::PolicyType::Never, gtk::PolicyType::Automatic)
+    );
 
     scroll.set_policy(ScrollPolicy::Never, ScrollPolicy::Always);
     assert_eq!(
@@ -5084,6 +5093,44 @@ fn scroll_gives_the_child_its_natural_height(ui: &Ui) -> Result<()> {
         bin.height(),
         natural,
         "送れる向きでは自然な高さのまま置かれること (最小は {minimum})"
+    );
+    window.close();
+    Ok(())
+}
+
+/// A `Scroll` left at its default policy (horizontal `Never`, vertical `Auto`, as on
+/// the other platforms) holds its content to the visible width, so a wrapping label
+/// inside wraps there instead of stretching to its one-line width and being cut off
+/// at the window's right edge.
+fn default_scroll_wraps_labels_at_the_visible_width(ui: &Ui) -> Result<()> {
+    let label = ui.label(&"折り返して見える幅に収まる長い段落の文章。".repeat(12))?;
+    label.set_wrap(true);
+    let label_bin = bin_of(&label);
+    let (_, one_line) = measure_width(&label_bin);
+    let pane = ui.stack(Orientation::Vertical)?;
+    pane.set_sizing(Sizing::fill_width());
+    pane.append(&label);
+    let scroll = ui.scroll()?;
+    scroll.set_child(&pane);
+    scroll.set_sizing(Sizing::fill());
+
+    let window = ui.window("折り返し", 400.0, 300.0)?;
+    window.set_child(&scroll);
+    window.show();
+    settle(&scroll);
+    let metrics = scroll.metrics();
+    assert!(
+        f64::from(one_line) > metrics.viewport_width,
+        "この検証は一行では見える幅に収まらない文章で行う: {one_line} / {metrics:?}"
+    );
+    assert!(
+        f64::from(label_bin.width()) <= metrics.viewport_width,
+        "ラベルは見える幅に収まる: {} / {metrics:?}",
+        label_bin.width()
+    );
+    assert_eq!(
+        metrics.content_width, metrics.viewport_width,
+        "横へははみ出さない: {metrics:?}"
     );
     window.close();
     Ok(())

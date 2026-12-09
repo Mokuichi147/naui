@@ -270,6 +270,9 @@ impl Default for GridCell {
 }
 
 /// When scroll bars are shown.
+///
+/// `Auto` is this type's [`Default`], but a new `Scroll` starts with horizontal
+/// `Never` and vertical `Auto` (it scrolls only vertically).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ScrollPolicy {
     /// Scrollable only when the content overflows (default).
