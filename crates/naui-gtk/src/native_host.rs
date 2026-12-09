@@ -12,9 +12,9 @@
 //! of `GdkDmabufTexture`s (GTK 4.14) or memory textures. Which of them a drawing
 //! crate uses is its own choice; the host only places the widget.
 //!
-//! The size is reported from `size_allocate`, the scale from `notify::scale-factor`
-//! (GTK's whole-number factor), and joining or leaving a window from the `root` /
-//! `unroot` virtual functions.
+//! The size is reported after `size_allocate` (once GTK's layout pass is done), the
+//! scale from `notify::scale-factor` (GTK's whole-number factor), and joining or
+//! leaving a window from the `root` / `unroot` virtual functions.
 
 use std::rc::Rc;
 
@@ -28,11 +28,11 @@ use crate::widgets::{impl_widget, Widget};
 // glib のサブクラス化マクロが `unsafe impl` を作るため、この中だけ許可する。
 #[allow(unsafe_code)]
 mod imp {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
-    use gtk::glib;
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
+    use gtk::{gdk, glib};
     use naui_core::{HostEvents, HostSize};
 
     #[derive(Default)]
@@ -40,6 +40,12 @@ mod imp {
         pub(super) events: HostEvents,
         /// The hosted widget. Also the only child while it is still there.
         pub(super) hosted: RefCell<Option<gtk::Widget>>,
+        /// The size `size_allocate` gave, not reported yet (see
+        /// [`size_allocated`](Self::size_allocated)).
+        pending_size: Cell<Option<HostSize>>,
+        /// The handler on the frame clock's layout phase that reports
+        /// [`pending_size`](Self::pending_size), while realized.
+        layout_handler: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
     }
 
     #[glib::object_subclass]
@@ -77,6 +83,42 @@ mod imp {
         fn report_size(&self) {
             self.events.report_size(self.current_size());
         }
+
+        /// Reports the size `size_allocate` gave once GTK's layout is done, before
+        /// the frame is drawn.
+        ///
+        /// `on_resize` would otherwise run inside the parents' `size_allocate`, and
+        /// GTK drops the resizes queued there: after `size_allocate` it clears the
+        /// widget's "needs resize" flags ("Size allocation is god"). A label in the
+        /// same `Grid` whose text `on_resize` changes then keeps the row height of its
+        /// old text, and GTK allocates it again at that height ("Trying to measure
+        /// NauiSizeBin … for height of 17, but it needs at least 18").
+        ///
+        /// The frame clock repeats its layout phase while one is requested, so what
+        /// `on_resize` changes is laid out in the same frame.
+        fn size_allocated(&self, size: HostSize) {
+            self.pending_size.set(Some(size));
+            if self.events.last_size() == Some(size) {
+                return;
+            }
+            if let Some(clock) = self.obj().frame_clock() {
+                clock.request_phase(gdk::FrameClockPhase::LAYOUT);
+            } else {
+                // 実体化の前に配られたときは、フレームクロックが無い。
+                let weak = self.obj().downgrade();
+                glib::idle_add_local_once(move || {
+                    if let Some(widget) = weak.upgrade() {
+                        widget.imp().report_pending_size();
+                    }
+                });
+            }
+        }
+
+        fn report_pending_size(&self) {
+            if let Some(size) = self.pending_size.take() {
+                self.events.report_size(size);
+            }
+        }
     }
 
     impl WidgetImpl for NativeHostWidget {
@@ -102,11 +144,36 @@ mod imp {
                 }
             }
             // `width()` / `height()` はこの呼び出しの中ではまだ前の値のことがある。
-            self.events.report_size(HostSize::new(
+            self.size_allocated(HostSize::new(
                 f64::from(width),
                 f64::from(height),
                 f64::from(self.obj().scale_factor()),
             ));
+        }
+
+        fn realize(&self) {
+            self.parent_realize();
+            let Some(clock) = self.obj().frame_clock() else {
+                return;
+            };
+            // GTK が窓をレイアウトするハンドラは、面ができたときに付いている。
+            // これはその後に付くので、同じ回のレイアウトが済んでから呼ばれる。
+            let weak = self.obj().downgrade();
+            let handler = clock.connect_layout(move |_| {
+                if let Some(widget) = weak.upgrade() {
+                    widget.imp().report_pending_size();
+                }
+            });
+            if let Some((old, id)) = self.layout_handler.replace(Some((clock, handler))) {
+                old.disconnect(id);
+            }
+        }
+
+        fn unrealize(&self) {
+            if let Some((clock, id)) = self.layout_handler.take() {
+                clock.disconnect(id);
+            }
+            self.parent_unrealize();
         }
 
         fn root(&self) {
@@ -221,8 +288,10 @@ impl NativeHost {
         f64::from(self.0.native.scale_factor())
     }
 
-    /// Called with the new size and scale when either changes (from `size_allocate`
-    /// and `notify::scale-factor`). It runs inside GTK's layout pass.
+    /// Called with the new size and scale when either changes (`size_allocate` and
+    /// `notify::scale-factor`). A new size is reported once GTK's layout pass is
+    /// done, before the frame is drawn, so the closure may change other widgets:
+    /// they are laid out again in the same frame.
     pub fn on_resize(&self, f: impl FnMut(HostSize) + 'static) {
         self.0.native.imp().events.on_resize(f);
     }

@@ -89,6 +89,10 @@ fn main() {
             native_host_lets_go_of_widgets,
         ),
         (
+            "NativeHost の on_resize で変えたラベルが同じフレームで測り直される",
+            native_host_resize_can_change_other_widgets,
+        ),
+        (
             "描画面が on_draw の命令を cairo で画素に落とす",
             canvas_paints_recorded_commands,
         ),
@@ -1922,6 +1926,65 @@ fn native_host_follows_a_natural_size(ui: &Ui) -> Result<()> {
     );
     // `measure` は CSS の余白を含み、`width` は含まない。
     assert!(button.width() > 0 && button.width() <= natural_width);
+    window.close();
+    Ok(())
+}
+
+/// `on_resize` runs after GTK's layout pass, so a label whose text it changes is
+/// measured again. Run inside `size_allocate` (as before), GTK dropped the resize the
+/// label queued: the grid kept the row height of the old text and allocated the
+/// label's bin again at that height, warning "Trying to measure NauiSizeBin … for
+/// height of 17, but it needs at least 18" (`examples/wgpu`'s status line, where
+/// "→" and "×" make the line 1 pixel taller). Two lines make it taller whatever the
+/// font.
+fn native_host_resize_can_change_other_widgets(ui: &Ui) -> Result<()> {
+    let grid = ui.grid()?;
+    grid.set_column_track(0, Track::FILL);
+    grid.set_row_track(1, Track::FILL);
+    let status = ui.label("one line")?;
+    let host = ui.native_host()?;
+    host.set_sizing(Sizing::fill());
+    host.set_hosted_widget(Some(&gtk::DrawingArea::new()));
+    let (sizes, mut sink) = recorder::<naui_core::HostSize>();
+    host.on_resize({
+        let status = status.clone();
+        move |size| {
+            sink(size);
+            status.set_text(&format!("{} x {}\nsecond line", size.width, size.height));
+        }
+    });
+    grid.attach(&status, GridCell::new(0, 0));
+    grid.attach(&host, GridCell::new(0, 1));
+    let window = ui.window("native host resize", 320.0, 240.0)?;
+    window.set_child(&grid);
+
+    let ((), log) = watch_log(|| {
+        window.show();
+        tick(&host.native_widget());
+    });
+    let warnings: Vec<&LogEntry> = log
+        .iter()
+        .filter(|entry| entry.level == glib::LogLevel::Warning)
+        .collect();
+    assert!(warnings.is_empty(), "GTK4 が警告しない: {warnings:?}");
+    assert!(!sizes.borrow().is_empty(), "大きさを伝える");
+
+    let bin = bin_of(&status);
+    let label = status.native_widget();
+    let needed = measure_height_for(&label, -1).0;
+    assert!(
+        label.height() >= needed && bin.height() >= needed,
+        "2 行の高さで置き直す: ラベル {} / 受け皿 {} / 要る高さ {needed}",
+        label.height(),
+        bin.height()
+    );
+    let (width, height) = host.size();
+    assert_eq!(
+        sizes.borrow().last().map(|size| (size.width, size.height)),
+        Some((width, height)),
+        "ラベルが伸びた分を引いた大きさまで伝える: {:?}",
+        sizes.borrow()
+    );
     window.close();
     Ok(())
 }
