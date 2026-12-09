@@ -184,8 +184,9 @@ async fn draws_at_the_physical_size(ui: Ui) -> Result<()> {
         assert_eq!(events.borrow().first().map(String::as_str), Some("ready"));
     }
 
-    testing::resize(&ui, &window, 320.0, 240.0).await?;
-    testing::wait_until(&ui, || view.size().width <= 321.0).await?;
+    // 広げる向きに変える。libadwaita の窓は幅 360 より狭くならない (Wayland)。
+    testing::resize(&ui, &window, 480.0, 360.0).await?;
+    testing::wait_until(&ui, || view.size().width >= 479.0).await?;
     sized_to_the_host(&ui, &view).await?;
     assert_eq!(
         events.borrow().iter().filter(|e| *e == "ready").count(),
