@@ -14,7 +14,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use naui::{OpenTarget, Orientation, Padding, Settings};
+use naui::{OpenTarget, Orientation, Padding, ScrollPolicy, Settings, Sizing};
 
 fn main() -> naui::Result<()> {
     // アプリ ID は単一インスタンスの鍵にもなる。Info.plist・.desktop・MSIX の
@@ -30,9 +30,13 @@ fn main() -> naui::Result<()> {
         let reopened = ui.label("再オープン: 0 回")?;
         let hint =
             ui.label("ファイルや opener-example:// の URL をこのアプリで開くと、ここに並びます。")?;
+        hint.set_wrap(true);
         let entries = ui.stack(Orientation::Vertical)?;
         entries.set_spacing(4.0);
+        // 一覧は残りの高さいっぱいに置き、縦にだけスクロールする。
         let scroll = ui.scroll()?;
+        scroll.set_policy(ScrollPolicy::Never, ScrollPolicy::Auto);
+        scroll.set_sizing(Sizing::fill());
         scroll.set_child(&entries);
 
         stack.append(&hint);
