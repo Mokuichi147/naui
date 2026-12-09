@@ -168,8 +168,8 @@ distributed.
 - [x] **Single instance, file associations, URL schemes.** `Settings::single_instance`
       (on by default), `Ui::on_open` with `OpenTarget` (files as paths, other URLs
       as they came) and `Ui::on_reopen`, through `application:openURLs:` and
-      `applicationShouldHandleReopen:` on macOS, `GApplication`'s uniqueness and
-      `open` signal on Linux, `AppInstance` key redirection and activations on
+      `applicationShouldHandleReopen:` on macOS, `GApplication`'s uniqueness on
+      Linux, `AppInstance` key redirection and activations on
       Windows, and the command line everywhere. What each distribution method
       (`cargo run`, `.app`, a `.desktop` file, Flatpak, a plain exe, MSIX) provides
       is in [Single instance, opening files and URLs](distribution/opening-files-and-urls.md);

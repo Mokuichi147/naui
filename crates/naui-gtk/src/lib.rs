@@ -745,9 +745,10 @@ impl Ui {
 
     /// Called with the files and URLs the app is asked to open: those on the
     /// command line (a `.desktop` file's `Exec=app %U` puts them there), and those
-    /// of a later launch while the app runs, which `GApplication` hands to the
-    /// running process as the `open` signal. Setting it again replaces the
-    /// previous closure.
+    /// of a later launch while the app runs, which naui hands to the running
+    /// process over the session bus as they were given (and those of a launcher
+    /// using D-Bus activation, which arrive as `GApplication`'s `open` signal).
+    /// Setting it again replaces the previous closure.
     ///
     /// Those given at launch wait until this is set, and are passed on the next
     /// turn of the main loop. Before a later launch's files arrive, the most
@@ -770,7 +771,8 @@ impl Ui {
         self.0.open_requests.on_reopen(f);
     }
 
-    /// Hands URIs to the app as the `open` signal of a later launch would.
+    /// Hands URIs to the app as the `open` signal of a launcher using D-Bus
+    /// activation would (as `GFile`s).
     /// **For tests.**
     #[doc(hidden)]
     pub fn open_uris_for_test(&self, uris: &[&str]) {
@@ -960,7 +962,8 @@ where
         }
     }
 
-    // 開くファイルはコマンドラインから naui が読み、`open` シグナルで受ける。
+    // 開くファイルはコマンドラインから naui が読み、後の起動からはアクションで、
+    // D-Bus の起動からは `open` シグナルで受ける。
     // 単一インスタンスにしないときは、セッションバスの名前を取らない。
     let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
     if !settings.single_instance {
@@ -987,6 +990,10 @@ where
     if app.is_remote() {
         // 動いているほうへ起動を渡して終わる。build は呼ばない。
         open::hand_over(&app, &targets);
+        // 後片付けをしない。g_application_run を通らずに登録した GtkApplication
+        // は、手放すと「D-Bus から登録を外していない」と警告を出す。このあと
+        // プロセスは終わるので、手放さずに置いておく。
+        std::mem::forget(app);
         return Ok(());
     }
 
@@ -1037,17 +1044,38 @@ where
             }
         });
     }
-    app.connect_open(move |app, files, _hint| {
+    // 開くものが届いた。最初の起動の分は on_open を置くまで待たせ、
+    // 動いている間の起動の分は窓を前へ出してから渡す。
+    type Opened = Rc<dyn Fn(&adw::Application, Vec<naui_core::OpenTarget>)>;
+    let opened: Opened = Rc::new(move |app, targets| {
         let Some((ui, first)) = start(app) else {
             return;
         };
-        let targets = open::targets_from_files(files);
         if first {
             ui.0.open_requests.open(targets);
         } else {
             open::launched_again(&ui, targets);
         }
     });
+    {
+        // 後の起動は、渡されたとおりの文字列をこのアクションで送ってくる。
+        let opened = opened.clone();
+        let weak = app.downgrade();
+        let action =
+            gio::SimpleAction::new(open::HAND_OVER_ACTION, Some(&open::targets_variant_type()));
+        action.connect_activate(move |_, parameter| {
+            let (Some(app), Some(targets)) = (
+                weak.upgrade(),
+                parameter.and_then(open::targets_from_variant),
+            ) else {
+                return;
+            };
+            opened(&app, targets);
+        });
+        app.add_action(&action);
+    }
+    // D-Bus の起動では、ランチャーが GFile で送ってくる。
+    app.connect_open(move |app, files, _hint| opened(app, open::targets_from_files(files)));
 
     // コマンドラインは naui が読んだので、GTK4 へは渡さない (GApplication の
     // オプションの解釈が `--help` を取り、知らないオプションを拒むため)。

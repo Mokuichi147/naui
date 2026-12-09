@@ -40,7 +40,7 @@ that shape are covered in
 | When a `NativeHost` counts as in a window (`on_attach`) | When XAML loads it (once the window is shown), until it unloads it (also when the window is closed) | Once in the window's view tree, still after the window is closed | Once in the window's widget tree, still after the window is closed | Once in the page (reported in a microtask), still after the window is closed |
 | A view with a parent passed to a `NativeHost` | Refused (`false`) | Moved | Refused (`false`) | Moved |
 | Single instance (`Settings::single_instance`) | `AppInstance` | Always for a `.app` (LaunchServices), never for a bare executable | `GApplication` on the session bus | None |
-| Files and URLs to open (`Ui::on_open`) | Command line, MSIX activations, later launches | `application:openURLs:` (`.app`), command line | `open` signal, command line | Never |
+| Files and URLs to open (`Ui::on_open`) | Command line, MSIX activations, later launches | `application:openURLs:` (`.app`), command line | Later launches, `open` signal (D-Bus activation), command line | Never |
 
 ## Common
 

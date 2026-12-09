@@ -14628,11 +14628,12 @@ fn keys_in_sheets_and_dialogs_do_not_reach_the_window(ui: &Ui) -> Result<()> {
 
 // ------------------------------------------------- アプリ向けの基本機能
 
-/// Iterates the main loop until the condition is met (up to the limit).
-/// What the `open` signal of a later launch carries (`GFile`s) waits until
-/// `on_open` is set, and is then delivered on a later turn of the main loop;
-/// later ones go straight to the closure. Local files become paths, and URIs of
-/// the app's own scheme stay as they were given.
+/// What the `open` signal carries (`GFile`s, from a launcher that uses D-Bus
+/// activation) waits until `on_open` is set, and is then delivered on a later turn
+/// of the main loop; later ones go straight to the closure. Local files become
+/// paths, and URIs of the app's own scheme stay as GIO gives them (with GVfs, a
+/// URI without a path gets one, `nauitest://second` → `nauitest://second/`, so
+/// the URIs here have one).
 fn open_requests_reach_the_closure(ui: &Ui) -> Result<()> {
     use naui_core::OpenTarget;
 
@@ -14651,11 +14652,11 @@ fn open_requests_reach_the_closure(ui: &Ui) -> Result<()> {
             OpenTarget::Url("nauitest://item/7?x=1".into()),
         ]]
     );
-    ui.open_uris_for_test(&["nauitest://second"]);
+    ui.open_uris_for_test(&["nauitest://second/"]);
     assert_eq!(seen.borrow().len(), 2, "動いている間はその場で渡す");
     assert_eq!(
         seen.borrow()[1],
-        [OpenTarget::Url("nauitest://second".into())]
+        [OpenTarget::Url("nauitest://second/".into())]
     );
     Ok(())
 }
@@ -14673,6 +14674,7 @@ fn reopen_reaches_the_closure(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
+/// Iterates the main loop until the condition is met (up to the limit).
 fn spin_until(limit: std::time::Duration, mut ready: impl FnMut() -> bool) {
     let context = glib::MainContext::default();
     let deadline = std::time::Instant::now() + limit;

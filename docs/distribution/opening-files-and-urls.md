@@ -129,8 +129,8 @@ effect on a `.app` (`open -n` starts another instance on purpose).
 
 `GApplication` gives both: naui registers the app ID on the session bus before
 building anything, and when another process already holds it, the launch is sent
-there as the `open` signal (with files) or another `activate` (without) and `run`
-returns. The running app presents its most recently focused window with the
+there (its files and URLs as they were given, or another `activate` without any)
+and `run` returns. The running app presents its most recently focused window with the
 activation token of the new launch, so Wayland compositors let it come to the
 front.
 
@@ -156,7 +156,11 @@ front.
   for its scheme. `examples/opener/linux/` has the example's file.
 - `DBusActivatable=true` works too: the bus starts the app with
   `--gapplication-service`, which naui passes on to GApplication, and the files
-  arrive over D-Bus.
+  arrive over D-Bus. They arrive as `GFile`s there, and with GVfs (most GNOME
+  desktops) a URL of the app's own scheme without a path gets one on the way
+  (`viewer://open?x=1` arrives as `viewer://open/?x=1`, `viewer:x` as
+  `viewer:///x`). Without `DBusActivatable`, URLs arrive as given: a later launch
+  hands them to the running process as strings, not as `GFile`s.
 - **Flatpak.** The Flatpak ID is the app ID. A sandboxed app may own its own ID on
   the session bus, so single instance needs no extra permission. Files opened
   from outside the sandbox arrive as paths in the document portal

@@ -86,7 +86,13 @@ fn first_launch() {
         });
         std::thread::spawn(move || {
             let runs: [&[&str]; 3] = [
-                &["second.txt", "nauitest://item/7"],
+                // パスの無い URL も、GVfs が書き換えずにそのまま届くこと。
+                &[
+                    "second.txt",
+                    "nauitest://item/7",
+                    "nauitest://host?x=1",
+                    "nauitest:bare",
+                ],
                 &[],
                 &["--", "-dash.txt"],
             ];
@@ -116,6 +122,8 @@ fn first_launch() {
         vec![
             OpenTarget::File(dir.join("second.txt")),
             OpenTarget::Url("nauitest://item/7".into()),
+            OpenTarget::Url("nauitest://host?x=1".into()),
+            OpenTarget::Url("nauitest:bare".into()),
         ],
         vec![OpenTarget::File(dir.join("-dash.txt"))],
     ];

@@ -459,7 +459,7 @@ impl Ui {
     ///
     /// | Windows | macOS | Linux | Web |
     /// | --- | --- | --- | --- |
-    /// | The command line, and `AppInstance`'s activation (`File`, `Protocol`, and those redirected from a later launch) | `application:openURLs:`, and the command line | `GApplication`'s `open` signal, and the command line | never called |
+    /// | The command line, and `AppInstance`'s activation (`File`, `Protocol`, and those redirected from a later launch) | `application:openURLs:`, and the command line | A later launch over the session bus, `GApplication`'s `open` signal (D-Bus activation), and the command line | never called |
     ///
     /// What each way of distributing an app (`cargo run`, a `.app`, MSIX, a
     /// `.desktop` file, Flatpak) has to declare for files and URLs to reach the
