@@ -135,6 +135,10 @@ fn main() {
             "描画面がホイールを論理ピクセルで通知し、Continue なら外側へ回す",
             canvas_reports_wheel,
         ),
+        (
+            "描画面のカーソルの形が AppKit の NSCursor になり、押している間はその場で替わる",
+            canvas_cursor_maps_to_nscursor,
+        ),
         ("文字列がネイティブと往復する (日本語含む)", text_round_trip),
         ("複数行入力が改行込みで往復する", text_area_round_trip),
         (
@@ -754,6 +758,14 @@ fn main() {
             clipboard_without_an_image_reads_none,
         ),
         ("URL として読めないものは開かない", open_url_rejects_garbage),
+        (
+            "アプリバンドルの外ではデスクトップ通知が落ちずに Err を返す",
+            desktop_notifications_need_a_bundle,
+        ),
+        (
+            "デスクトップ通知のクリックが on_activate へ届き、設定前のクリックも後で届く",
+            desktop_notification_clicks_reach_on_activate,
+        ),
         (
             "ウィンドウの大きさを読み、変わったら通知する",
             window_reports_its_size,
@@ -2527,6 +2539,111 @@ fn canvas_draws_the_broader_vocabulary(ui: &Ui) -> Result<()> {
         wide > narrow * 1.5 && narrow > 0.0,
         "文字幅は字形で測る (WWWW {wide}, iiii {narrow})"
     );
+    window.close();
+    Ok(())
+}
+
+/// `set_cursor` maps each shape to AppKit's named `NSCursor`, `cursor` reads it
+/// back, and `Arrow` places no cursor rect.
+fn canvas_cursor_maps_to_nscursor(ui: &Ui) -> Result<()> {
+    use naui_core::CursorShape;
+    use objc2_app_kit::{NSCursor, NSCursorFrameResizeDirections, NSCursorFrameResizePosition};
+
+    let canvas = ui.canvas()?;
+    assert_eq!(canvas.cursor(), CursorShape::Arrow);
+    assert!(
+        canvas.native_cursor_for_test().is_none(),
+        "矢印は矩形を置かない"
+    );
+
+    // AppKit の名前付きカーソルは同じオブジェクトを返す。
+    let frame_resize = |position| {
+        NSCursor::frameResizeCursorFromPosition_inDirections(
+            position,
+            NSCursorFrameResizeDirections::All,
+        )
+    };
+    let expected = [
+        (CursorShape::Text, NSCursor::IBeamCursor()),
+        (CursorShape::Crosshair, NSCursor::crosshairCursor()),
+        (CursorShape::PointingHand, NSCursor::pointingHandCursor()),
+        (
+            CursorShape::NotAllowed,
+            NSCursor::operationNotAllowedCursor(),
+        ),
+        (CursorShape::Grab, NSCursor::openHandCursor()),
+        (CursorShape::Grabbing, NSCursor::closedHandCursor()),
+        (CursorShape::ResizeLeftRight, NSCursor::columnResizeCursor()),
+        (CursorShape::ResizeUpDown, NSCursor::rowResizeCursor()),
+        (
+            CursorShape::ResizeTopLeftBottomRight,
+            frame_resize(NSCursorFrameResizePosition::TopLeft),
+        ),
+        (
+            CursorShape::ResizeTopRightBottomLeft,
+            frame_resize(NSCursorFrameResizePosition::TopRight),
+        ),
+    ];
+    for (shape, cursor) in &expected {
+        canvas.set_cursor(*shape);
+        assert_eq!(canvas.cursor(), *shape);
+        let registered = canvas.native_cursor_for_test().expect("矩形のカーソル");
+        assert!(std::ptr::eq(&*registered, &**cursor), "{shape:?}");
+    }
+    // 斜めの 2 つは別の形 (同じ物を返していない)。
+    assert!(!std::ptr::eq(&*expected[8].1, &*expected[9].1));
+    canvas.set_cursor(CursorShape::Arrow);
+    assert!(canvas.native_cursor_for_test().is_none());
+
+    // 押している間はカーソル矩形が見られないので、その場で替わる。
+    canvas.set_sizing(
+        Sizing::new()
+            .width(Length::Fixed(100.0))
+            .height(Length::Fixed(60.0)),
+    );
+    let window = ui.window("cursor", 100.0, 60.0)?;
+    window.set_child(&canvas);
+    window.show();
+    let view = canvas.native_view();
+    view.layoutSubtreeIfNeeded();
+    let native_window = window.native_window();
+    let send = |kind: NSEventType| {
+        let point = view.convertPoint_toView(NSPoint::new(30.0, 20.0), None);
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,
+            point,
+            NSEventModifierFlags::empty(),
+            0.0,
+            native_window.windowNumber(),
+            None,
+            0,
+            1,
+            1.0,
+        )
+        .expect("マウスイベント");
+        match kind {
+            NSEventType::LeftMouseDown => view.mouseDown(&event),
+            _ => view.mouseUp(&event),
+        }
+    };
+    send(NSEventType::LeftMouseDown);
+    canvas.set_cursor(CursorShape::Grabbing);
+    assert!(
+        std::ptr::eq(&*NSCursor::currentCursor(), &*NSCursor::closedHandCursor()),
+        "押している間に替えた形がすぐ出る"
+    );
+    // AppKit がカーソル矩形を作り直した後も、押している間は替えた形のまま。
+    pump(0.2);
+    assert!(
+        std::ptr::eq(&*NSCursor::currentCursor(), &*NSCursor::closedHandCursor()),
+        "矩形の作り直しで戻らない"
+    );
+    canvas.set_cursor(CursorShape::Grab);
+    assert!(std::ptr::eq(
+        &*NSCursor::currentCursor(),
+        &*NSCursor::openHandCursor()
+    ));
+    send(NSEventType::LeftMouseUp);
     window.close();
     Ok(())
 }
@@ -8778,6 +8895,89 @@ fn file_drop_reaches_the_widget_under_the_pointer(ui: &Ui) -> Result<()> {
 fn open_url_rejects_garbage(ui: &Ui) -> Result<()> {
     assert!(ui.open_url("").is_err());
     assert!(ui.open_url("example.com").is_err());
+    Ok(())
+}
+
+/// `cargo test` runs a bare executable, which has no bundle identifier. Touching
+/// `UNUserNotificationCenter` there raises an Objective-C exception, so every
+/// entry point has to answer `Err` without reaching it.
+fn desktop_notifications_need_a_bundle(ui: &Ui) -> Result<()> {
+    use naui_core::DesktopNotification;
+    assert!(
+        objc2_foundation::NSBundle::mainBundle()
+            .bundleIdentifier()
+            .is_none(),
+        "テストの実行ファイルはバンドルの外で動く"
+    );
+    let notifications = ui.desktop_notifications();
+    let permission = Rc::new(RefCell::new(None));
+    notifications.permission({
+        let permission = permission.clone();
+        move |result| *permission.borrow_mut() = Some(result)
+    });
+    let requested = Rc::new(RefCell::new(None));
+    notifications.request_permission({
+        let requested = requested.clone();
+        move |result| *requested.borrow_mut() = Some(result)
+    });
+    let sent = Rc::new(RefCell::new(None));
+    notifications.send(
+        &DesktopNotification::new("bundle", "タイトル").with_body("本文"),
+        {
+            let sent = sent.clone();
+            move |result| *sent.borrow_mut() = Some(result)
+        },
+    );
+    assert!(sent.borrow().is_none(), "結果はその場では呼ばない");
+    // 無いものを取り下げても何も起きない。
+    notifications.withdraw("bundle");
+    pump_until(2.0, || {
+        permission.borrow().is_some() && requested.borrow().is_some() && sent.borrow().is_some()
+    });
+    for (what, result) in [
+        (
+            "permission",
+            permission.borrow().as_ref().map(|r| r.clone().map(drop)),
+        ),
+        (
+            "request_permission",
+            requested.borrow().as_ref().map(|r| r.clone().map(drop)),
+        ),
+        ("send", sent.borrow().clone()),
+    ] {
+        let error = result
+            .unwrap_or_else(|| panic!("{what} が呼ばれない"))
+            .expect_err(what);
+        assert!(error.detail().contains("bundle"), "{what}: {error}");
+    }
+
+    // 送る前の確かめは、バンドルの有無より先に効く。
+    let rejected = Rc::new(RefCell::new(None));
+    notifications.send(&DesktopNotification::new("", "タイトル"), {
+        let rejected = rejected.clone();
+        move |result| *rejected.borrow_mut() = Some(result)
+    });
+    pump_until(2.0, || rejected.borrow().is_some());
+    let error = rejected.borrow().clone().unwrap().unwrap_err();
+    assert!(error.detail().contains("identifier"), "{error}");
+    Ok(())
+}
+
+fn desktop_notification_clicks_reach_on_activate(ui: &Ui) -> Result<()> {
+    let notifications = ui.desktop_notifications();
+    // 起動したクリックのように、閉包を置く前に届いたものは取っておく。
+    notifications.activate("before");
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    notifications.on_activate({
+        let seen = seen.clone();
+        move |id| seen.borrow_mut().push(id.to_string())
+    });
+    assert_eq!(*seen.borrow(), ["before"]);
+    // 別の Ui から取っても同じ通知センターを指す。
+    ui.desktop_notifications().activate("after");
+    assert_eq!(*seen.borrow(), ["before", "after"]);
+    // 次のテストへ残さない。
+    notifications.on_activate(|_| {});
     Ok(())
 }
 

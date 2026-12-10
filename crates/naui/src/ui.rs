@@ -1,11 +1,11 @@
 use crate::sys;
 use crate::{
     AdaptivePanes, Audio, Breadcrumbs, Button, Calendar, Canvas, Checkbox, Clipboard, ColorPicker,
-    ComboBox, DatePicker, Dialog, Dock, EditableComboBox, Expander, FilePicker, FileSaver, Flow,
-    Grid, Group, Image, Label, Link, List, Menu, MenuBar, NativeHost, Navbar, NumberInput,
-    Pagination, PasswordInput, Popover, PopupMenu, ProgressBar, RadioGroup, Scroll, SearchInput,
-    Separator, Sheet, Sidebar, Slider, Spacer, Spinner, SplitView, Stack, Table, Tabs, TextArea,
-    TextInput, TimePicker, Toast, Toggle, Toolbar, Tree, Video, Window,
+    ComboBox, DatePicker, DesktopNotifications, Dialog, Dock, EditableComboBox, Expander,
+    FilePicker, FileSaver, Flow, Grid, Group, Image, Label, Link, List, Menu, MenuBar, NativeHost,
+    Navbar, NumberInput, Pagination, PasswordInput, Popover, PopupMenu, ProgressBar, RadioGroup,
+    Scroll, SearchInput, Separator, Sheet, Sidebar, Slider, Spacer, Spinner, SplitView, Stack,
+    Table, Tabs, TextArea, TextInput, TimePicker, Toast, Toggle, Toolbar, Tree, Video, Window,
 };
 use naui_core::{
     DatePickerMode, LayoutDirection, OpenTarget, Orientation, Result, Settings, Tasks, Theme,
@@ -362,7 +362,9 @@ impl Ui {
         self.0.file_saver(text).map(FileSaver)
     }
 
-    /// A transient notification (toast). `message` is the string to show.
+    /// A transient notification (toast) shown inside the app's window. `message` is
+    /// the string to show. For a notification the OS shows outside the window, see
+    /// [`desktop_notifications`](Self::desktop_notifications).
     ///
     /// The framework keeps a reference to it, so dropping the return value does not
     /// stop notifications.
@@ -506,6 +508,14 @@ impl Ui {
     #[inline]
     pub fn clipboard(&self) -> Clipboard {
         Clipboard(self.0.clipboard())
+    }
+
+    /// Notifications the OS shows outside the app's windows, in its notification
+    /// center. **Not** the in-window [`Toast`]; see [`DesktopNotifications`] for
+    /// what each platform needs for them to appear.
+    #[inline]
+    pub fn desktop_notifications(&self) -> DesktopNotifications {
+        DesktopNotifications(self.0.desktop_notifications(), self.0.tasks())
     }
 
     /// Opens a URL with the default app (the browser for `https:`, mail for

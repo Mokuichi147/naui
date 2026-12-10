@@ -125,10 +125,10 @@ python3 -m http.server 8080
 | Category | API |
 | --- | --- |
 | Windows & layout | `Window`, `Stack`, `Grid`, `Flow`, `Scroll`, `Spacer`, `Separator`, `Group`, `Expander`, `SplitView`, `AdaptivePanes`, `Toolbar`, `MenuBar`, `Sidebar` |
-| Basics & input | `Label`, `Button`, `Checkbox`, `Toggle`, `TextInput`, `TextArea`, `PasswordInput`, `SearchInput`, `NumberInput`, `Slider`, `ProgressBar`, `Spinner` |
+| Basics & input | `Label` (Markdown shown with labels: [naui-markdown](crates/naui-markdown)), `Button`, `Checkbox`, `Toggle`, `TextInput`, `TextArea`, `PasswordInput`, `SearchInput`, `NumberInput`, `Slider`, `ProgressBar`, `Spinner` |
 | Data selection | `ComboBox`, `EditableComboBox`, `RadioGroup`, `DatePicker`, `TimePicker`, `Calendar`, `ColorPicker`, `List`, `Table`, `Tree` |
 | Files & media | `FilePicker`, `FileSaver`, `Image`, `Video`, `Audio` |
-| Drawing | `Canvas` (line, bar and scatter charts on it: [naui-charts](crates/naui-charts)), `NativeHost` (a native view made by another crate) |
+| Drawing | `Canvas` (line, bar and scatter charts on it: [naui-charts](crates/naui-charts)), `NativeHost` (a native view made by another crate, such as a web view: [naui-webview](crates/naui-webview); a wgpu surface on it: [naui-wgpu](crates/naui-wgpu)) |
 | Overlays | `PopupMenu`, `Popover`, `Dialog`, `Sheet`, `Toast` |
 | Navigation | `Tabs`, `Navbar`, `Dock`, `Menu`, `Breadcrumbs`, `Pagination`, `Link` |
 
@@ -145,12 +145,16 @@ The guides below are currently written in Japanese.
 - [Widget implementations](docs/widgets.md): the native control and construction per platform, key data types, access to native objects
 - [Known limitations](docs/known-limitations.md): limitations per platform
 - [Bundling the runtime](docs/windows-self-contained.md): shipping the Windows App SDK with your exe
+- [Desktop notifications and distribution](docs/distribution/notifications.md): what each way of shipping an app (`cargo run`, `.app`, MSIX, an installer, Flatpak, the Web) needs for desktop notifications to appear
 - [Single instance, opening files and URLs](docs/distribution/opening-files-and-urls.md): what a `.app`, a `.desktop` file, Flatpak and MSIX declare for files and URL schemes to reach the app, and launches while it runs ([`examples/opener`](examples/opener))
 - [Translating apps](docs/translating.md): combining Fluent with naui, following the OS language and its changes ([`examples/i18n`](examples/i18n))
 - [Structuring large apps](docs/large-apps.md): splitting an app into crates by feature so that a change rebuilds only what it touches ([`examples/notes`](examples/notes))
 - [Development](docs/development.md): verification, crate layout, tests, CI, releases
 - [naui-app](crates/naui-app): an optional Model–View–Update structure for larger apps ([`examples/todo`](examples/todo), components in [`examples/checklist`](examples/checklist), asynchronous work in [`examples/search`](examples/search))
 - [naui-charts](crates/naui-charts): line, bar and scatter charts drawn on `Canvas`, readable in light and dark ([`examples/charts`](examples/charts))
+- [naui-markdown](crates/naui-markdown): Markdown shown with native labels, stacks and grids, following an editor as it changes ([`examples/markdown`](examples/markdown))
+- [naui-webview](crates/naui-webview): a web view on `NativeHost` (WKWebView, WebKitGTK, WebView2, `<iframe>`) ([`examples/webview`](examples/webview))
+- [naui-wgpu](crates/naui-wgpu): a wgpu drawing surface placed among native widgets through `NativeHost`, for 2D and 3D drawing on the GPU ([`examples/wgpu`](examples/wgpu))
 - [Roadmap](docs/roadmap.md): missing features and priorities
 - [API reference (docs.rs)](https://docs.rs/naui)
 

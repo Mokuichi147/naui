@@ -121,6 +121,10 @@ fn main() {
             canvas_cancels_outer_kinetic_after_handled,
         ),
         (
+            "描画面のカーソルの形が描画領域の GdkCursor の名前になり、Arrow で外す",
+            canvas_cursor_sets_the_area_cursor,
+        ),
+        (
             "チェックボックスの印がラベルの字面にそろう",
             checkbox_indicator_is_aligned_to_text,
         ),
@@ -513,6 +517,10 @@ fn main() {
             clipboard_without_an_image_reads_none,
         ),
         ("URL として読めないものは開かない", open_url_rejects_garbage),
+        (
+            "デスクトップ通知のクリックが app のアクションから on_activate へ届く",
+            desktop_notification_action_reaches_on_activate,
+        ),
         (
             "check_url は open_url と同じく読み、開かない",
             check_url_reads_like_open_url,
@@ -2540,6 +2548,32 @@ fn canvas_reports_wheel(ui: &Ui) -> Result<()> {
         "ホイールは on_pointer へは届かないこと: {:?}",
         pointer.borrow()
     );
+    Ok(())
+}
+
+/// `set_cursor` puts a cursor made from the shape's CSS name on the drawing area,
+/// `cursor` reads it back, and `Arrow` clears it.
+fn canvas_cursor_sets_the_area_cursor(ui: &Ui) -> Result<()> {
+    use naui_core::CursorShape;
+
+    let canvas = ui.canvas()?;
+    let area = canvas.native_area();
+    let name = || area.cursor().and_then(|cursor| cursor.name());
+    assert_eq!(canvas.cursor(), CursorShape::Arrow);
+    assert_eq!(name(), None, "最初は何も置かない");
+
+    for shape in CursorShape::ALL {
+        canvas.set_cursor(shape);
+        assert_eq!(canvas.cursor(), shape);
+        if shape == CursorShape::Arrow {
+            assert_eq!(name(), None, "Arrow は外して親の矢印に任せる");
+        } else {
+            assert_eq!(name().as_deref(), Some(shape.css_name()), "{shape:?}");
+        }
+    }
+    canvas.set_cursor(CursorShape::Grabbing);
+    canvas.set_cursor(CursorShape::Arrow);
+    assert_eq!(name(), None);
     Ok(())
 }
 
@@ -15116,6 +15150,63 @@ fn clipboard_without_an_image_reads_none(ui: &Ui) -> Result<()> {
     });
     spin_until(std::time::Duration::from_secs(2), || written.get());
     assert!(read_clipboard_image(ui).is_none());
+    Ok(())
+}
+
+/// A click on a notification comes back as the app action the notification named
+/// as its default action. Activating that action the way the notification
+/// service does must reach `on_activate` with the identifier, and must not emit
+/// `activate`, which builds the UI.
+fn desktop_notification_action_reaches_on_activate(ui: &Ui) -> Result<()> {
+    let app = ui.native_application();
+    let action = app
+        .lookup_action("naui-desktop-notification")
+        .expect("Ui がアクションを登録する");
+    assert_eq!(
+        action.parameter_type().as_deref(),
+        Some(glib::VariantTy::STRING)
+    );
+    let notifications = ui.desktop_notifications();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    notifications.on_activate({
+        let seen = seen.clone();
+        move |id| seen.borrow_mut().push(id.to_string())
+    });
+    let activated = Rc::new(Cell::new(0));
+    let handler = app.connect_activate({
+        let activated = activated.clone();
+        move |_| activated.set(activated.get() + 1)
+    });
+    app.activate_action(
+        "naui-desktop-notification",
+        Some(&"download-42".to_variant()),
+    );
+    pump();
+    assert_eq!(*seen.borrow(), ["download-42"]);
+    assert_eq!(activated.get(), 0, "activate は出ない");
+    app.disconnect(handler);
+
+    // 権限は尋ねるものが無いので Granted。
+    let permission = Rc::new(RefCell::new(None));
+    notifications.permission({
+        let permission = permission.clone();
+        move |result| *permission.borrow_mut() = Some(result)
+    });
+    pump();
+    assert_eq!(
+        permission.borrow().clone().map(|r| r.ok()),
+        Some(Some(naui_core::NotificationPermission::Granted))
+    );
+
+    // 送る前の確かめは GLib へ渡す前に効く。
+    let rejected = Rc::new(RefCell::new(None));
+    notifications.send(&naui_core::DesktopNotification::new("", "タイトル"), {
+        let rejected = rejected.clone();
+        move |result| *rejected.borrow_mut() = Some(result)
+    });
+    pump();
+    assert!(rejected.borrow().as_ref().is_some_and(|r| r.is_err()));
+    notifications.on_activate(|_| {});
     Ok(())
 }
 

@@ -70,7 +70,8 @@ else
             .github/actions/apt-install/*) linux=true ;;
             examples/gallery/web/*) web=true ;;
 
-            # それ以外 (naui-core / naui / naui-app / naui-charts、examples、
+            # それ以外 (naui-core / naui / naui-app / naui-charts / naui-markdown /
+            # naui-webview、examples、
             # ルートの Cargo.toml と Cargo.lock、.cargo/、ci.yml、このスクリプト
             # 自身、知らないパス) は全部の環境に効きうるので、全部走らせる。
             *) all ;;

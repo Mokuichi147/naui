@@ -23,6 +23,7 @@ mod canvas;
 mod channel;
 mod color;
 mod datetime;
+mod desktop_notification;
 mod dialog;
 mod direction;
 mod file;
@@ -65,12 +66,17 @@ pub use button::ButtonRole;
 #[doc(hidden)]
 pub use canvas::text_baseline_offset;
 pub use canvas::{
-    DrawCommand, Gradient, GradientShape, GradientStop, Ink, Paint, Painter, Path, PathSegment,
-    Point, PointerButton, PointerEvent, PointerPhase, Rect, Transform, WheelHandler, WHEEL_STEP,
+    CursorShape, DrawCommand, Gradient, GradientShape, GradientStop, Ink, Paint, Painter, Path,
+    PathSegment, Point, PointerButton, PointerEvent, PointerPhase, Rect, Transform, WheelHandler,
+    WHEEL_STEP,
 };
 pub use channel::{ChannelCloser, Sender};
 pub use color::Color;
 pub use datetime::{days_in_month, is_leap_year, DatePickerMode, DateTime, Time};
+pub use desktop_notification::{
+    check_desktop_notification_id, DesktopNotification, NotificationActivations,
+    NotificationPermission,
+};
 pub use dialog::{
     default_response, DialogButtons, DialogResponse, EnabledButtons, SHEET_MIN_WIDTH,
 };

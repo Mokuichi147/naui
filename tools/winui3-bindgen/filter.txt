@@ -18,6 +18,9 @@ Microsoft.UI.Composition.Visual
 Microsoft.UI.Dispatching.DispatcherQueue
 Microsoft.UI.Dispatching.DispatcherQueueHandler
 Microsoft.UI.Dispatching.DispatcherQueueTimer
+Microsoft.UI.Input.InputCursor
+Microsoft.UI.Input.InputSystemCursor
+Microsoft.UI.Input.InputSystemCursorShape
 Microsoft.UI.Input.PointerDeviceType
 Microsoft.UI.Input.PointerPoint
 Microsoft.UI.Input.PointerPointProperties
@@ -186,6 +189,7 @@ Microsoft.UI.Xaml.HorizontalAlignment
 Microsoft.UI.Xaml.Hosting.ElementCompositionPreview
 Microsoft.UI.Xaml.IApplicationFactory
 Microsoft.UI.Xaml.IApplicationOverrides
+Microsoft.UI.Xaml.IUIElementProtected
 Microsoft.UI.Xaml.Input.ContextRequestedEventArgs
 Microsoft.UI.Xaml.Input.DoubleTappedEventHandler
 Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs
@@ -236,5 +240,9 @@ Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider
 Microsoft.Windows.AppLifecycle.AppActivationArguments
 Microsoft.Windows.AppLifecycle.AppInstance
 Microsoft.Windows.AppLifecycle.ExtendedActivationKind
+Microsoft.Windows.AppNotifications.AppNotification
+Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs
+Microsoft.Windows.AppNotifications.AppNotificationManager
+Microsoft.Windows.AppNotifications.AppNotificationSetting
 Windows.UI.Xaml.Interop.TypeKind
 Windows.UI.Xaml.Interop.TypeName

@@ -18,7 +18,7 @@ For platform-specific caveats, see [Known limitations](known-limitations.md).
 | Platform | Features verified |
 | --- | --- |
 | macOS | Run with automated tests on macOS Golden Gate 27.0.1 (245 tests, including the sidebar, combo box, editable combo box, radio group, date picker, time picker, number input, password input, search input, navigation, list, table, tree, toolbar, menu bar, file chooser, pop-up menu, popover, multi-line input, dialog, sheet, toast, expander, switch, color picker, split view, drawing surface, label wrapping, label typography, button roles, switching a stack's orientation by width, handing values over from other threads, and `spawn`) |
-| Web (wasm) | Verified in a browser: navigation; sidebar selection, resizing with the divider, and collapsing; both the `<select>` and `role="listbox"` forms of the list (including row activation and right-click); number input rounding, range and confirmation; password input; editable combo box typing, matching against options, and notifications; file chooser; media display and playback; dialog responses via buttons; toast display, queueing and priority, action buttons, positions (left to right and right to left) and timeout; expander toggling and notifications; color picker value round trips and notifications; time picker value round trips, range and notifications; table column widths, text alignment, selection, keyboard operation, column replacement and sorting from headers; search input typing and confirmation with Enter (Enter during IME composition is not counted); split view divider dragging, keyboard operation and pushing back at the minimum size; drawing surface pixels and pointers; menu bar opening and closing of headings, shortcuts and attaching to a window; label wrapping and ellipses; label typography; running and cancelling asynchronous work. The switch's toggling and notifications were verified in a browser (it looks like a check box because Chromium 148 does not support the `switch` attribute) |
+| Web (wasm) | Verified in a browser: navigation; sidebar selection, resizing with the divider, and collapsing; both the `<select>` and `role="listbox"` forms of the list (including row activation and right-click); number input rounding, range and confirmation; password input; editable combo box typing, matching against options, and notifications; file chooser; media display and playback; dialog responses via buttons; toast display, queueing and priority, action buttons, positions (left to right and right to left) and timeout; expander toggling and notifications; color picker value round trips and notifications; time picker value round trips, range and notifications; table column widths, text alignment, selection, keyboard operation, column replacement and sorting from headers; search input typing and confirmation with Enter (Enter during IME composition is not counted); split view divider dragging, keyboard operation and pushing back at the minimum size; drawing surface pixels, pointers and cursor shapes; menu bar opening and closing of headings, shortcuts and attaching to a window; label wrapping and ellipses; label typography; running and cancelling asynchronous work. The switch's toggling and notifications were verified in a browser (it looks like a check box because Chromium 148 does not support the `switch` attribute) |
 | Windows | Every widget and navigation operated on a real machine with Windows App SDK 2.3.1 (including the sidebar, toast, expander, switch, color picker, time picker, table, search input, editable combo box, drawing surface, handing values over from other threads, and `spawn`) |
 | Linux | Every tab of `gallery` run on Ubuntu 26.04.1 LTS (Wayland) (including the sidebar, toast, expander, switch, color picker, time picker, table, search input, editable combo box, split view, drawing surface, handing values over from other threads, and `spawn`). 228 automated tests against real GTK4 controls (including the switch, color picker, time picker, table, search input, editable combo box, split view, drawing surface, menu bar, label wrapping, popover, sheet, button roles and switching a stack's orientation by width). Media verified with a real file (H.264 + AAC) through playback, seeking and state changes |
 
@@ -35,6 +35,9 @@ crates/
   naui           Facade that picks the backend for the target
   naui-app       Model–View–Update structure on top of naui (optional)
   naui-charts    Line, bar and scatter charts drawn on Canvas (optional)
+  naui-markdown  Markdown shown with Label, Stack and Grid (optional)
+  naui-webview   A web view on NativeHost: WKWebView, WebKitGTK, WebView2, <iframe> (optional)
+  naui-wgpu      A wgpu drawing surface placed through NativeHost (optional)
 examples/
   counter        Minimal sample
   i18n           Translating an app with Fluent
@@ -45,6 +48,9 @@ examples/
   signup         An app whose UI is tested on all four platforms with naui::testing
   gallery        Demo of every widget, by kind
   charts         Line, bar and scatter charts with naui-charts
+  markdown       A Markdown editor with a live preview, with naui-markdown
+  webview        A small browser with naui-webview
+  wgpu           2D and 3D drawing with naui-wgpu (package wgpu-demo)
   opener         Files and URLs opened with a single-instance app, with a .app and a .desktop file
 tools/
   winui3-bindgen Tool that regenerates naui-winui3's projection from .winmd files
@@ -117,13 +123,60 @@ NO_HEADLESS=1 cargo test --target wasm32-unknown-unknown -p naui-web
 ```
 
 `naui-charts` has unit tests that check the drawing commands without a window
-(tick steps, thinning many points, colors in light and dark), and `tests/ui.rs`,
-which draws charts on each platform's real `Canvas` with `naui::testing`, so that
-the platform measures the text and resolves the colors.
+(tick steps, thinning many points, colors in light and dark, finding the point
+under the pointer, the ranges a zoom shows), and `tests/ui.rs`, which draws
+charts on each platform's real `Canvas` with `naui::testing`, so that the
+platform measures the text and resolves the colors, and sends it pointer and
+wheel events for the tooltip and zooming.
 
 ```sh
 cargo test -p naui-charts
 cargo test --target wasm32-unknown-unknown -p naui-charts --test ui
+```
+
+`naui-markdown` has unit tests that read Markdown into blocks without a window,
+and `tests/ui.rs`, which builds the blocks from each platform's real labels and
+stacks and checks that new text builds again only the blocks that changed.
+
+```sh
+cargo test -p naui-markdown
+cargo test --target wasm32-unknown-unknown -p naui-markdown --test ui
+```
+
+`naui-webview`'s `tests/ui.rs` loads HTML strings and `data:` URLs (nothing from
+the network) in each platform's real web view and waits for them to be reported
+as loaded. Linux needs WebKitGTK 6.0 (`libwebkitgtk-6.0-dev`), and Windows the
+WebView2 Runtime, which the CI runners have. WebView2's engine also needs
+`Microsoft.Web.WebView2.Core.dll` next to the exe: neither the installed Windows
+App SDK runtime nor the one bundled by `self-contained` includes it, so
+naui-webview's `build.rs` fetches it from nuget.org (the `Microsoft.Web.WebView2`
+version WinUI depends on) and places it where exes go, as naui-winui3 does for
+the bundled runtime. Without it the view is placed but stays empty. The tests keep
+the engine's data next to the test exe (`naui-webview-tests.WebView2`) instead of
+in `%LOCALAPPDATA%\<exe name>\WebView2`, since the test exe's name changes with
+every build. Where unprivileged user
+namespaces are blocked (Ubuntu 24.04's AppArmor default, as on the CI runners),
+WebKitGTK's bubblewrap sandbox cannot start, so CI sets
+`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`.
+
+```sh
+cargo test -p naui-webview
+cargo test --target wasm32-unknown-unknown -p naui-webview --test ui
+```
+
+`naui-wgpu`'s `tests/ui.rs` puts a `GpuView` in a real window on each platform
+with `naui::testing` and checks that the texture drawn into has the host's size in
+physical pixels before and after a resize, that redraw requests are merged and
+that two views can share a device. On Linux it also reads back the texture GTK
+shows and checks its pixels. Where no GPU adapter can be opened, the cases print
+`SKIP` and pass; on macOS the parts that need a drawn frame print `SKIP` when the
+test window is covered by another app's window, since wgpu does not draw into a
+hidden window. CI's Linux job installs `mesa-vulkan-drivers` so that wgpu finds
+Mesa's software Vulkan (lavapipe) on the runner.
+
+```sh
+cargo test -p naui-wgpu --test ui
+cargo test --target wasm32-unknown-unknown -p naui-wgpu --test ui
 ```
 
 API compatibility with other targets can be checked with `cargo check`.
@@ -164,7 +217,7 @@ the jobs they cannot affect. The rules live in `.github/scripts/ci-changes.sh`:
   `.github/scripts/gallery-smoke.ps1` → Windows, `examples/gallery/web/` → Web.
 - A change only to `docs/`, Markdown files at the root, `LICENSE-*`, `tools/` or
   `release.yml` runs nothing.
-- Anything else (`naui-core`, `naui`, `naui-app`, `naui-charts`, `examples/`,
+- Anything else (`naui-core`, `naui`, `naui-app`, `naui-charts`, `naui-wgpu`, `examples/`,
   `Cargo.toml`, `Cargo.lock`, `ci.yml`, and any path the script does not know)
   runs every job.
 

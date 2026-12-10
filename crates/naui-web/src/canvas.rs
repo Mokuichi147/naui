@@ -38,6 +38,11 @@
 //! pointer and wheel events inherit from `MouseEvent`. Ctrl and ⌘ are delivered as
 //! they are; [`Modifiers::primary`] counts either one, as for key events.
 //!
+//! The cursor shape is the `<canvas>`'s CSS `cursor`. A press captures the pointer
+//! (`setPointerCapture`), and the browser shows the capturing element's cursor until
+//! the release, so the shape also holds while a drag leaves the surface. `Arrow`
+//! removes the property.
+//!
 //! The wheel comes from `wheel` events. When `deltaMode` is lines (as in older
 //! Firefox defaults), one line becomes 1/3 of [`WHEEL_STEP`]; when pages, the
 //! surface's size. For pixels the browser's amount is delivered as is, so the amount
@@ -48,9 +53,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use naui_core::{
-    text_baseline_offset, Align, Bitmap, BitmapData, Color, DrawCommand, EventResponse, Gradient,
-    GradientShape, Modifiers, Paint, Painter, Path, PathSegment, Point, PointerButton,
-    PointerEvent, PointerPhase, Rect, Result, TextColor, WheelHandler, WHEEL_STEP,
+    text_baseline_offset, Align, Bitmap, BitmapData, Color, CursorShape, DrawCommand,
+    EventResponse, Gradient, GradientShape, Modifiers, Paint, Painter, Path, PathSegment, Point,
+    PointerButton, PointerEvent, PointerPhase, Rect, Result, TextColor, WheelHandler, WHEEL_STEP,
 };
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{Clamped, JsCast, JsValue};
@@ -308,6 +313,31 @@ impl Canvas {
     /// The current size of the surface (width, height). 0 if not laid out yet.
     pub fn size(&self) -> (f64, f64) {
         self.0.css_size()
+    }
+
+    /// The shape of the pointer while it is over the surface (and while a press that
+    /// started on it lasts). It can be changed at any time, from `on_pointer` too.
+    ///
+    /// Sets the `<canvas>`'s CSS `cursor` to the shape's name (`Arrow` removes it).
+    pub fn set_cursor(&self, shape: CursorShape) {
+        let style = self.0.canvas.style();
+        let _ = if shape == CursorShape::Arrow {
+            style.remove_property("cursor").map(|_| ())
+        } else {
+            style.set_property("cursor", shape.css_name())
+        };
+    }
+
+    /// The shape last given to [`set_cursor`](Self::set_cursor) (`Arrow` at first),
+    /// read back from the `<canvas>`'s CSS `cursor`.
+    pub fn cursor(&self) -> CursorShape {
+        let value = self
+            .0
+            .canvas
+            .style()
+            .get_property_value("cursor")
+            .unwrap_or_default();
+        CursorShape::from_css_name(&value).unwrap_or_default()
     }
 
     /// Delivers `event` as if the user had pressed, moved or released the pointer:

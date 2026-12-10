@@ -8,13 +8,17 @@
 //!
 //! 色は固定の `Color` ではなく役割 (`TextColor`) で指定しているので、明暗を
 //! 切り替えると各環境がその外観の色で描き直す。
+//!
+//! ポインタの形 (`set_cursor`) も面ごとに変えている。棒の上では指差し、
+//! 拡大縮小の図では手 (つかんでいる間は握った手)。最後の面はマスごとに
+//! 全部の形を並べ、上に来たマスの形にする。
 
 use std::cell::{Cell, RefCell};
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::rc::Rc;
 
 use naui::{
-    Align, Bitmap, Color, EventResponse, Gradient, Length, Path, Point, PointerButton,
+    Align, Bitmap, Color, CursorShape, EventResponse, Gradient, Length, Path, Point, PointerButton,
     PointerPhase, Rect, Result, Sizing, TextColor, Ui, WHEEL_STEP,
 };
 
@@ -181,6 +185,14 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
                 if state.hovered != hit {
                     state.hovered = hit;
                     changed = true;
+                    // 押せる棒の上だけ指差しにする。
+                    if let Some(chart) = chart.upgrade() {
+                        chart.set_cursor(if hit.is_some() {
+                            CursorShape::PointingHand
+                        } else {
+                            CursorShape::Arrow
+                        });
+                    }
                 }
                 let primary = event.button == Some(PointerButton::Primary);
                 if event.phase == PointerPhase::Down && primary && state.selected != hit {
@@ -342,6 +354,8 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
         let view = view.clone();
         move |painter| draw_zoomable(painter, &view.borrow())
     });
+    // つかめることを手の形で見せる。
+    zoom.set_cursor(CursorShape::Grab);
     // zoom 自身は弱参照で捕まえる (clone() で捕まえると解放されない)。
     zoom.on_wheel({
         let view = view.clone();
@@ -375,6 +389,8 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
             match (event.phase, event.button) {
                 (PointerPhase::Down, Some(PointerButton::Primary | PointerButton::Middle)) => {
                     view.dragging = Some(event.point);
+                    // 押している間は面の外へ出ても握った手のまま。
+                    zoom.set_cursor(CursorShape::Grabbing);
                 }
                 (PointerPhase::Down, Some(PointerButton::Secondary)) => {
                     *view = ViewState::default();
@@ -388,14 +404,103 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
                         zoom.redraw();
                     }
                 }
-                (PointerPhase::Up, _) => view.dragging = None,
+                (PointerPhase::Up, _) => {
+                    view.dragging = None;
+                    zoom.set_cursor(CursorShape::Grab);
+                }
                 _ => {}
             }
         }
     });
     pane.append(&zoom);
 
+    // ポインタの形。4 環境が名前を持つ形をマスに並べ、ポインタが来たマスの形にする。
+    // Windows には手の形が無いので、Grab と Grabbing は四方向の矢印になる。
+    parts::group(ui, &pane, "Cursor shapes")?;
+
+    let cursors = ui.canvas()?;
+    cursors.set_sizing(
+        Sizing::new()
+            .width(Length::Fill)
+            .height(Length::Fixed(CURSOR_ROWS as f64 * CURSOR_CELL_HEIGHT)),
+    );
+    let hovered = Rc::new(Cell::new(None::<usize>));
+    cursors.on_draw({
+        let hovered = hovered.clone();
+        move |painter| draw_cursor_cells(painter, hovered.get())
+    });
+    let pressed = Cell::new(0_u32);
+    cursors.on_pointer({
+        let hovered = hovered.clone();
+        let cursors = cursors.downgrade();
+        move |event| {
+            let Some(cursors) = cursors.upgrade() else {
+                return;
+            };
+            // 押している間は、押したマスの形のまま (面の外へ出ても)。
+            match event.phase {
+                PointerPhase::Down => pressed.set(pressed.get() + 1),
+                PointerPhase::Up => pressed.set(pressed.get().saturating_sub(1)),
+                _ => {}
+            }
+            if pressed.get() > 0 {
+                return;
+            }
+            let cell = cursor_cell_at(cursors.size().0, event.point);
+            if cell != hovered.get() {
+                hovered.set(cell);
+                let shape = cell.map_or(CursorShape::Arrow, |index| CursorShape::ALL[index]);
+                cursors.set_cursor(shape);
+                cursors.redraw();
+            }
+        }
+    });
+    pane.append(&cursors);
+
     Ok(pane)
+}
+
+/// 形のマスの並び。
+const CURSOR_COLUMNS: usize = 4;
+const CURSOR_ROWS: usize = CursorShape::ALL.len().div_ceil(CURSOR_COLUMNS);
+const CURSOR_CELL_HEIGHT: f64 = 44.0;
+
+/// `point` が乗っている形のマス。
+fn cursor_cell_at(width: f64, point: Point) -> Option<usize> {
+    if width <= 0.0 || point.x < 0.0 || point.y < 0.0 || point.x >= width {
+        return None;
+    }
+    let column = (point.x / (width / CURSOR_COLUMNS as f64)) as usize;
+    let row = (point.y / CURSOR_CELL_HEIGHT) as usize;
+    let index = row * CURSOR_COLUMNS + column;
+    (column < CURSOR_COLUMNS && index < CursorShape::ALL.len()).then_some(index)
+}
+
+/// 形のマスを描く。ポインタの乗っているマスは塗る。
+fn draw_cursor_cells(painter: &mut naui::Painter, hovered: Option<usize>) {
+    let bounds = painter.bounds();
+    let cell_width = bounds.width / CURSOR_COLUMNS as f64;
+    painter.set_text_align(Align::Center);
+    for (index, shape) in CursorShape::ALL.iter().enumerate() {
+        let cell = Rect::new(
+            (index % CURSOR_COLUMNS) as f64 * cell_width,
+            (index / CURSOR_COLUMNS) as f64 * CURSOR_CELL_HEIGHT,
+            cell_width,
+            CURSOR_CELL_HEIGHT,
+        );
+        if hovered == Some(index) {
+            painter.set_opacity(0.25);
+            painter.fill_rect(cell, ACCENT);
+            painter.set_opacity(1.0);
+        }
+        painter.stroke_rect(cell.inset(0.5), FRAME, 1.0);
+        painter.text(
+            &format!("{shape:?}"),
+            Point::new(cell.center().x, cell.center().y - 7.0),
+            12.0,
+            INK,
+        );
+    }
 }
 
 /// 拡大縮小の図。方眼と、いくつかの図形を、いまの倍率と位置で描く。

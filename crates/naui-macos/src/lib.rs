@@ -16,6 +16,7 @@ mod clipboard;
 mod color_picker;
 mod combo_box;
 mod date_picker;
+mod desktop_notifications;
 mod dialog;
 mod editable_combo_box;
 mod expander;
@@ -77,6 +78,7 @@ pub use clipboard::Clipboard;
 pub use color_picker::ColorPicker;
 pub use combo_box::ComboBox;
 pub use date_picker::DatePicker;
+pub use desktop_notifications::DesktopNotifications;
 pub use dialog::Dialog;
 pub use editable_combo_box::EditableComboBox;
 pub use expander::Expander;
@@ -606,6 +608,12 @@ impl Ui {
         Clipboard::new(self.0.tasks.clone())
     }
 
+    /// Notifications shown by the OS, in Notification Center
+    /// (`UNUserNotificationCenter`). Not the in-window [`Toast`].
+    pub fn desktop_notifications(&self) -> DesktopNotifications {
+        DesktopNotifications::new(self.0.tasks.clone())
+    }
+
     /// Opens a URL with the default app (the browser for `https:`, mail for
     /// `mailto:`).
     ///
@@ -765,6 +773,8 @@ where
     });
     let delegate: Retained<AppDelegate> = unsafe { msg_send![super(delegate), init] };
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    // 通知のクリックで起動したときの応答は、起動を終える前に付けたデリゲートへ届く。
+    desktop_notifications::install_delegate();
 
     app.activate();
     app.run();

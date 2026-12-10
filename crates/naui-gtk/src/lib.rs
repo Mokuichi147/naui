@@ -149,6 +149,7 @@ mod clipboard;
 mod color_picker;
 mod combo_box;
 mod date_picker;
+mod desktop_notifications;
 mod dialog;
 mod editable_combo_box;
 mod expander;
@@ -206,6 +207,7 @@ pub use clipboard::Clipboard;
 pub use color_picker::ColorPicker;
 pub use combo_box::ComboBox;
 pub use date_picker::DatePicker;
+pub use desktop_notifications::DesktopNotifications;
 pub use dialog::Dialog;
 pub use editable_combo_box::EditableComboBox;
 pub use expander::Expander;
@@ -352,6 +354,8 @@ impl Ui {
     fn new(app: adw::Application, theme: Theme) -> Self {
         let languages = preferred_languages();
         naui_core::set_ui_languages(&languages);
+        // 通知のクリックは app のアクションとして届く。
+        desktop_notifications::install_action(&app);
         Self(Rc::new(UiInner {
             app,
             theme: Cell::new(theme),
@@ -797,6 +801,12 @@ impl Ui {
     /// The clipboard. Text and images can be read and written.
     pub fn clipboard(&self) -> Clipboard {
         Clipboard
+    }
+
+    /// Notifications shown by the desktop, in its notification list
+    /// (`GNotification`). Not the in-window [`Toast`] (`AdwToast`).
+    pub fn desktop_notifications(&self) -> DesktopNotifications {
+        DesktopNotifications::new(self.0.app.clone().upcast(), self.0.tasks.clone())
     }
 
     /// Opens a URL with the default app (the browser for `https:`, mail for

@@ -33,6 +33,8 @@ windows = { version = "0.62", features = [
     # `AppInstance` の起動の引数 (ファイル・URI・コマンドライン)。
     "ApplicationModel_Activation",
     "ApplicationModel_DataTransfer",
+    # デスクトップ通知のトーストの XML。
+    "Data_Xml_Dom",
     "Foundation",
     "Globalization",
     "Globalization_NumberFormatting",
@@ -57,6 +59,9 @@ windows = { version = "0.62", features = [
     # 描画面の画像 (`Painter::draw_image`) を WIC で読む。
     "Win32_Graphics_Imaging",
     "Win32_Security",
+    # パッケージの有無を調べ、未パッケージのアプリの通知の表示名を書く。
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Registry",
     "Win32_System_Com",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -75,6 +80,8 @@ flate2 = "1.1"
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 naui-winui3.workspace = true
 windows-core = "0.62"
+# デスクトップ通知が Settings::app_id 宛てに出たかを、その AUMID の通知の履歴で確かめる。
+windows = { version = "0.62", features = ["UI_Notifications"] }
 
 [[test]]
 name = "winui3"
