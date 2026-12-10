@@ -6,14 +6,16 @@ in `Stack`s and `Grid`s. The text is the platform's, so it follows its fonts,
 colors, light and dark, and selection, on macOS, Linux, Windows and the Web.
 
 ```rust,no_run
-use naui::Settings;
+use naui::{ScrollPolicy, Settings};
 use naui_markdown::MarkdownView;
 
 fn main() -> naui::Result<()> {
     naui::run(Settings::new("readme"), |ui| {
         let window = ui.window("Read me", 640.0, 480.0)?;
         let view = MarkdownView::new(ui, "# Hello\n\nSome **bold** text and a [link](https://example.com).")?;
+        // Scroll only vertically, so that paragraphs wrap to the window's width.
         let scroll = ui.scroll()?;
+        scroll.set_policy(ScrollPolicy::Never, ScrollPolicy::Auto);
         scroll.set_child(&view);
         window.set_child(&scroll);
         window.show();

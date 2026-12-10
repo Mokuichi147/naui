@@ -18,6 +18,7 @@ mod clipboard;
 mod color_picker;
 mod combo_box;
 mod date_picker;
+mod desktop_notifications;
 mod dialog;
 mod editable_combo_box;
 mod expander;
@@ -70,6 +71,7 @@ use web_sys::{Document, HtmlElement};
 /// directly, the one the backend uses is passed through as is (so the versions
 /// never disagree).
 #[doc(hidden)]
+pub use desktop_notifications::DesktopNotifications;
 pub use wasm_bindgen;
 
 #[doc(hidden)]
@@ -584,6 +586,12 @@ impl Ui {
     /// The clipboard. Text and images can be read and written.
     pub fn clipboard(&self) -> Clipboard {
         Clipboard
+    }
+
+    /// Notifications shown by the browser through the OS (the Notification API).
+    /// Not the in-page [`Toast`].
+    pub fn desktop_notifications(&self) -> DesktopNotifications {
+        DesktopNotifications::new(self.0.tasks.clone())
     }
 
     /// Opens a URL with the default app (the browser for `https:`, mail for

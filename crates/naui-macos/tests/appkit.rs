@@ -747,6 +747,14 @@ fn main() {
         ),
         ("URL として読めないものは開かない", open_url_rejects_garbage),
         (
+            "アプリバンドルの外ではデスクトップ通知が落ちずに Err を返す",
+            desktop_notifications_need_a_bundle,
+        ),
+        (
+            "デスクトップ通知のクリックが on_activate へ届き、設定前のクリックも後で届く",
+            desktop_notification_clicks_reach_on_activate,
+        ),
+        (
             "ウィンドウの大きさを読み、変わったら通知する",
             window_reports_its_size,
         ),
@@ -8708,6 +8716,89 @@ fn file_drop_reaches_the_widget_under_the_pointer(ui: &Ui) -> Result<()> {
 fn open_url_rejects_garbage(ui: &Ui) -> Result<()> {
     assert!(ui.open_url("").is_err());
     assert!(ui.open_url("example.com").is_err());
+    Ok(())
+}
+
+/// `cargo test` runs a bare executable, which has no bundle identifier. Touching
+/// `UNUserNotificationCenter` there raises an Objective-C exception, so every
+/// entry point has to answer `Err` without reaching it.
+fn desktop_notifications_need_a_bundle(ui: &Ui) -> Result<()> {
+    use naui_core::DesktopNotification;
+    assert!(
+        objc2_foundation::NSBundle::mainBundle()
+            .bundleIdentifier()
+            .is_none(),
+        "テストの実行ファイルはバンドルの外で動く"
+    );
+    let notifications = ui.desktop_notifications();
+    let permission = Rc::new(RefCell::new(None));
+    notifications.permission({
+        let permission = permission.clone();
+        move |result| *permission.borrow_mut() = Some(result)
+    });
+    let requested = Rc::new(RefCell::new(None));
+    notifications.request_permission({
+        let requested = requested.clone();
+        move |result| *requested.borrow_mut() = Some(result)
+    });
+    let sent = Rc::new(RefCell::new(None));
+    notifications.send(
+        &DesktopNotification::new("bundle", "タイトル").with_body("本文"),
+        {
+            let sent = sent.clone();
+            move |result| *sent.borrow_mut() = Some(result)
+        },
+    );
+    assert!(sent.borrow().is_none(), "結果はその場では呼ばない");
+    // 無いものを取り下げても何も起きない。
+    notifications.withdraw("bundle");
+    pump_until(2.0, || {
+        permission.borrow().is_some() && requested.borrow().is_some() && sent.borrow().is_some()
+    });
+    for (what, result) in [
+        (
+            "permission",
+            permission.borrow().as_ref().map(|r| r.clone().map(drop)),
+        ),
+        (
+            "request_permission",
+            requested.borrow().as_ref().map(|r| r.clone().map(drop)),
+        ),
+        ("send", sent.borrow().clone()),
+    ] {
+        let error = result
+            .unwrap_or_else(|| panic!("{what} が呼ばれない"))
+            .expect_err(what);
+        assert!(error.detail().contains("bundle"), "{what}: {error}");
+    }
+
+    // 送る前の確かめは、バンドルの有無より先に効く。
+    let rejected = Rc::new(RefCell::new(None));
+    notifications.send(&DesktopNotification::new("", "タイトル"), {
+        let rejected = rejected.clone();
+        move |result| *rejected.borrow_mut() = Some(result)
+    });
+    pump_until(2.0, || rejected.borrow().is_some());
+    let error = rejected.borrow().clone().unwrap().unwrap_err();
+    assert!(error.detail().contains("identifier"), "{error}");
+    Ok(())
+}
+
+fn desktop_notification_clicks_reach_on_activate(ui: &Ui) -> Result<()> {
+    let notifications = ui.desktop_notifications();
+    // 起動したクリックのように、閉包を置く前に届いたものは取っておく。
+    notifications.activate("before");
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    notifications.on_activate({
+        let seen = seen.clone();
+        move |id| seen.borrow_mut().push(id.to_string())
+    });
+    assert_eq!(*seen.borrow(), ["before"]);
+    // 別の Ui から取っても同じ通知センターを指す。
+    ui.desktop_notifications().activate("after");
+    assert_eq!(*seen.borrow(), ["before", "after"]);
+    // 次のテストへ残さない。
+    notifications.on_activate(|_| {});
     Ok(())
 }
 

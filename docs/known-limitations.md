@@ -39,6 +39,9 @@ that shape are covered in
 | `Spinner`'s look and default size | A ring, 32 × 32 | Spokes, 32 × 32 | A ring, 16 × 16 (grows with the space up to 64 × 64) | A bar (indeterminate `<progress>`) |
 | When a `NativeHost` counts as in a window (`on_attach`) | When XAML loads it (once the window is shown), until it unloads it (also when the window is closed) | Once in the window's view tree, still after the window is closed | Once in the window's widget tree, still after the window is closed | Once in the page (reported in a microtask), still after the window is closed |
 | A view with a parent passed to a `NativeHost` | Refused (`false`) | Moved | Refused (`false`) | Moved |
+| Desktop notifications under `cargo run` | Shown (naui registers the app's identity under the current user) | Not shown: every method passes `Err` (needs a `.app`) | Not shown on GNOME without `<app_id>.desktop` installed, and the app is not told; shown on KDE and others | Needs `https:` or localhost |
+| Asking for permission to show desktop notifications | Never asked (a switch in Settings) | Asked once | Never asked, and whether they are off cannot be read | Asked once, only inside a user action |
+| A click on a desktop notification | Reaches `on_activate`, also when it launched the app; nothing comes forward | Brings the app forward; also arrives when it launched the app | Reaches `on_activate` while the app runs; nothing comes forward | Brings the page back and closes the notification |
 
 ## Common
 
@@ -271,6 +274,11 @@ that shape are covered in
   Chromium-based browsers and Firefox deliver them to `on_wheel` as wheel events
   with Ctrl). The amount per wheel notch is normalized to `WHEEL_STEP`, but when a
   browser on the Web passes pixels, the browser's amount is kept.
+- `Canvas` is not told when the pointer leaves it: moves arrive only while the
+  pointer is over it (or during a drag). `naui-charts` takes the tooltip away when
+  the pointer moves off the plot, so after a quick move straight off the plot's
+  top or right edge, where the margin is narrow, the tooltip can stay until the
+  pointer comes back.
 - `NativeHost` only places a native view made elsewhere: naui does no GPU setup
   or drawing, and has no part in keyboard focus, accessibility or pointer input
   inside the hosted view beyond what the platform does for any child view. Its
@@ -332,6 +340,36 @@ that shape are covered in
   real device.
 - Keys pressed in a `Dialog` or `Sheet` do not reach the window's `on_key_down` or
   shortcuts. Keys pressed while an IME is composing reach no shortcut.
+
+### Desktop notifications
+
+- Whether a desktop notification appears depends on how the app is installed;
+  [Desktop notifications and how an app is distributed](distribution/notifications.md)
+  lists each distribution method.
+- Linux's notification services do not report whether they showed a
+  notification, so `send` passes `Ok` once GLib has handed it over, even when
+  GNOME Shell drops it (no `.desktop` file) or the user turned the app's
+  notifications off in Flatpak's settings. `permission` always passes `Granted`.
+- On GNOME and in Flatpak a click comes back to the instance that owns the app
+  ID's bus name, so an app started as not unique (`G_APPLICATION_NON_UNIQUE`)
+  does not receive it.
+- Only a click on the notification itself reaches the app. Buttons in the
+  notification, a reply field, images, a custom sound, scheduling for later and
+  the Dock or taskbar badge are not offered: the Web's `new Notification` has no
+  buttons and no schedule.
+- A click after the app has exited reaches nothing on Linux and the Web. macOS
+  and Windows start the app and hand the click to `on_activate`.
+- On Windows, naui has no setting for the icon of an app that is not packaged.
+  The registration Windows App SDK writes for such an app (an AppUserModelID and
+  a COM activator under `HKEY_CURRENT_USER\Software\Classes`), and the entries
+  Windows itself keeps for the app's notifications, stay after the app exits; an
+  uninstaller removes them (the keys are listed in
+  [the distribution notes](distribution/notifications.md#windows)). Windows App
+  SDK does not support app notifications for an app run as administrator.
+- An app that uses Windows App SDK's `AppNotificationManager` itself must not
+  touch it before naui's first desktop-notification call: Windows App SDK fixes
+  where notifications go at that point, and naui sets the AppUserModelID just
+  before it.
 
 ### naui-app
 

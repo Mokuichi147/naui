@@ -192,6 +192,20 @@ fn task_lists() {
     );
 }
 
+/// The check box of a task item is named after the item's text, without its
+/// formatting and nested lists, since the text itself sits in the label beside it.
+#[test]
+fn task_items_name_their_check_boxes() {
+    let names = |markdown: &str| match &blocks(markdown)[..] {
+        [Block::List { items, .. }] => items.iter().map(crate::task_name).collect::<Vec<_>>(),
+        other => panic!("{other:#?}"),
+    };
+    assert_eq!(
+        names("- [x] **Bold** and [a link](https://example.com)\n  hard\\\n  break\n- [ ]\n- [ ] parent\n  - [ ] child"),
+        ["Bold and a link hard break", "", "parent"]
+    );
+}
+
 #[test]
 fn quotes_hold_blocks() {
     assert_eq!(

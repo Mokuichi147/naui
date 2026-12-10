@@ -4,14 +4,16 @@
 //! light and dark, and selection.
 //!
 //! ```no_run
-//! use naui::{Settings, Orientation};
+//! use naui::{ScrollPolicy, Settings};
 //! use naui_markdown::MarkdownView;
 //!
 //! fn main() -> naui::Result<()> {
 //!     naui::run(Settings::new("readme"), |ui| {
 //!         let window = ui.window("Read me", 640.0, 480.0)?;
 //!         let view = MarkdownView::new(ui, "# Hello\n\nSome **bold** text and a [link](https://example.com).")?;
+//!         // Scroll only vertically, so that paragraphs wrap to the window's width.
 //!         let scroll = ui.scroll()?;
+//!         scroll.set_policy(ScrollPolicy::Never, ScrollPolicy::Auto);
 //!         scroll.set_child(&view);
 //!         window.set_child(&scroll);
 //!         window.show();
@@ -37,7 +39,7 @@
 //! | Code block | A selectable [`Label`] in a [`Group`](naui::Group) without a heading |
 //! | Block quote | A vertical [`Separator`] beside its blocks, in [`TextColor::Secondary`] |
 //! | List | A marker (`•`, `◦`, `1.`) beside each item's blocks |
-//! | Task list item | A disabled [`Checkbox`](naui::Checkbox) beside the item |
+//! | Task list item | A disabled [`Checkbox`](naui::Checkbox) beside the item, named after its text for screen readers |
 //! | Table | A [`Grid`](naui::Grid), the header in [`TextStyle::Heading`] |
 //! | Image alone in a paragraph | An [`Image`](naui::Image) with the alt text |
 //! | `---` | A horizontal [`Separator`] |
@@ -70,7 +72,10 @@ pub use document::{Block, ColumnAlign, Document, Item};
 /// (`stack.append(&view)`), and the common methods
 /// ([`set_sizing`](AsWidget::set_sizing), [`set_visible`](AsWidget::set_visible) and
 /// the others) reach the `Stack` inside it. It does not scroll: put it in a
-/// [`Scroll`](naui::Scroll) for text longer than the window.
+/// [`Scroll`](naui::Scroll) for text longer than the window, scrolling only
+/// vertically (`set_policy(ScrollPolicy::Never, ScrollPolicy::Auto)`). A `Scroll`
+/// that may also scroll horizontally gives the view its one-line width on GTK, and
+/// paragraphs no longer wrap.
 ///
 /// The widgets keep working when the view is dropped, as other widgets in a
 /// container do; keep the view to change the text later.
@@ -381,6 +386,11 @@ impl Builder<'_> {
                     let check = self.ui.checkbox("")?;
                     check.set_checked(checked);
                     check.set_enabled(false);
+                    // 項目の文字は隣のラベルにあるので、読み上げの名前には地の文を付ける。
+                    let name = task_name(item);
+                    if !name.is_empty() {
+                        check.set_accessible_label(Some(&name));
+                    }
                     row.append(&check);
                 }
                 None => {
@@ -445,6 +455,24 @@ impl Builder<'_> {
         cell.append(&label);
         Ok(cell)
     }
+}
+
+/// The name screen readers give a task list item's check box: the text of the
+/// item's own paragraphs and headings without formatting, one line. Nested lists
+/// and other blocks are left out, since their widgets are read on their own.
+fn task_name(item: &Item) -> String {
+    let mut parts = Vec::new();
+    for block in &item.blocks {
+        let text = match block {
+            Block::Paragraph(text) | Block::Heading { text, .. } => text.plain_text(),
+            _ => continue,
+        };
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !line.is_empty() {
+            parts.push(line);
+        }
+    }
+    parts.join(" ")
 }
 
 /// Keeps the line breaks and runs of spaces of a label's text (hard breaks, and the
