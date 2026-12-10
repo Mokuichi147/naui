@@ -465,6 +465,14 @@ matches the visible area in a direction that does not scroll, and grows past it 
 one that does. So while the content fits, a `Fill` child inside takes the leftover
 space, as it would outside a `Scroll`.
 
+A `Scroll` scrolls **only vertically by default** (horizontal
+[`ScrollPolicy::Never`], vertical [`ScrollPolicy::Auto`]) on every platform, so
+the content is laid out at the visible width and a [`Label`] with
+[`set_wrap`](Label::set_wrap) wraps there. Allowing horizontal scrolling with
+[`set_policy`](Scroll::set_policy) lets the content grow wider than the visible
+area, and how wide wrapping text then gets is left to each toolkit (see
+[known limitations](https://github.com/mokuichi147/naui/blob/main/docs/known-limitations.md#widgets)).
+
 A `Fill` child, and a [`Track::Fill`] column or row, **never decides how narrow (or
 short) the window can get**: the parent decides its size. A page that fills the
 window, a `Scroll` included, can therefore be made narrower than what is inside it,
