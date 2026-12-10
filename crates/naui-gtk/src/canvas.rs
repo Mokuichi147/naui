@@ -26,6 +26,12 @@
 //! event being handled (`gtk_event_controller_get_current_event_state`), read the
 //! same way as for key events.
 //!
+//! The cursor shape is set with `gtk_widget_set_cursor` on the drawing area, from a
+//! cursor made by its CSS name (`gdk_cursor_new_from_name`). GTK shows it while the
+//! pointer is over the area and while a press that started on it lasts (the
+//! gestures grab the pointer), and changes it at once if the pointer is already
+//! there. `Arrow` clears it, so the parent's cursor (the arrow) shows.
+//!
 //! The wheel comes from `GtkEventControllerScroll`. The unit of the amount is given
 //! by `gtk_event_controller_scroll_get_unit`: notched wheels
 //! (`GDK_SCROLL_UNIT_WHEEL`, 1 per notch) are multiplied by [`WHEEL_STEP`], and
@@ -50,9 +56,9 @@ use gtk::cairo;
 use gtk::pango;
 use gtk::prelude::*;
 use naui_core::{
-    text_baseline_offset, Align, Bitmap, BitmapData, Color, DrawCommand, EventResponse, Gradient,
-    GradientShape, Paint, Painter, Path, PathSegment, Point, PointerButton, PointerEvent,
-    PointerPhase, Rect, TextColor, WheelHandler, WHEEL_STEP,
+    text_baseline_offset, Align, Bitmap, BitmapData, Color, CursorShape, DrawCommand,
+    EventResponse, Gradient, GradientShape, Paint, Painter, Path, PathSegment, Point,
+    PointerButton, PointerEvent, PointerPhase, Rect, TextColor, WheelHandler, WHEEL_STEP,
 };
 
 use crate::bin::SizeBin;
@@ -341,6 +347,31 @@ impl Canvas {
             f64::from(self.0.native.width()),
             f64::from(self.0.native.height()),
         )
+    }
+
+    /// The shape of the pointer while it is over the surface (and while a press that
+    /// started on it lasts). It can be changed at any time, from `on_pointer` too.
+    ///
+    /// Sets a cursor made from the shape's CSS name with `gtk_widget_set_cursor`
+    /// (`Arrow` clears it). A cursor theme without the name falls back to the
+    /// arrow.
+    pub fn set_cursor(&self, shape: CursorShape) {
+        let cursor = (shape != CursorShape::Arrow).then(|| {
+            let fallback = gtk::gdk::Cursor::from_name("default", None);
+            gtk::gdk::Cursor::from_name(shape.css_name(), fallback.as_ref())
+        });
+        self.0.native.set_cursor(cursor.flatten().as_ref());
+    }
+
+    /// The shape last given to [`set_cursor`](Self::set_cursor) (`Arrow` at first),
+    /// read back from the drawing area's cursor.
+    pub fn cursor(&self) -> CursorShape {
+        self.0
+            .native
+            .cursor()
+            .and_then(|cursor| cursor.name())
+            .and_then(|name| CursorShape::from_css_name(&name))
+            .unwrap_or_default()
     }
 
     /// The drawing surface itself. Public as a backend-specific escape hatch.

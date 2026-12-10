@@ -846,6 +846,10 @@ const CASES: &[Case] = &[
         "NativeHost は親のある要素を断り、差し替えと破棄で外して放す",
         native_host_lets_go_of_elements,
     ),
+    (
+        "Canvas の set_cursor が ProtectedCursor に InputSystemCursor を置き、Arrow で外す",
+        canvas_cursor_sets_the_protected_cursor,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -15408,5 +15412,62 @@ fn native_host_lets_go_of_elements(ui: &Ui) -> Result<()> {
     assert!(host.set_hosted_element(Some(&second)));
     drop(host);
     assert_eq!(children.Size().expect("数"), 0, "受け皿を落とすと外す");
+    Ok(())
+}
+
+fn canvas_cursor_sets_the_protected_cursor(ui: &Ui) -> Result<()> {
+    use naui_core::CursorShape;
+    use naui_winui3::Microsoft::UI::Input::{InputSystemCursor, InputSystemCursorShape};
+
+    let canvas = ui.canvas()?;
+    let element = native::<UIElement>(&canvas);
+    // `ProtectedCursor` は protected なメンバー。外から `IUIElementProtected` へ
+    // QI して読み書きできることを、ここで確かめる。
+    let shown = || -> Option<InputSystemCursorShape> {
+        let cursor = element.ProtectedCursor().ok()?;
+        Some(
+            cursor
+                .cast::<InputSystemCursor>()
+                .expect("InputSystemCursor のはず")
+                .CursorShape()
+                .expect("形"),
+        )
+    };
+    assert_eq!(canvas.cursor(), CursorShape::Arrow);
+    assert_eq!(shown(), None, "最初は何も置かない");
+
+    let expected = [
+        (CursorShape::Text, InputSystemCursorShape::IBeam),
+        (CursorShape::Crosshair, InputSystemCursorShape::Cross),
+        (CursorShape::PointingHand, InputSystemCursorShape::Hand),
+        (CursorShape::NotAllowed, InputSystemCursorShape::UniversalNo),
+        (CursorShape::Grab, InputSystemCursorShape::SizeAll),
+        (CursorShape::Grabbing, InputSystemCursorShape::SizeAll),
+        (
+            CursorShape::ResizeLeftRight,
+            InputSystemCursorShape::SizeWestEast,
+        ),
+        (
+            CursorShape::ResizeUpDown,
+            InputSystemCursorShape::SizeNorthSouth,
+        ),
+        (
+            CursorShape::ResizeTopLeftBottomRight,
+            InputSystemCursorShape::SizeNorthwestSoutheast,
+        ),
+        (
+            CursorShape::ResizeTopRightBottomLeft,
+            InputSystemCursorShape::SizeNortheastSouthwest,
+        ),
+    ];
+    for (shape, native) in expected {
+        canvas.set_cursor(shape);
+        assert_eq!(canvas.cursor(), shape);
+        assert_eq!(shown(), Some(native), "{shape:?}");
+    }
+
+    canvas.set_cursor(CursorShape::Arrow);
+    assert_eq!(canvas.cursor(), CursorShape::Arrow);
+    assert_eq!(shown(), None, "Arrow は外して親の矢印に任せる");
     Ok(())
 }

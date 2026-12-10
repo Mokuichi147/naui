@@ -9880,6 +9880,264 @@ pub mod Microsoft {
         }
         pub mod Input {
             windows_core::imp::define_interface!(
+                IInputCursor,
+                IInputCursor_Vtbl,
+                0x359b15f9_19c2_5714_8432_75176826406b
+            );
+            impl windows_core::RuntimeType for IInputCursor {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IInputCursor {
+                const NAME: &'static str = "Microsoft.UI.Input.IInputCursor";
+            }
+            pub trait IInputCursor_Impl: windows_core::IUnknownImpl {}
+            impl IInputCursor_Vtbl {
+                pub const fn new<Identity: IInputCursor_Impl, const OFFSET: isize>() -> Self {
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IInputCursor,
+                            OFFSET,
+                        >(),
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IInputCursor as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IInputCursor_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+            }
+            windows_core::imp::define_interface!(
+                IInputCursorFactory,
+                IInputCursorFactory_Vtbl,
+                0x2f47647b_4be0_53e9_be7e_c38d5459db6b
+            );
+            impl windows_core::RuntimeType for IInputCursorFactory {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IInputCursorFactory {
+                const NAME: &'static str = "Microsoft.UI.Input.IInputCursorFactory";
+            }
+            pub trait IInputCursorFactory_Impl: windows_core::IUnknownImpl {}
+            impl IInputCursorFactory_Vtbl {
+                pub const fn new<Identity: IInputCursorFactory_Impl, const OFFSET: isize>() -> Self
+                {
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IInputCursorFactory,
+                            OFFSET,
+                        >(),
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IInputCursorFactory as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IInputCursorFactory_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+            }
+            windows_core::imp::define_interface!(
+                IInputCursorStatics,
+                IInputCursorStatics_Vtbl,
+                0x92f6a552_099f_55fb_8c31_e450284c9643
+            );
+            impl windows_core::RuntimeType for IInputCursorStatics {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IInputCursorStatics {
+                const NAME: &'static str = "Microsoft.UI.Input.IInputCursorStatics";
+            }
+            pub trait IInputCursorStatics_Impl: windows_core::IUnknownImpl {
+                fn CreateFromCoreCursor(
+                    &self,
+                    cursor: windows_core::Ref<'_, windows::UI::Core::CoreCursor>,
+                ) -> windows_core::Result<InputCursor>;
+            }
+            impl IInputCursorStatics_Vtbl {
+                pub const fn new<Identity: IInputCursorStatics_Impl, const OFFSET: isize>() -> Self
+                {
+                    unsafe extern "system" fn CreateFromCoreCursor<
+                        Identity: IInputCursorStatics_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        cursor: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IInputCursorStatics_Impl::CreateFromCoreCursor(
+                                this,
+                                core::mem::transmute_copy(&cursor),
+                            ) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IInputCursorStatics,
+                            OFFSET,
+                        >(),
+                        CreateFromCoreCursor: CreateFromCoreCursor::<Identity, OFFSET>,
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IInputCursorStatics as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IInputCursorStatics_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub CreateFromCoreCursor: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_interface!(
+                IInputSystemCursor,
+                IInputSystemCursor_Vtbl,
+                0x59f538e7_c500_59ab_8b54_0bc6100fd49e
+            );
+            impl windows_core::RuntimeType for IInputSystemCursor {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IInputSystemCursor {
+                const NAME: &'static str = "Microsoft.UI.Input.IInputSystemCursor";
+            }
+            pub trait IInputSystemCursor_Impl: windows_core::IUnknownImpl {
+                fn CursorShape(&self) -> windows_core::Result<InputSystemCursorShape>;
+            }
+            impl IInputSystemCursor_Vtbl {
+                pub const fn new<Identity: IInputSystemCursor_Impl, const OFFSET: isize>() -> Self {
+                    unsafe extern "system" fn CursorShape<
+                        Identity: IInputSystemCursor_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut InputSystemCursorShape,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IInputSystemCursor_Impl::CursorShape(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IInputSystemCursor,
+                            OFFSET,
+                        >(),
+                        CursorShape: CursorShape::<Identity, OFFSET>,
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IInputSystemCursor as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IInputSystemCursor_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub CursorShape: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut InputSystemCursorShape,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_interface!(
+                IInputSystemCursorStatics,
+                IInputSystemCursorStatics_Vtbl,
+                0xd3860bb6_698a_5814_aedd_c2fa8bba5a02
+            );
+            impl windows_core::RuntimeType for IInputSystemCursorStatics {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IInputSystemCursorStatics {
+                const NAME: &'static str = "Microsoft.UI.Input.IInputSystemCursorStatics";
+            }
+            pub trait IInputSystemCursorStatics_Impl: windows_core::IUnknownImpl {
+                fn Create(
+                    &self,
+                    r#type: InputSystemCursorShape,
+                ) -> windows_core::Result<InputSystemCursor>;
+            }
+            impl IInputSystemCursorStatics_Vtbl {
+                pub const fn new<Identity: IInputSystemCursorStatics_Impl, const OFFSET: isize>(
+                ) -> Self {
+                    unsafe extern "system" fn Create<
+                        Identity: IInputSystemCursorStatics_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        r#type: InputSystemCursorShape,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IInputSystemCursorStatics_Impl::Create(this, r#type) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IInputSystemCursorStatics,
+                            OFFSET,
+                        >(),
+                        Create: Create::<Identity, OFFSET>,
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IInputSystemCursorStatics as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IInputSystemCursorStatics_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub Create: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    InputSystemCursorShape,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_interface!(
                 IPointerPoint,
                 IPointerPoint_Vtbl,
                 0x0d430ee6_252c_59a4_b2a2_d44264dc6a40
@@ -10701,6 +10959,171 @@ pub mod Microsoft {
                     *mut *mut core::ffi::c_void,
                 )
                     -> windows_core::HRESULT,
+            }
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct InputCursor(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                InputCursor,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            windows_core::imp::required_hierarchy!(InputCursor, windows::Foundation::IClosable);
+            impl InputCursor {
+                pub fn Close(&self) -> windows_core::Result<()> {
+                    let this =
+                        &windows_core::Interface::cast::<windows::Foundation::IClosable>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).Close)(
+                            windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn CreateFromCoreCursor<P0>(cursor: P0) -> windows_core::Result<InputCursor>
+                where
+                    P0: windows_core::Param<windows::UI::Core::CoreCursor>,
+                {
+                    Self::IInputCursorStatics(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).CreateFromCoreCursor)(
+                            windows_core::Interface::as_raw(this),
+                            cursor.param().abi(),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    })
+                }
+                fn IInputCursorStatics<
+                    R,
+                    F: FnOnce(&IInputCursorStatics) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        InputCursor,
+                        IInputCursorStatics,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+            }
+            impl windows_core::RuntimeType for InputCursor {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, IInputCursor>();
+            }
+            unsafe impl windows_core::Interface for InputCursor {
+                type Vtable = <IInputCursor as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID = <IInputCursor as windows_core::Interface>::IID;
+            }
+            impl windows_core::RuntimeName for InputCursor {
+                const NAME: &'static str = "Microsoft.UI.Input.InputCursor";
+            }
+            unsafe impl Send for InputCursor {}
+            unsafe impl Sync for InputCursor {}
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct InputSystemCursor(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                InputSystemCursor,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            windows_core::imp::required_hierarchy!(
+                InputSystemCursor,
+                windows::Foundation::IClosable,
+                InputCursor
+            );
+            impl InputSystemCursor {
+                pub fn Close(&self) -> windows_core::Result<()> {
+                    let this =
+                        &windows_core::Interface::cast::<windows::Foundation::IClosable>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).Close)(
+                            windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn CursorShape(&self) -> windows_core::Result<InputSystemCursorShape> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).CursorShape)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn Create(
+                    r#type: InputSystemCursorShape,
+                ) -> windows_core::Result<InputSystemCursor> {
+                    Self::IInputSystemCursorStatics(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Create)(
+                            windows_core::Interface::as_raw(this),
+                            r#type,
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    })
+                }
+                fn IInputSystemCursorStatics<
+                    R,
+                    F: FnOnce(&IInputSystemCursorStatics) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        InputSystemCursor,
+                        IInputSystemCursorStatics,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+            }
+            impl windows_core::RuntimeType for InputSystemCursor {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, IInputSystemCursor>();
+            }
+            unsafe impl windows_core::Interface for InputSystemCursor {
+                type Vtable = <IInputSystemCursor as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID =
+                    <IInputSystemCursor as windows_core::Interface>::IID;
+            }
+            impl windows_core::RuntimeName for InputSystemCursor {
+                const NAME: &'static str = "Microsoft.UI.Input.InputSystemCursor";
+            }
+            unsafe impl Send for InputSystemCursor {}
+            unsafe impl Sync for InputSystemCursor {}
+            #[repr(transparent)]
+            #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+            pub struct InputSystemCursorShape(pub i32);
+            impl InputSystemCursorShape {
+                pub const Arrow: Self = Self(0i32);
+                pub const Cross: Self = Self(1i32);
+                pub const Hand: Self = Self(3i32);
+                pub const Help: Self = Self(4i32);
+                pub const IBeam: Self = Self(5i32);
+                pub const SizeAll: Self = Self(6i32);
+                pub const SizeNortheastSouthwest: Self = Self(7i32);
+                pub const SizeNorthSouth: Self = Self(8i32);
+                pub const SizeNorthwestSoutheast: Self = Self(9i32);
+                pub const SizeWestEast: Self = Self(10i32);
+                pub const UniversalNo: Self = Self(11i32);
+                pub const UpArrow: Self = Self(12i32);
+                pub const Wait: Self = Self(13i32);
+                pub const Pin: Self = Self(14i32);
+                pub const Person: Self = Self(15i32);
+                pub const AppStarting: Self = Self(16i32);
+            }
+            impl windows_core::TypeKind for InputSystemCursorShape {
+                type TypeKind = windows_core::CopyType;
+            }
+            impl windows_core::RuntimeType for InputSystemCursorShape {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"enum(Microsoft.UI.Input.InputSystemCursorShape;i4)",
+                    );
             }
             #[repr(transparent)]
             #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -20814,6 +21237,30 @@ pub mod Microsoft {
                         .and_then(|| windows_core::Type::from_abi(result__))
                     }
                 }
+                pub fn ProtectedCursor(&self) -> windows_core::Result<super::Input::InputCursor> {
+                    let this = &windows_core::Interface::cast::<IUIElementProtected>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).ProtectedCursor)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    }
+                }
+                pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<super::Input::InputCursor>,
+                {
+                    let this = &windows_core::Interface::cast::<IUIElementProtected>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                            windows_core::Interface::as_raw(this),
+                            value.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
                 pub fn GetVisualInternal(
                     &self,
                 ) -> windows_core::Result<super::Composition::Visual> {
@@ -30749,18 +31196,61 @@ pub mod Microsoft {
             impl windows_core::RuntimeName for IUIElementProtected {
                 const NAME: &'static str = "Microsoft.UI.Xaml.IUIElementProtected";
             }
-            pub trait IUIElementProtected_Impl: windows_core::IUnknownImpl {}
+            pub trait IUIElementProtected_Impl: windows_core::IUnknownImpl {
+                fn ProtectedCursor(&self) -> windows_core::Result<super::Input::InputCursor>;
+                fn SetProtectedCursor(
+                    &self,
+                    value: windows_core::Ref<'_, super::Input::InputCursor>,
+                ) -> windows_core::Result<()>;
+            }
             impl IUIElementProtected_Vtbl {
                 pub const fn new<Identity: IUIElementProtected_Impl, const OFFSET: isize>() -> Self
                 {
+                    unsafe extern "system" fn ProtectedCursor<
+                        Identity: IUIElementProtected_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IUIElementProtected_Impl::ProtectedCursor(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn SetProtectedCursor<
+                        Identity: IUIElementProtected_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        value: *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IUIElementProtected_Impl::SetProtectedCursor(
+                                this,
+                                core::mem::transmute_copy(&value),
+                            )
+                            .into()
+                        }
+                    }
                     Self {
                         base__: windows_core::IInspectable_Vtbl::new::<
                             Identity,
                             IUIElementProtected,
                             OFFSET,
                         >(),
-                        ProtectedCursor: 0,
-                        SetProtectedCursor: 0,
+                        ProtectedCursor: ProtectedCursor::<Identity, OFFSET>,
+                        SetProtectedCursor: SetProtectedCursor::<Identity, OFFSET>,
                     }
                 }
                 pub fn matches(iid: &windows_core::GUID) -> bool {
@@ -30771,8 +31261,16 @@ pub mod Microsoft {
             #[doc(hidden)]
             pub struct IUIElementProtected_Vtbl {
                 pub base__: windows_core::IInspectable_Vtbl,
-                ProtectedCursor: usize,
-                SetProtectedCursor: usize,
+                pub ProtectedCursor: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                pub SetProtectedCursor: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
             }
             windows_core::imp::define_interface!(
                 IUIElementStatics,
@@ -37080,6 +37578,30 @@ pub mod Microsoft {
                             &mut result__,
                         )
                         .and_then(|| windows_core::Type::from_abi(result__))
+                    }
+                }
+                pub fn ProtectedCursor(&self) -> windows_core::Result<super::Input::InputCursor> {
+                    let this = &windows_core::Interface::cast::<IUIElementProtected>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).ProtectedCursor)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    }
+                }
+                pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<super::Input::InputCursor>,
+                {
+                    let this = &windows_core::Interface::cast::<IUIElementProtected>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                            windows_core::Interface::as_raw(this),
+                            value.param().abi(),
+                        )
+                        .ok()
                     }
                 }
                 pub fn AllowDropProperty() -> windows_core::Result<DependencyProperty> {
@@ -45689,6 +46211,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -49963,6 +50514,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -53921,6 +54501,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -58578,6 +59187,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -62329,6 +62967,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -66377,6 +67044,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -70930,6 +71626,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -77493,6 +78218,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -80815,6 +81569,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -84981,6 +85764,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -89515,6 +90327,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -94926,6 +95767,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -98901,6 +99771,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -103344,6 +104243,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -107388,6 +108316,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -112021,6 +112978,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -116309,6 +117295,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -120692,6 +121707,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -125169,6 +126213,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -129180,6 +130253,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -132678,6 +133780,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -136734,6 +137865,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -201372,6 +202532,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -204598,6 +205787,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -208893,6 +210111,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -213518,6 +214765,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -217966,6 +219242,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -221941,6 +223246,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -226843,6 +228177,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -231978,6 +233341,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -235957,6 +237349,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -240063,6 +241484,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -244760,6 +246210,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -248606,6 +250085,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -252439,6 +253947,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -256371,6 +257908,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -261649,6 +263215,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -265918,6 +267513,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -269921,6 +271545,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -273890,6 +275543,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -277862,6 +279544,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -282462,6 +284173,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -285713,6 +287453,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -290074,6 +291843,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -294195,6 +295993,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -298206,6 +300033,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -302416,6 +304272,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -308714,6 +310599,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -313355,6 +315269,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -316831,6 +318774,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -320796,6 +322768,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -325832,6 +327833,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -330223,6 +332253,35 @@ pub mod Microsoft {
                             .and_then(|| windows_core::Type::from_abi(result__))
                         }
                     }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
                     pub fn GetVisualInternal(
                         &self,
                     ) -> windows_core::Result<super::super::Composition::Visual>
@@ -334288,6 +336347,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -338478,6 +340566,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -343016,6 +345133,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -347777,6 +349923,35 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ProtectedCursor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Input::InputCursor>
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::Input::InputCursor>,
+                    {
+                        let this =
+                            &windows_core::Interface::cast::<super::IUIElementProtected>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
                         }
                     }
                     pub fn GetVisualInternal(
@@ -353099,6 +355274,37 @@ pub mod Microsoft {
                                     &mut result__,
                                 )
                                 .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn ProtectedCursor(
+                            &self,
+                        ) -> windows_core::Result<super::super::super::Input::InputCursor>
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    &mut result__,
+                                )
+                                .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::super::Input::InputCursor>,
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    value.param().abi(),
+                                )
+                                .ok()
                             }
                         }
                         pub fn GetVisualInternal(
@@ -363928,6 +366134,37 @@ pub mod Microsoft {
                                 .and_then(|| windows_core::Type::from_abi(result__))
                             }
                         }
+                        pub fn ProtectedCursor(
+                            &self,
+                        ) -> windows_core::Result<super::super::super::Input::InputCursor>
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    &mut result__,
+                                )
+                                .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::super::Input::InputCursor>,
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    value.param().abi(),
+                                )
+                                .ok()
+                            }
+                        }
                         pub fn GetVisualInternal(
                             &self,
                         ) -> windows_core::Result<super::super::super::Composition::Visual>
@@ -368706,6 +370943,37 @@ pub mod Microsoft {
                                     &mut result__,
                                 )
                                 .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn ProtectedCursor(
+                            &self,
+                        ) -> windows_core::Result<super::super::super::Input::InputCursor>
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    &mut result__,
+                                )
+                                .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::super::Input::InputCursor>,
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    value.param().abi(),
+                                )
+                                .ok()
                             }
                         }
                         pub fn GetVisualInternal(
@@ -373615,6 +375883,37 @@ pub mod Microsoft {
                                 .and_then(|| windows_core::Type::from_abi(result__))
                             }
                         }
+                        pub fn ProtectedCursor(
+                            &self,
+                        ) -> windows_core::Result<super::super::super::Input::InputCursor>
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    &mut result__,
+                                )
+                                .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::super::Input::InputCursor>,
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    value.param().abi(),
+                                )
+                                .ok()
+                            }
+                        }
                         pub fn GetVisualInternal(
                             &self,
                         ) -> windows_core::Result<super::super::super::Composition::Visual>
@@ -378048,6 +380347,37 @@ pub mod Microsoft {
                                     &mut result__,
                                 )
                                 .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn ProtectedCursor(
+                            &self,
+                        ) -> windows_core::Result<super::super::super::Input::InputCursor>
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    &mut result__,
+                                )
+                                .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::super::Input::InputCursor>,
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    value.param().abi(),
+                                )
+                                .ok()
                             }
                         }
                         pub fn GetVisualInternal(
@@ -382696,6 +385026,37 @@ pub mod Microsoft {
                                     &mut result__,
                                 )
                                 .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn ProtectedCursor(
+                            &self,
+                        ) -> windows_core::Result<super::super::super::Input::InputCursor>
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).ProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    &mut result__,
+                                )
+                                .and_then(|| windows_core::Type::from_abi(result__))
+                            }
+                        }
+                        pub fn SetProtectedCursor<P0>(&self, value: P0) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::super::Input::InputCursor>,
+                        {
+                            let this = &windows_core::Interface::cast::<
+                                super::super::IUIElementProtected,
+                            >(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this).SetProtectedCursor)(
+                                    windows_core::Interface::as_raw(this),
+                                    value.param().abi(),
+                                )
+                                .ok()
                             }
                         }
                         pub fn GetVisualInternal(

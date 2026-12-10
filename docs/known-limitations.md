@@ -42,6 +42,8 @@ that shape are covered in
 | Desktop notifications under `cargo run` | Shown (naui registers the app's identity under the current user) | Not shown: every method passes `Err` (needs a `.app`) | Not shown on GNOME without `<app_id>.desktop` installed, and the app is not told; shown on KDE and others | Needs `https:` or localhost |
 | Asking for permission to show desktop notifications | Never asked (a switch in Settings) | Asked once | Never asked, and whether they are off cannot be read | Asked once, only inside a user action |
 | A click on a desktop notification | Reaches `on_activate`, also when it launched the app; nothing comes forward | Brings the app forward; also arrives when it launched the app | Reaches `on_activate` while the app runs; nothing comes forward | Brings the page back and closes the notification |
+| `CursorShape::Grab` / `Grabbing` on a `Canvas` | The four-way arrow (WinUI has no hand) | An open / closed hand | An open / closed hand | An open / closed hand |
+| The diagonal `CursorShape`s on a `Canvas` | Diagonal arrows | Diagonal arrows (macOS 15 and later; the arrow before) | Diagonal arrows | Diagonal arrows |
 
 ## Common
 
@@ -279,6 +281,12 @@ that shape are covered in
   the pointer moves off the plot, so after a quick move straight off the plot's
   top or right edge, where the margin is narrow, the tooltip can stay until the
   pointer comes back.
+- `Canvas::set_cursor` takes only the shapes all four platforms name
+  (`CursorShape`): no help, wait, zoom, copy or custom image cursors. The shape
+  applies to the whole surface; to show different shapes over different parts,
+  call it again from `on_pointer` as the pointer moves. It shows while the pointer
+  is over the surface and while a press that started on it lasts. Other widgets
+  keep the cursors their controls choose; naui has no way to change them.
 - `NativeHost` only places a native view made elsewhere: naui does no GPU setup
   or drawing, and has no part in keyboard focus, accessibility or pointer input
   inside the hosted view beyond what the platform does for any child view. Its
@@ -585,6 +593,11 @@ that shape are covered in
   tests. `naui-wgpu` connects one (DirectX 12) and draws into it in its own tests
   on CI (at scale 1); its scale transform at other scales has not yet been
   checked on a real machine.
+- `Canvas::set_cursor` sets `UIElement.ProtectedCursor`, a protected member that
+  naui reaches through `IUIElementProtected`. WinUI has no hand cursors, so
+  `CursorShape::Grab` and `Grabbing` both show the four-way arrow (`SizeAll`).
+  Whether a change shows at once while the pointer rests on the surface, without
+  moving it, has not been checked on a real device yet.
 - Two-finger scrolling on a precision touchpad over a `Canvas` inside a `Scroll`
   does not reach `on_wheel`; the outer `Scroll` moves instead. `ScrollViewer`
   receives touchpad gestures itself, and they do not become wheel notifications

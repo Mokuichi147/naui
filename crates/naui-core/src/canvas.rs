@@ -1546,6 +1546,113 @@ impl PointerEvent {
     }
 }
 
+/// The shape of the pointer over a `Canvas` (`Canvas::set_cursor`).
+///
+/// The shapes are the ones the four platforms name themselves: `NSCursor`, GTK's
+/// cursor names, CSS `cursor` and WinUI's `InputSystemCursorShape`. Two of them
+/// borrow another shape where a platform has none (see each variant): the hand
+/// shapes on Windows, and the diagonal arrows on macOS before 15.
+///
+/// | Shape | macOS | Linux (GTK) and Web | Windows |
+/// | --- | --- | --- | --- |
+/// | `Arrow` | `arrowCursor` | `default` | `Arrow` |
+/// | `Text` | `IBeamCursor` | `text` | `IBeam` |
+/// | `Crosshair` | `crosshairCursor` | `crosshair` | `Cross` |
+/// | `PointingHand` | `pointingHandCursor` | `pointer` | `Hand` |
+/// | `NotAllowed` | `operationNotAllowedCursor` | `not-allowed` | `UniversalNo` |
+/// | `Grab` | `openHandCursor` | `grab` | `SizeAll` |
+/// | `Grabbing` | `closedHandCursor` | `grabbing` | `SizeAll` |
+/// | `ResizeLeftRight` | `columnResizeCursor` (15 and later), `resizeLeftRightCursor` | `ew-resize` | `SizeWestEast` |
+/// | `ResizeUpDown` | `rowResizeCursor` (15 and later), `resizeUpDownCursor` | `ns-resize` | `SizeNorthSouth` |
+/// | `ResizeTopLeftBottomRight` | `frameResizeCursorFromPosition:inDirections:` (15 and later), `arrowCursor` | `nwse-resize` | `SizeNorthwestSoutheast` |
+/// | `ResizeTopRightBottomLeft` | `frameResizeCursorFromPosition:inDirections:` (15 and later), `arrowCursor` | `nesw-resize` | `SizeNortheastSouthwest` |
+///
+/// Shapes only some platforms have (help, wait, zoom, copy) are left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum CursorShape {
+    /// The usual arrow. The shape a `Canvas` starts with.
+    #[default]
+    Arrow,
+    /// The I-beam for text that can be selected or typed into.
+    Text,
+    /// Crosshairs, for picking a point or dragging out a range.
+    Crosshair,
+    /// The pointing hand of a link: something that reacts to a click.
+    PointingHand,
+    /// The circle with a slash: what is under the pointer cannot be used or dropped
+    /// on.
+    NotAllowed,
+    /// An open hand: the content can be dragged (panned). Windows has no hand, so it
+    /// shows the four-way arrow (`SizeAll`) there.
+    Grab,
+    /// A closed hand: the content is being dragged. Windows shows the four-way arrow
+    /// (`SizeAll`), the same as `Grab`.
+    Grabbing,
+    /// A left–right arrow: an edge or divider that moves sideways.
+    ResizeLeftRight,
+    /// An up–down arrow: an edge or divider that moves up and down.
+    ResizeUpDown,
+    /// A diagonal arrow from top left to bottom right: the top-left or bottom-right
+    /// corner of a frame. macOS before 15 has no such cursor and shows the arrow.
+    ResizeTopLeftBottomRight,
+    /// A diagonal arrow from top right to bottom left: the top-right or bottom-left
+    /// corner of a frame. macOS before 15 has no such cursor and shows the arrow.
+    ResizeTopRightBottomLeft,
+}
+
+impl CursorShape {
+    /// Every shape, in declaration order.
+    pub const ALL: [CursorShape; 11] = [
+        CursorShape::Arrow,
+        CursorShape::Text,
+        CursorShape::Crosshair,
+        CursorShape::PointingHand,
+        CursorShape::NotAllowed,
+        CursorShape::Grab,
+        CursorShape::Grabbing,
+        CursorShape::ResizeLeftRight,
+        CursorShape::ResizeUpDown,
+        CursorShape::ResizeTopLeftBottomRight,
+        CursorShape::ResizeTopRightBottomLeft,
+    ];
+
+    /// The name shared by CSS `cursor` and GTK (`gdk_cursor_new_from_name`).
+    ///
+    /// ```
+    /// # use naui_core::CursorShape;
+    /// assert_eq!(CursorShape::Arrow.css_name(), "default");
+    /// assert_eq!(CursorShape::ResizeLeftRight.css_name(), "ew-resize");
+    /// ```
+    pub fn css_name(self) -> &'static str {
+        match self {
+            CursorShape::Arrow => "default",
+            CursorShape::Text => "text",
+            CursorShape::Crosshair => "crosshair",
+            CursorShape::PointingHand => "pointer",
+            CursorShape::NotAllowed => "not-allowed",
+            CursorShape::Grab => "grab",
+            CursorShape::Grabbing => "grabbing",
+            CursorShape::ResizeLeftRight => "ew-resize",
+            CursorShape::ResizeUpDown => "ns-resize",
+            CursorShape::ResizeTopLeftBottomRight => "nwse-resize",
+            CursorShape::ResizeTopRightBottomLeft => "nesw-resize",
+        }
+    }
+
+    /// The shape whose [`css_name`](Self::css_name) is `name`. Unknown names give
+    /// `None`.
+    ///
+    /// ```
+    /// # use naui_core::CursorShape;
+    /// assert_eq!(CursorShape::from_css_name("grab"), Some(CursorShape::Grab));
+    /// assert_eq!(CursorShape::from_css_name("help"), None);
+    /// ```
+    pub fn from_css_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|shape| shape.css_name() == name)
+    }
+}
+
 /// Holds one handler for `Canvas::on_wheel`. Shared by all backends.
 ///
 /// Following the same rules as [`KeyHandler`](crate::KeyHandler), the closure is

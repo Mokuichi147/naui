@@ -13524,6 +13524,44 @@ fn window_request_close_does_nothing_like_the_user() {
     });
 }
 
+/// `set_cursor` writes the shape's name to the `<canvas>`'s CSS `cursor`, which the
+/// browser resolves as given, and `Arrow` removes it.
+#[wasm_bindgen_test]
+fn canvas_cursor_sets_the_css_cursor() {
+    with_ui(|ui| {
+        use naui_core::CursorShape;
+
+        let canvas = ui.canvas()?;
+        let element = canvas.native_canvas();
+        let _mounted = Mounted::new(&canvas);
+        let computed = || {
+            web_sys::window()
+                .unwrap()
+                .get_computed_style(&element)
+                .unwrap()
+                .unwrap()
+                .get_property_value("cursor")
+                .unwrap()
+        };
+        assert_eq!(canvas.cursor(), CursorShape::Arrow);
+        assert_eq!(computed(), "auto", "最初は何も置かない");
+        for shape in CursorShape::ALL {
+            canvas.set_cursor(shape);
+            assert_eq!(canvas.cursor(), shape);
+            if shape == CursorShape::Arrow {
+                assert_eq!(element.style().get_property_value("cursor").unwrap(), "");
+            } else {
+                // ブラウザが名前を知っていれば、計算値にそのまま出る。
+                assert_eq!(computed(), shape.css_name(), "{shape:?}");
+            }
+        }
+        canvas.set_cursor(CursorShape::Grab);
+        canvas.set_cursor(CursorShape::Arrow);
+        assert_eq!(computed(), "auto", "Arrow は外す");
+        Ok(())
+    });
+}
+
 /// `send_pointer` and `send_wheel` hand the event to the closures as given, with no
 /// DOM event in between; a wheel event sent with `send_pointer` goes to `on_wheel`.
 #[wasm_bindgen_test]
