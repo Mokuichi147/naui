@@ -210,15 +210,16 @@ distributed.
       to it. The tooltip goes away when the pointer moves off the plot, but a
       `Canvas` is not told when the pointer leaves it, so a quick move straight
       off its edge can leave it shown.
-- [ ] **Single instance, file associations, URL schemes.** GTK's `GtkApplication`
-      already gives single-instance activation and an `open` signal for files.
-      macOS needs `application:openURLs:` and a bundle `Info.plist`, WinUI uses
-      `AppInstance` key redirection with MSIX registration, and the Web has no
-      counterpart. What each distribution method (`cargo run`, `.app`, MSIX,
-      Flatpak) provides has to be decided first. Being reopened while running
-      (a click on the Dock icon), the list of recent documents, and the Dock
-      menu and Windows's jump list hang on the same registration and are
-      looked at with it; the Web has none of them.
+- [x] **Single instance, file associations, URL schemes.** `Settings::single_instance`
+      (on by default), `Ui::on_open` with `OpenTarget` (files as paths, other URLs
+      as they came) and `Ui::on_reopen`, through `application:openURLs:` and
+      `applicationShouldHandleReopen:` on macOS, `GApplication`'s uniqueness on
+      Linux, `AppInstance` key redirection and activations on
+      Windows, and the command line everywhere. What each distribution method
+      (`cargo run`, `.app`, a `.desktop` file, Flatpak, a plain exe, MSIX) provides
+      is in [Single instance, opening files and URLs](distribution/opening-files-and-urls.md);
+      the Web has none of it. Recent documents and the Dock menu and jump list,
+      looked at with it, are left for [v0.23.0](#v0230).
 - [x] **Desktop notifications.** macOS needs a bundle, Linux a `.desktop` file, and
       Windows registration, so the conditions for each distribution method need to
       be documented.
@@ -334,6 +335,21 @@ each says what is checked before it is built.
       and the Web tells only page visibility. Which of the three (sleep and
       wake, low power, thermal state) enough platforms share is checked
       first.
+- [ ] **Recent documents.** Looked at with opening files in v0.21.0, and hung on
+      the same registration: `NSDocumentController`'s
+      `noteNewRecentDocumentURL:` (listed in the Dock menu and an Open Recent
+      menu for the types a `.app` declares), `GtkRecentManager`, and
+      `SHAddToRecentDocs` on Windows (in the jump list only for file types
+      registered to the app). The Web has none. Decided first: whether
+      `MenuBar` carries an Open Recent menu the platform fills, which macOS
+      does by itself and the others would have to build.
+- [ ] **The Dock menu and the taskbar's jump list.** macOS builds the Dock menu
+      while the app runs (`applicationDockMenu:`), Windows's `JumpList` needs a
+      package identity (an unpackaged app uses `ICustomDestinationList`), and
+      Linux has only the static `Actions=` of a `.desktop` file, which GTK cannot
+      change. Whether naui offers a fixed list of actions declared in the
+      package, the one form all three share, is decided first; if it is not
+      worth it, this moves to [Not planned](#not-planned).
 
 ## v0.24.0
 

@@ -7,7 +7,9 @@ use crate::{
     Scroll, SearchInput, Separator, Sheet, Sidebar, Slider, Spacer, Spinner, SplitView, Stack,
     Table, Tabs, TextArea, TextInput, TimePicker, Toast, Toggle, Toolbar, Tree, Video, Window,
 };
-use naui_core::{DatePickerMode, LayoutDirection, Orientation, Result, Settings, Tasks, Theme};
+use naui_core::{
+    DatePickerMode, LayoutDirection, OpenTarget, Orientation, Result, Settings, Tasks, Theme,
+};
 
 /// The entry point for creating widgets.
 ///
@@ -443,6 +445,57 @@ impl Ui {
         self.0.on_preferred_languages_change(f)
     }
 
+    /// Called with the files and URLs the app is asked to open. Setting it again
+    /// replaces the previous closure.
+    ///
+    /// They come from the command line (by default every argument that does not
+    /// start with `-`; see [`Settings::open_targets`]), from opening a document
+    /// with the app in the file manager, and from links with a URL scheme the app
+    /// registered. With [`Settings::single_instance`] (the default), a later
+    /// launch of the app hands its files here, in the app that already runs, whose
+    /// window is brought to the front first.
+    ///
+    /// Those given at launch arrive before the UI is built, so they wait until
+    /// this is set and are passed on the next turn of the event loop, after
+    /// `build` has returned. Set it inside `build`.
+    ///
+    /// | Windows | macOS | Linux | Web |
+    /// | --- | --- | --- | --- |
+    /// | The command line, and `AppInstance`'s activation (`File`, `Protocol`, and those redirected from a later launch) | `application:openURLs:`, and the command line | A later launch over the session bus, `GApplication`'s `open` signal (D-Bus activation), and the command line | never called |
+    ///
+    /// What each way of distributing an app (`cargo run`, a `.app`, MSIX, a
+    /// `.desktop` file, Flatpak) has to declare for files and URLs to reach the
+    /// app is in `docs/distribution/opening-files-and-urls.md`.
+    ///
+    /// ```ignore
+    /// ui.on_open(move |targets| {
+    ///     for target in targets {
+    ///         match target {
+    ///             naui::OpenTarget::File(path) => open_document(path),
+    ///             naui::OpenTarget::Url(url) => follow_link(url),
+    ///         }
+    ///     }
+    /// });
+    /// ```
+    #[inline]
+    pub fn on_open(&self, f: impl FnMut(&[OpenTarget]) + 'static) {
+        self.0.on_open(f)
+    }
+
+    /// Called when the app is launched again while it runs, with nothing to open.
+    /// Setting it again replaces the previous closure.
+    ///
+    /// naui has already brought the app's window to the front, so most apps need
+    /// nothing here; one that keeps running without windows can open one.
+    ///
+    /// | Windows | macOS | Linux | Web |
+    /// | --- | --- | --- | --- |
+    /// | A later launch redirected by `AppInstance` ([`Settings::single_instance`]) | A click on the Dock icon, or opening the app again from the Finder or `open` (`applicationShouldHandleReopen:hasVisibleWindows:`) | A later launch (another `activate` of the `GApplication`) | never called |
+    #[inline]
+    pub fn on_reopen(&self, f: impl FnMut() + 'static) {
+        self.0.on_reopen(f)
+    }
+
     /// The entry point for updating the screen from other threads or async code.
     ///
     /// The returned [`Tasks`] can be cloned and moved into callbacks.
@@ -499,6 +552,10 @@ impl Ui {
 ///
 /// `build` is called exactly once, inside the `GtkApplication`'s `activate`. This
 /// function does not return until every window has closed.
+///
+/// When the app is a single instance ([`Settings::single_instance`], the default)
+/// and another process of it already runs, this launch is handed over to that one
+/// and `run` returns `Ok(())` right away, without calling `build`.
 #[inline]
 pub fn run<F>(settings: Settings, build: F) -> Result<()>
 where

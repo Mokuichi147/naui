@@ -44,6 +44,8 @@ that shape are covered in
 | A click on a desktop notification | Reaches `on_activate`, also when it launched the app; nothing comes forward | Brings the app forward; also arrives when it launched the app | Reaches `on_activate` while the app runs; nothing comes forward | Brings the page back and closes the notification |
 | `CursorShape::Grab` / `Grabbing` on a `Canvas` | The four-way arrow (WinUI has no hand) | An open / closed hand | An open / closed hand | An open / closed hand |
 | The diagonal `CursorShape`s on a `Canvas` | Diagonal arrows | Diagonal arrows (macOS 15 and later; the arrow before) | Diagonal arrows | Diagonal arrows |
+| Single instance (`Settings::single_instance`) | `AppInstance` | Always for a `.app` (LaunchServices), never for a bare executable | `GApplication` on the session bus | None |
+| Files and URLs to open (`Ui::on_open`) | Command line, MSIX activations, later launches | `application:openURLs:` (`.app`), command line | Later launches, `open` signal (D-Bus activation), command line | Never |
 
 ## Common
 
@@ -937,6 +939,11 @@ that shape are covered in
   for the whole page, so the browser does not replace the page with the dropped
   file. Drops onto text fields are among them: they reach neither `on_file_drop`
   nor the field.
+
+- `Ui::on_open` and `Ui::on_reopen` are never called, and
+  `Settings::single_instance` does nothing: a page is not opened with files or a
+  URL scheme of its own, and opening it again opens another tab. See
+  [Single instance, opening files and URLs](distribution/opening-files-and-urls.md#web).
 
 ### Other threads and async
 

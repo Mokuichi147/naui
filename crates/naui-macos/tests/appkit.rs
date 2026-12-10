@@ -433,6 +433,14 @@ fn main() {
             preferred_languages_survive_a_panicking_closure,
         ),
         (
+            "開くよう頼まれたファイルと URL が、クロージャを置いた後に届く",
+            open_requests_reach_the_closure,
+        ),
+        (
+            "Dock のクリックの再オープンがクロージャへ届く",
+            reopen_reaches_the_closure,
+        ),
+        (
             "落とされたファイルがポインターの下のウィジェットか窓へ届く",
             file_drop_reaches_the_widget_under_the_pointer,
         ),
@@ -4146,6 +4154,68 @@ fn preferred_languages_survive_a_panicking_closure(ui: &Ui) -> Result<()> {
     // ここへ戻ってこられれば、プロセスは落ちていない。
     assert!(called.get(), "クロージャが呼ばれること");
     assert_eq!(ui.preferred_languages(), changed);
+    Ok(())
+}
+
+/// URLs handed over as `application:openURLs:` does wait until `on_open` is set
+/// (files given at launch arrive before the UI is built), are delivered on a later
+/// turn of the run loop, and later ones go straight to the closure. File URLs,
+/// file reference URLs included, become paths.
+fn open_requests_reach_the_closure(ui: &Ui) -> Result<()> {
+    use naui_core::OpenTarget;
+    use objc2_foundation::{NSString, NSURL};
+
+    let dir = std::env::temp_dir().join("naui-open-test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("メモ 1.txt");
+    std::fs::write(&file, "x").unwrap();
+    let file = file.canonicalize().unwrap();
+    // `file:///.file/id=…` の形。Finder から開いたときにこの形で来ることがある。
+    let reference = NSURL::fileURLWithPath(&NSString::from_str(file.to_str().unwrap()))
+        .fileReferenceURL()
+        .and_then(|url| url.absoluteString())
+        .map(|url| url.to_string());
+
+    ui.open_urls_for_test(&["file:///tmp/a%20b.txt", "nauitest://item/7?x=1"]);
+    let seen = Rc::new(RefCell::new(Vec::<Vec<OpenTarget>>::new()));
+    let sink = seen.clone();
+    ui.on_open(move |targets| sink.borrow_mut().push(targets.to_vec()));
+    assert!(seen.borrow().is_empty(), "build の中では呼ばない");
+    pump_until(2.0, || !seen.borrow().is_empty());
+    assert_eq!(
+        *seen.borrow(),
+        [vec![
+            OpenTarget::File("/tmp/a b.txt".into()),
+            OpenTarget::Url("nauitest://item/7?x=1".into()),
+        ]]
+    );
+
+    // 動いている間に届いたものは、その場で渡す。
+    ui.open_urls_for_test(&["nauitest://second"]);
+    assert_eq!(seen.borrow().len(), 2);
+    assert_eq!(
+        seen.borrow()[1],
+        [OpenTarget::Url("nauitest://second".into())]
+    );
+    if let Some(reference) = reference {
+        assert!(reference.contains("/.file/"), "{reference}");
+        ui.open_urls_for_test(&[&reference]);
+        assert_eq!(seen.borrow()[2], [OpenTarget::File(file.clone())]);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+/// The reopen of a click on the Dock icon reaches `on_reopen`, and does nothing
+/// without one.
+fn reopen_reaches_the_closure(ui: &Ui) -> Result<()> {
+    ui.reopen_for_test();
+    let count = Rc::new(Cell::new(0));
+    let sink = count.clone();
+    ui.on_reopen(move || sink.set(sink.get() + 1));
+    ui.reopen_for_test();
+    ui.reopen_for_test();
+    assert_eq!(count.get(), 2);
     Ok(())
 }
 

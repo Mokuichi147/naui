@@ -40,6 +40,7 @@ pub mod media;
 mod menu;
 mod native_host;
 mod number;
+mod open;
 mod panes;
 mod popover;
 mod popup;
@@ -104,6 +105,7 @@ pub use menu::{MenuHandler, MenuItem, MenuSpec};
 pub use native_host::HostEvents;
 pub use native_host::HostSize;
 pub use number::NumberSpec;
+pub use open::{open_targets_from_args, OpenRequests, OpenTarget};
 pub use panes::{Pane, PanesArrangement, DEFAULT_LIST_PANE_WIDTH, DEFAULT_PANES_BREAKPOINT};
 pub use popover::PopoverPosition;
 pub use popup::PopupItem;
@@ -340,6 +342,12 @@ pub struct Settings {
     /// Which way the layout runs (default [`LayoutDirection::Auto`]). See
     /// [`Settings::layout_direction`].
     pub layout_direction: LayoutDirection,
+    /// Whether launching the app again while it runs hands the launch over to the
+    /// running app (default `true`). See [`Settings::single_instance`].
+    pub single_instance: bool,
+    /// The files and URLs to open at launch. `None` (the default) reads them from
+    /// the command line. See [`Settings::open_targets`].
+    pub open_targets: Option<Vec<OpenTarget>>,
 }
 
 impl Settings {
@@ -357,6 +365,8 @@ impl Settings {
             theme: Theme::System,
             language: None,
             layout_direction: LayoutDirection::Auto,
+            single_instance: true,
+            open_targets: None,
         }
     }
 
@@ -433,6 +443,56 @@ impl Settings {
     pub fn layout_direction(mut self, direction: LayoutDirection) -> Self {
         self.layout_direction = direction;
         self
+    }
+
+    /// Sets whether the app runs as a single instance (default `true`).
+    ///
+    /// With `true`, launching the app again while it runs does not start a second
+    /// copy: the new process hands its launch to the running one and ends
+    /// (`run` returns `Ok(())` without calling `build`). The running app brings
+    /// its window to the front and gets the files and URLs of the launch through
+    /// `Ui::on_open`, or `Ui::on_reopen` when there were none.
+    ///
+    /// | Windows | macOS | Linux | Web |
+    /// | --- | --- | --- | --- |
+    /// | `AppInstance::FindOrRegisterForKey` with the app ID, and `RedirectActivationToAsync` | LaunchServices, for a `.app` bundle | `GApplication`'s uniqueness on the session bus, keyed by the app ID | none |
+    ///
+    /// macOS decides it outside the app: a `.app` opened from the Finder, the
+    /// Dock or `open` is always a single instance, whatever this says, and an
+    /// executable run directly (`cargo run`) is never one. `false` on Linux makes
+    /// the app `G_APPLICATION_NON_UNIQUE`, which also leaves it without the bus
+    /// name that D-Bus activation, and clicks on its desktop notifications under
+    /// GNOME Shell and Flatpak's portal, reach it by. The
+    /// conditions for each way of distributing an app are in
+    /// `docs/distribution/opening-files-and-urls.md`.
+    pub fn single_instance(mut self, single: bool) -> Self {
+        self.single_instance = single;
+        self
+    }
+
+    /// Names the files and URLs to open at launch, instead of reading them from the
+    /// command line.
+    ///
+    /// By default naui reads the command line with [`open_targets_from_args`]:
+    /// every argument that does not start with `-` is a file or URL. An app with
+    /// options of its own (`--config app.toml`) reads its command line itself and
+    /// passes only the files here; an empty list opens nothing. The targets go to
+    /// `Ui::on_open` once the UI is built, or to the running app when this launch
+    /// is handed over to it ([`Settings::single_instance`]).
+    pub fn open_targets(mut self, targets: impl IntoIterator<Item = OpenTarget>) -> Self {
+        self.open_targets = Some(targets.into_iter().collect());
+        self
+    }
+
+    /// The files and URLs this launch was asked to open: the ones named with
+    /// [`Settings::open_targets`], or else those on the command line. For backends.
+    #[doc(hidden)]
+    pub fn launch_targets(&self) -> Vec<OpenTarget> {
+        if let Some(targets) = &self.open_targets {
+            return targets.clone();
+        }
+        let cwd = std::env::current_dir().unwrap_or_default();
+        open_targets_from_args(std::env::args_os().skip(1), &cwd)
     }
 
     /// The direction the backends apply at startup: `Some(Ltr)` or `Some(Rtl)`, or

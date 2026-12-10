@@ -30,6 +30,8 @@ windows-collections = "0.3"
 # Direct2D の変換行列と Composition の大きさ (`Matrix3x2` / `Vector2`)。
 windows-numerics = "0.3"
 windows = { version = "0.62", features = [
+    # `AppInstance` の起動の引数 (ファイル・URI・コマンドライン)。
+    "ApplicationModel_Activation",
     "ApplicationModel_DataTransfer",
     # デスクトップ通知のトーストの XML。
     "Data_Xml_Dom",

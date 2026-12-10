@@ -1203,6 +1203,14 @@ fn main() {
             preferred_languages_come_from_the_environment,
         ),
         (
+            "後の起動が渡したファイルと URL が、クロージャを置いた後に届く",
+            open_requests_reach_the_closure,
+        ),
+        (
+            "ファイルの無い後の起動が on_reopen へ届く",
+            reopen_reaches_the_closure,
+        ),
+        (
             "落とされたファイルがウィジェットと窓の受け口へ届く",
             file_drop_reaches_the_drop_targets,
         ),
@@ -14653,6 +14661,52 @@ fn keys_in_sheets_and_dialogs_do_not_reach_the_window(ui: &Ui) -> Result<()> {
 }
 
 // ------------------------------------------------- アプリ向けの基本機能
+
+/// What the `open` signal carries (`GFile`s, from a launcher that uses D-Bus
+/// activation) waits until `on_open` is set, and is then delivered on a later turn
+/// of the main loop; later ones go straight to the closure. Local files become
+/// paths, and URIs of the app's own scheme stay as GIO gives them (with GVfs, a
+/// URI without a path gets one, `nauitest://second` → `nauitest://second/`, so
+/// the URIs here have one).
+fn open_requests_reach_the_closure(ui: &Ui) -> Result<()> {
+    use naui_core::OpenTarget;
+
+    ui.open_uris_for_test(&["file:///tmp/a%20b.txt", "nauitest://item/7?x=1"]);
+    let seen = Rc::new(RefCell::new(Vec::<Vec<OpenTarget>>::new()));
+    let sink = seen.clone();
+    ui.on_open(move |targets| sink.borrow_mut().push(targets.to_vec()));
+    assert!(seen.borrow().is_empty(), "置いたその場では呼ばない");
+    spin_until(std::time::Duration::from_secs(2), || {
+        !seen.borrow().is_empty()
+    });
+    assert_eq!(
+        *seen.borrow(),
+        [vec![
+            OpenTarget::File("/tmp/a b.txt".into()),
+            OpenTarget::Url("nauitest://item/7?x=1".into()),
+        ]]
+    );
+    ui.open_uris_for_test(&["nauitest://second/"]);
+    assert_eq!(seen.borrow().len(), 2, "動いている間はその場で渡す");
+    assert_eq!(
+        seen.borrow()[1],
+        [OpenTarget::Url("nauitest://second/".into())]
+    );
+    Ok(())
+}
+
+/// A later launch without files (another `activate`) reaches `on_reopen`, and does
+/// nothing without one.
+fn reopen_reaches_the_closure(ui: &Ui) -> Result<()> {
+    ui.reopen_for_test();
+    let count = Rc::new(Cell::new(0));
+    let sink = count.clone();
+    ui.on_reopen(move || sink.set(sink.get() + 1));
+    ui.reopen_for_test();
+    ui.reopen_for_test();
+    assert_eq!(count.get(), 2);
+    Ok(())
+}
 
 /// Iterates the main loop until the condition is met (up to the limit).
 fn spin_until(limit: std::time::Duration, mut ready: impl FnMut() -> bool) {

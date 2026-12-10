@@ -740,6 +740,14 @@ const CASES: &[Case] = &[
         preferred_languages_follow_settingchange,
     ),
     (
+        "別の起動から渡されたファイルと URL が on_open へ、何も無い起動が on_reopen へ届く",
+        redirected_activations_reach_the_closures,
+    ),
+    (
+        "別の起動が届くと、最小化した窓が元に戻る",
+        a_redirected_launch_restores_the_minimized_window,
+    ),
+    (
         "ポップオーバーの向きが Flyout の Placement へ届く",
         popover_position_reaches_the_flyout,
     ),
@@ -7685,6 +7693,74 @@ fn preferred_languages_follow_settingchange(ui: &Ui) -> Result<()> {
 /// Image load completion arrives by being queued onto the UI thread's queue from
 /// another thread. Cases run inside `OnLaunched`, so without pumping here it would
 /// never arrive.
+/// What `AppInstance`'s `Activated` hands over from a later launch (on a thread
+/// pool thread) crosses to the UI thread: files and URLs reach `on_open`, waiting
+/// for it when it is not set yet, and a launch with nothing to open reaches
+/// `on_reopen`. The real redirection between two processes needs a packaged or
+/// installed app and is checked on a real machine.
+fn redirected_activations_reach_the_closures(ui: &Ui) -> Result<()> {
+    use naui_core::OpenTarget;
+
+    let file = OpenTarget::File(r"C:\docs\メモ.txt".into());
+    let url = OpenTarget::Url("nauitest://item/7".into());
+    ui.redirect_activation_for_test(vec![file.clone()]);
+    pump_until(Duration::from_millis(300), || false);
+
+    let seen = Rc::new(RefCell::new(Vec::<Vec<OpenTarget>>::new()));
+    let sink = seen.clone();
+    ui.on_open(move |targets| sink.borrow_mut().push(targets.to_vec()));
+    let reopened = Rc::new(Cell::new(0));
+    let count = reopened.clone();
+    ui.on_reopen(move || count.set(count.get() + 1));
+    assert!(seen.borrow().is_empty(), "置いたその場では呼ばない");
+    pump_until(Duration::from_secs(5), || !seen.borrow().is_empty());
+    assert_eq!(*seen.borrow(), [vec![file]], "置く前に届いた分");
+
+    ui.redirect_activation_for_test(vec![url.clone()]);
+    pump_until(Duration::from_secs(5), || seen.borrow().len() == 2);
+    assert_eq!(seen.borrow()[1], [url]);
+
+    ui.redirect_activation_for_test(Vec::new());
+    pump_until(Duration::from_secs(5), || reopened.get() == 1);
+    assert_eq!(reopened.get(), 1);
+    assert_eq!(seen.borrow().len(), 2, "何も無い起動は on_open へ来ない");
+    Ok(())
+}
+
+/// A later launch brings back the window even while it is minimized. WinUI 3's
+/// `Window.Visible` is false while the window is minimized, so the window to bring
+/// forward cannot be picked by it (it was, and nothing came back).
+fn a_redirected_launch_restores_the_minimized_window(ui: &Ui) -> Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_MINIMIZE};
+
+    let window = ui.window("最小化からの復帰", 320.0, 240.0)?;
+    window.set_child(&ui.label("復帰")?);
+    window.show();
+    let native = window
+        .native_window()
+        .cast::<naui_winui3::IWindowNative>()
+        .expect("IWindowNative");
+    // SAFETY: HWND は window が閉じるまで有効で、UI スレッドから読んでいる。
+    let hwnd = unsafe { native.WindowHandle() }.expect("HWND");
+    // SAFETY: 上の HWND を、UI スレッドから最小化するだけ。
+    let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+    // SAFETY: 上の HWND の状態を読むだけ。
+    let iconic = || unsafe { IsIconic(hwnd) }.as_bool();
+    pump_until(Duration::from_secs(5), iconic);
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        assert!(iconic(), "最小化できること");
+        ui.on_reopen(|| {});
+        ui.redirect_activation_for_test(Vec::new());
+        pump_until(Duration::from_secs(5), || !iconic());
+        assert!(!iconic(), "別の起動で最小化から戻る");
+    }));
+    window.close();
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+    Ok(())
+}
+
 pub(crate) fn pump_until(timeout: Duration, mut done: impl FnMut() -> bool) {
     use windows::Win32::UI::WindowsAndMessaging::{
         DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,

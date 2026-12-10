@@ -31,6 +31,7 @@ members = [
     "examples/markdown",
     "examples/webview",
     "examples/wgpu",
+    "examples/opener",
 ]
 exclude = ["tools/winui3-bindgen"]
 
