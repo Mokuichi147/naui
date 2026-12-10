@@ -3841,6 +3841,11 @@ fn toast_puts_focus_back_where_it_came_from(ui: &Ui) -> Result<()> {
                     .FocusState()
                     .unwrap_or(FocusState::Unfocused)
             };
+            // 時間切れは、操作ボタンがフォーカスを取り、元の場所の LostFocus が届いたのを
+            // 確かめるまで消えてはいけない (先に消えると戻り先を覚えていない)。出した後の
+            // `set_timeout` は効かないので、確かめるまでに回しうる時間
+            // (FOCUS_TIMEOUT + 300ms) より長くしておく。遅いランナーでは 0.8 秒で足りなかった。
+            let expiry = FOCUS_TIMEOUT + Duration::from_secs(1);
             for way in ["時間切れ", "dismiss", "High に譲る"] {
                 pump_until(FOCUS_TIMEOUT, || {
                     native::<XamlButton>(origin)
@@ -3849,7 +3854,11 @@ fn toast_puts_focus_back_where_it_came_from(ui: &Ui) -> Result<()> {
                 });
                 let toast = ui.toast("消しました").expect("トースト");
                 toast.set_actions(&["元に戻す"]);
-                toast.set_timeout(if way == "時間切れ" { 0.8 } else { 0.0 });
+                toast.set_timeout(if way == "時間切れ" {
+                    expiry.as_secs_f64()
+                } else {
+                    0.0
+                });
                 toast.show();
                 let mut action = None;
                 pump_until(FOCUS_TIMEOUT, || {
@@ -3877,7 +3886,9 @@ fn toast_puts_focus_back_where_it_came_from(ui: &Ui) -> Result<()> {
                 replacement.set_timeout(0.0);
                 replacement.set_priority(naui_core::ToastPriority::High);
                 match way {
-                    "時間切れ" => pump_until(Duration::from_secs(5), || !toast.is_visible()),
+                    "時間切れ" => {
+                        pump_until(expiry + Duration::from_secs(5), || !toast.is_visible())
+                    }
                     "dismiss" => toast.dismiss(),
                     _ => replacement.show(),
                 }
