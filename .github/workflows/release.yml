@@ -332,6 +332,7 @@ jobs:
           publish naui-charts
           publish naui-markdown
           publish naui-webview
+          publish naui-wgpu
 
   release:
     name: Release を作る

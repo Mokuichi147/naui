@@ -582,7 +582,9 @@ that shape are covered in
   surface sets its own `FlowDirection` to `LeftToRight`. Drawing into a
   `SwapChainPanel` in a `NativeHost` has been checked only up to placing it,
   sizing it and reporting its size and scale: no swap chain is connected in the
-  tests.
+  tests. `naui-wgpu` connects one (DirectX 12) and draws into it in its own tests
+  on CI (at scale 1); its scale transform at other scales has not yet been
+  checked on a real machine.
 - Two-finger scrolling on a precision touchpad over a `Canvas` inside a `Scroll`
   does not reach `on_wheel`; the outer `Scroll` moves instead. `ScrollViewer`
   receives touchpad gestures itself, and they do not become wheel notifications
@@ -748,7 +750,9 @@ that shape are covered in
   `gtk_widget_get_scale_factor`), so a fractional scale such as 125% reads 2.
   GTK4 has no native child windows, so a GPU surface goes into a `NativeHost` as a
   widget GTK draws (`GtkGLArea`, or a `GtkPicture` of rendered frames), not as a
-  window of its own.
+  window of its own. `naui-wgpu` draws offscreen and hands each frame to GTK as a
+  texture, copied back from the GPU, so it draws slower than on the other
+  platforms.
 - `Spinner` is `AdwSpinner`, which arrived in libadwaita 1.6. With libadwaita 1.5 it
   falls back to `GtkSpinner`, which has the same default size and 64 × 64 drawing
   limit but the older look.
