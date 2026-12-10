@@ -1,0 +1,82 @@
+[package]
+name = "naui-webview"
+description = "A web view for naui: WKWebView, WebKitGTK, WebView2 and an iframe placed among naui's widgets through NativeHost"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["gui", "webview", "browser", "naui"]
+categories = ["gui", "web-programming"]
+readme = "README.md"
+
+[package.metadata.docs.rs]
+default-target = "x86_64-unknown-linux-gnu"
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
+
+[dependencies]
+naui.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSError",
+    "NSGeometry",
+    "NSString",
+    "NSURL",
+    "NSURLRequest",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSResponder",
+    "NSView",
+] }
+objc2-web-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-app-kit",
+    "WKNavigation",
+    "WKNavigationDelegate",
+    "WKWebView",
+    "WKWebViewConfiguration",
+] }
+
+# WebKitGTK 6.0 (GTK 4 版)。naui-gtk と同じ gtk4 0.9 / glib 0.20 と組むのは 0.4 だけ。
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+webkit6 = "0.4"
+
+# WinUI 3 の WebView2 コントロール。投影は src/windows.rs に手で持つ
+# (naui-winui3 の bindings.rs には WebView2 が無い)。
+[target.'cfg(target_os = "windows")'.dependencies]
+naui-winui3.workspace = true
+windows-core = "0.62"
+windows = { version = "0.62", features = ["Foundation"] }
+
+# build.rs が WebView2 の Microsoft.Web.WebView2.Core.dll を nuget.org から取って
+# exe の隣へ並べる (naui-winui3 の同梱と同じ組み合わせ)。ビルドする機械が Windows
+# のときだけ使う。
+[target.'cfg(windows)'.build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+sha2 = "0.11"
+zip = { version = "7", default-features = false, features = ["deflate-flate2"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "CssStyleDeclaration",
+    "Document",
+    "Element",
+    "EventTarget",
+    "HtmlElement",
+    "HtmlIFrameElement",
+    "Location",
+    "Window",
+] }
+
+# naui::test_cases! が書く入口を使う (Rust 標準のテストハーネスは使わない)。
+[[test]]
+name = "ui"
+harness = false
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"

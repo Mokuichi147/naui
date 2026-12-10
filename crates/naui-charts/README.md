@@ -33,6 +33,8 @@ fn main() -> naui::Result<()> {
   and series a fixed palette with its own colors for each appearance (neighbors
   stay apart for the common kinds of color blindness). The chart draws itself
   again when the appearance switches.
+- **Tooltips and zooming** with the pointer and the wheel, and a range of the
+  axes set from outside.
 - **Many points**: a line keeps its first, last, highest and lowest point in each
   pixel column, and crowded scatter dots are thinned, so 100,000 points draw as
   one shape per series.
@@ -44,9 +46,15 @@ A `ChartView` implements naui's `AsWidget`, so it goes into a container as it is
 (`stack.append(&view)`), and `set_sizing` and the other common methods reach the
 `Canvas` it draws on (`view.canvas()`).
 
-Tooltips, zooming and other interaction are not part of it yet. `ChartLayout`
-(from `ChartView::layout`) turns a pointer position on the `Canvas` into values,
-for building them on `Canvas::on_pointer`.
+A `ChartView` shows the value of the point under the pointer in a tooltip drawn
+beside it. After `set_zoomable(true)`, dragging across the plot zooms into the
+range of `x` dragged over (with ⇧ held, into the rectangle), the wheel with ⌘ on
+macOS or Ctrl elsewhere zooms around the pointer, and a sideways scroll moves
+along `x` while zoomed in. `set_zoom` sets the range shown from outside (a
+`Zoom`, or `Zoom::new()` for the whole chart), and `on_hover` and `on_zoom` tell
+the app what the user did. For a chart drawn with `Chart::draw` on a `Canvas` of
+your own, `Chart::hit_test` finds the point at a position and
+`Chart::draw_zoomed` draws part of the axes.
 
 See [`examples/charts`](https://github.com/mokuichi147/naui/tree/main/examples/charts)
 for a window with all three kinds and a line of 100,000 points.
