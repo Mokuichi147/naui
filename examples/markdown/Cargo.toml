@@ -1,0 +1,21 @@
+[package]
+name = "markdown"
+description = "A Markdown editor with a live preview made of naui's widgets, with naui-markdown"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "markdown"
+
+# Web でもブラウザから読み込めるよう、ライブラリとしても作る (web/build.sh)。
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "markdown"
+path = "src/main.rs"
+
+[dependencies]
+naui.workspace = true
+naui-markdown.workspace = true

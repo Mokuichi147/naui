@@ -1,12 +1,12 @@
 use naui::{
-    Align, DialogButtons, DialogResponse, Orientation, PopoverPosition, Result, ToastPosition,
-    ToastPriority, Ui,
+    Align, DesktopNotification, DialogButtons, DialogResponse, Orientation, PopoverPosition,
+    Result, ToastPosition, ToastPriority, Ui,
 };
 
 use crate::parts::{self, Notice};
 
 /// Dialog の既定ボタンと3つの応答、任意の子ウィジェット。Sheet・Popover・Toast の出し方
-/// (Toast は待ち行列・複数の操作・優先度・位置)。
+/// (Toast は待ち行列・複数の操作・優先度・位置)。OS が窓の外に出すデスクトップ通知。
 pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
     let pane = parts::pane(ui)?;
 
@@ -248,5 +248,87 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
         }
     });
     pane.append(&position_row);
+
+    // OS の通知センターに出る通知。Toast と違って窓の外に出て、OS の一覧に残る。
+    // macOS は .app から、GNOME は .desktop を入れたときだけ出る。
+    parts::section(ui, &pane, "Desktop notification")?;
+    let desktop = parts::row(ui)?;
+    let notifications = ui.desktop_notifications();
+    notifications.on_activate({
+        let notice = notice.clone();
+        move |id| notice.show(&format!("Desktop notification clicked: {id}"))
+    });
+    let report = {
+        let notice = notice.clone();
+        move |what: &'static str| {
+            let notice = notice.clone();
+            move |result: Result<()>| {
+                if let Err(error) = result {
+                    notice.show(&format!("{what}: {error}"));
+                }
+            }
+        }
+    };
+
+    // macOS と Web は最初の 1 回だけ尋ねる。Web は利用者の操作の中でしか尋ねない。
+    let ask = ui.button("Ask permission")?;
+    ask.on_click({
+        let notifications = notifications.clone();
+        let notice = notice.clone();
+        move || {
+            let notice = notice.clone();
+            notifications.request_permission(move |result| match result {
+                Ok(permission) => notice.show(&format!("Permission: {permission:?}")),
+                Err(error) => notice.show(&error.to_string()),
+            })
+        }
+    });
+    desktop.append(&ask);
+
+    // 同じ識別子で送り直すと、出ているものが差し替わる。
+    let count = std::rc::Rc::new(std::cell::Cell::new(0));
+    let send = ui.button("Send")?;
+    send.on_click({
+        let notifications = notifications.clone();
+        let report = report.clone();
+        let count = count.clone();
+        move || {
+            count.set(count.get() + 1);
+            let notification = DesktopNotification::new("gallery", "naui UI gallery")
+                .with_body(&format!("Sent {} time(s) from the gallery", count.get()));
+            notifications.send(&notification, report("Send"));
+        }
+    });
+    desktop.append(&send);
+
+    // 窓を後ろへ回してから届くように、少し待ってから送る。
+    let later = ui.button("Send in 5 s")?;
+    later.on_click({
+        let notifications = notifications.clone();
+        let report = report.clone();
+        let tasks = ui.tasks();
+        move || {
+            let notifications = notifications.clone();
+            let report = report.clone();
+            // 捨てても止まらない。
+            let _ = tasks.after(std::time::Duration::from_secs(5), move || {
+                let notification = DesktopNotification::new("gallery-later", "Five seconds later")
+                    .with_body("Click to come back to the gallery");
+                notifications.send(&notification, report("Send in 5 s"));
+            });
+        }
+    });
+    desktop.append(&later);
+
+    let withdraw = ui.button("Withdraw")?;
+    withdraw.on_click({
+        let notifications = notifications.clone();
+        move || {
+            notifications.withdraw("gallery");
+            notifications.withdraw("gallery-later");
+        }
+    });
+    desktop.append(&withdraw);
+    pane.append(&desktop);
     Ok(pane)
 }

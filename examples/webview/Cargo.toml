@@ -1,0 +1,21 @@
+[package]
+name = "webview"
+description = "A small browser with naui-webview: an address field, reload, and a page written as a string"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "webview"
+
+# Web でもブラウザから読み込めるよう、ライブラリとしても作る (web/build.sh)。
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "webview"
+path = "src/main.rs"
+
+[dependencies]
+naui.workspace = true
+naui-webview.workspace = true

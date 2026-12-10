@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=opener
+Comment=naui example that opens files and URLs
+# %U は、開くファイルと URL をコマンドラインに並べる。naui は `-` で始まらない
+# 引数を開くものとして読む (Settings::open_targets で変えられる)。
+Exec=opener %U
+Terminal=false
+# text/plain のファイルと opener-example:// の URL を受ける。
+MimeType=text/plain;x-scheme-handler/opener-example;
+Categories=Utility;
+# ファイル名 (拡張子を除く) は Settings::app_id と同じにする。GNOME などは
+# これで窓とランチャーの項目を結びつける。
+StartupNotify=true

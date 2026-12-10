@@ -93,7 +93,7 @@ fn initialize_self_contained() -> Result<Runtime> {
 
 /// Attaches an installed framework package, trying from the newest version.
 #[cfg_attr(feature = "self-contained", allow(dead_code))]
-fn initialize_framework() -> Result<Runtime> {
+pub(crate) fn initialize_framework() -> Result<Runtime> {
     let mut last = None;
     for version in CANDIDATES {
         match PackageDependency::initialize(*version) {
