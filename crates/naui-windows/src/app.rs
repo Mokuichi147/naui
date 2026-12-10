@@ -103,6 +103,8 @@ where
             return Ok(());
         };
         let ui = Ui::new(self.this.theme, self.this.ui_state);
+        // 通知を押して起動されたなら、その識別子を on_activate が付くまで取っておく。
+        crate::desktop_notifications::take_launch(&ui.tasks());
         if let Err(error) = build(&ui) {
             self.this
                 .failure

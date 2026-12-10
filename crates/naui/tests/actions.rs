@@ -16,9 +16,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use naui::{
-    testing, CloseResponse, DateTime, DialogButtons, DialogResponse, EventResponse, FileEntry, Key,
-    KeyEvent, MenuItem, MenuSpec, Modifiers, Orientation, Point, PointerButton, PointerEvent,
-    PointerPhase, Result, Shortcut, Ui, Window,
+    testing, CloseResponse, DateTime, DesktopNotification, DialogButtons, DialogResponse,
+    EventResponse, FileEntry, Key, KeyEvent, MenuItem, MenuSpec, Modifiers, NotificationPermission,
+    Orientation, Point, PointerButton, PointerEvent, PointerPhase, Result, Shortcut, Ui, Window,
 };
 
 naui::test_cases!(
@@ -33,6 +33,7 @@ naui::test_cases!(
     pick_selects_a_calendar_day_like_a_click,
     drop_files_goes_where_a_real_drop_would,
     open_url_is_recorded_instead_of_opened,
+    desktop_notifications_are_kept_instead_of_sent,
     shortcuts_go_from_the_focus_outward,
 );
 
@@ -583,6 +584,62 @@ async fn open_url_is_recorded_instead_of_opened(ui: Ui) -> Result<()> {
         assert!(ui.open_url("").is_err());
         assert_eq!(testing::opened_urls(&ui).len(), 2);
     }
+    Ok(())
+}
+
+/// Inside a test case desktop notifications reach no OS: `send` keeps an accepted
+/// one (replacing one with the same identifier), `withdraw` takes it out, and
+/// `activate` reaches `on_activate` as a click does.
+async fn desktop_notifications_are_kept_instead_of_sent(ui: Ui) -> Result<()> {
+    let notifications = ui.desktop_notifications();
+    assert!(
+        testing::desktop_notifications(&ui).is_empty(),
+        "each case starts with none"
+    );
+    let (permission, record_permission) = recorder();
+    let mut record_permission = record_permission;
+    notifications
+        .request_permission(move |result| record_permission(result.map_err(|e| e.to_string())));
+    let (sent, record_sent) = recorder();
+    let record_sent = Rc::new(RefCell::new(record_sent));
+    let send = |notification: &DesktopNotification| {
+        let record_sent = record_sent.clone();
+        notifications.send(notification, move |result| {
+            (record_sent.borrow_mut())(result.map_err(|e| e.to_string()))
+        });
+    };
+    send(&DesktopNotification::new("export", "Export started"));
+    send(&DesktopNotification::new("upload", "Upload finished"));
+    send(&DesktopNotification::new("export", "Export finished").with_body("report.pdf"));
+    send(&DesktopNotification::new("", "No identifier"));
+    assert!(
+        sent.borrow().is_empty(),
+        "results arrive after send returns"
+    );
+    testing::wait_until(&ui, || {
+        sent.borrow().len() == 4 && permission.borrow().len() == 1
+    })
+    .await?;
+    assert_eq!(*permission.borrow(), [Ok(NotificationPermission::Granted)]);
+    assert!(sent.borrow()[..3].iter().all(|result| result.is_ok()));
+    assert!(sent.borrow()[3].is_err(), "an empty identifier is refused");
+
+    let shown = testing::desktop_notifications(&ui);
+    assert_eq!(shown.len(), 2, "the second export replaced the first");
+    assert_eq!(shown[0].title(), "Export finished");
+    assert_eq!(shown[0].body(), "report.pdf");
+    assert_eq!(shown[1].id(), "upload");
+
+    notifications.withdraw("upload");
+    assert_eq!(testing::desktop_notifications(&ui).len(), 1);
+
+    let (clicked, record_click) = recorder();
+    let mut record_click = record_click;
+    notifications.on_activate(move |id: &str| record_click(id.to_string()));
+    notifications.activate("export");
+    assert_eq!(*clicked.borrow(), ["export"]);
+    // 次のケースへ閉包を残さない。
+    notifications.on_activate(|_| {});
     Ok(())
 }
 
