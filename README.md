@@ -125,7 +125,7 @@ python3 -m http.server 8080
 | Category | API |
 | --- | --- |
 | Windows & layout | `Window`, `Stack`, `Grid`, `Flow`, `Scroll`, `Spacer`, `Separator`, `Group`, `Expander`, `SplitView`, `AdaptivePanes`, `Toolbar`, `MenuBar`, `Sidebar` |
-| Basics & input | `Label`, `Button`, `Checkbox`, `Toggle`, `TextInput`, `TextArea`, `PasswordInput`, `SearchInput`, `NumberInput`, `Slider`, `ProgressBar`, `Spinner` |
+| Basics & input | `Label` (Markdown shown with labels: [naui-markdown](crates/naui-markdown)), `Button`, `Checkbox`, `Toggle`, `TextInput`, `TextArea`, `PasswordInput`, `SearchInput`, `NumberInput`, `Slider`, `ProgressBar`, `Spinner` |
 | Data selection | `ComboBox`, `EditableComboBox`, `RadioGroup`, `DatePicker`, `TimePicker`, `Calendar`, `ColorPicker`, `List`, `Table`, `Tree` |
 | Files & media | `FilePicker`, `FileSaver`, `Image`, `Video`, `Audio` |
 | Drawing | `Canvas` (line, bar and scatter charts on it: [naui-charts](crates/naui-charts)), `NativeHost` (a native view made by another crate) |
@@ -151,6 +151,7 @@ The guides below are currently written in Japanese.
 - [Development](docs/development.md): verification, crate layout, tests, CI, releases
 - [naui-app](crates/naui-app): an optional Model–View–Update structure for larger apps ([`examples/todo`](examples/todo), components in [`examples/checklist`](examples/checklist), asynchronous work in [`examples/search`](examples/search))
 - [naui-charts](crates/naui-charts): line, bar and scatter charts drawn on `Canvas`, readable in light and dark ([`examples/charts`](examples/charts))
+- [naui-markdown](crates/naui-markdown): Markdown shown with native labels, stacks and grids, following an editor as it changes ([`examples/markdown`](examples/markdown))
 - [Roadmap](docs/roadmap.md): missing features and priorities
 - [API reference (docs.rs)](https://docs.rs/naui)
 

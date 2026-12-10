@@ -35,6 +35,7 @@ crates/
   naui           Facade that picks the backend for the target
   naui-app       Model–View–Update structure on top of naui (optional)
   naui-charts    Line, bar and scatter charts drawn on Canvas (optional)
+  naui-markdown  Markdown shown with Label, Stack and Grid (optional)
 examples/
   counter        Minimal sample
   i18n           Translating an app with Fluent
@@ -45,6 +46,7 @@ examples/
   signup         An app whose UI is tested on all four platforms with naui::testing
   gallery        Demo of every widget, by kind
   charts         Line, bar and scatter charts with naui-charts
+  markdown       A Markdown editor with a live preview, with naui-markdown
 tools/
   winui3-bindgen Tool that regenerates naui-winui3's projection from .winmd files
 ```
@@ -120,6 +122,15 @@ wheel events for the tooltip and zooming.
 ```sh
 cargo test -p naui-charts
 cargo test --target wasm32-unknown-unknown -p naui-charts --test ui
+```
+
+`naui-markdown` has unit tests that read Markdown into blocks without a window,
+and `tests/ui.rs`, which builds the blocks from each platform's real labels and
+stacks and checks that new text builds again only the blocks that changed.
+
+```sh
+cargo test -p naui-markdown
+cargo test --target wasm32-unknown-unknown -p naui-markdown --test ui
 ```
 
 API compatibility with other targets can be checked with `cargo check`.

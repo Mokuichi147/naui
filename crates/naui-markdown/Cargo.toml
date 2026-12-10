@@ -1,0 +1,29 @@
+[package]
+name = "naui-markdown"
+description = "Markdown shown with naui's native widgets: labels with rich text for paragraphs, stacks and grids for blocks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["gui", "markdown", "commonmark", "naui"]
+categories = ["gui", "text-processing"]
+readme = "README.md"
+
+[dependencies]
+naui.workspace = true
+# HTML への書き出しとコマンドラインの引数解析は使わない。
+pulldown-cmark = { version = "0.13", default-features = false }
+
+# Web のラベル (<span>) に、改行と字下げを残す CSS を当てるため。
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = ["CssStyleDeclaration", "HtmlElement"] }
+
+# naui::test_cases! が書く入口を使う (naui-charts と同じ理由で、Rust 標準の
+# テストハーネスは使わない)。本物の Label と Stack を作って確かめる。
+[[test]]
+name = "ui"
+harness = false
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
