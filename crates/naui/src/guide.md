@@ -3703,6 +3703,68 @@ the new tab was blocked) gets an `Err` as its return value. Writing images needs
 On Linux, what the app wrote (text or an image) is offered by the app itself, so it
 is gone when the app quits unless a clipboard manager keeps it.
 
+## Desktop notifications
+
+[`Ui::desktop_notifications`] hands notifications to the OS, which shows them
+outside the app's windows and keeps them in its notification center (macOS's
+Notification Center, the desktop's notification list on Linux, Windows's
+Notification Center, the browser's). They are for telling the user about
+something that happened while they were elsewhere: a download that finished, a
+message that came in. Something the user is looking at belongs in a [`Toast`],
+which is shown inside the window.
+
+```no_run
+# use naui::{DesktopNotification, Result, Ui, Window};
+# fn build(ui: &Ui, window: &Window) -> Result<()> {
+let notifications = ui.desktop_notifications();
+
+// macOS and the Web ask the user once. Browsers ask only inside a user action.
+let allow = ui.button("Allow notifications")?;
+allow.on_click({
+    let notifications = notifications.clone();
+    move || notifications.request_permission(|answer| println!("{answer:?}"))
+});
+
+// The identifier names the notification: sending another with the same one
+// replaces it, `withdraw` takes it back, and a click passes it to `on_activate`.
+let done = DesktopNotification::new("export", "Export finished").with_body("report.pdf");
+notifications.send(&done, |result| {
+    if let Err(error) = result {
+        eprintln!("not shown: {error}");
+    }
+});
+
+let window = window.downgrade();
+notifications.on_activate(move |id| {
+    if let Some(window) = window.upgrade() {
+        window.show(); // Linux and Windows do not bring the app forward themselves
+    }
+    println!("clicked: {id}");
+});
+# Ok(())
+# }
+```
+
+| naui | Windows | macOS | Linux | Web |
+| --- | --- | --- | --- | --- |
+| Native | `AppNotificationManager` (Windows App SDK) | `UNUserNotificationCenter` | `GNotification` | `Notification` |
+| Asks the user | No (a switch in Settings) | Once, with `request_permission` | No | Once, with `request_permission`, inside a user action |
+| A click brings the app forward | No | Yes | No | Yes (naui calls `window.focus()`) |
+| `send` passes `Err` | When turned off in Settings | When macOS refuses the app (not before the user has been asked: macOS takes it, but shows notifications only once they are allowed) | Never (the service does not answer) | Unless the permission is granted |
+
+**Whether they appear depends on how the app is installed.** macOS shows them
+only for an app started from a `.app` bundle, so under `cargo run` every method
+passes `Err`. GNOME shows them only when a `.desktop` file named after
+[`Settings::app_id`] is installed, and drops the others without telling the app.
+Windows needs an app identity, which naui registers under the current user for
+an app that is not packaged. The conditions for each distribution method (`cargo
+run`, `.app`, MSIX, an installer, Flatpak, the Web) are in
+`docs/distribution/notifications.md` in the repository.
+
+All results arrive through callbacks on the UI thread, after the method has
+returned, as with the clipboard. Inside a test case nothing reaches the OS; see
+[`testing::desktop_notifications`].
+
 ## Testing apps
 
 An app's UI can be tested the way a user uses it, with the same test code on all
@@ -3840,6 +3902,18 @@ opening:
 ```rust,ignore
 app.help.click();
 assert_eq!(testing::opened_urls(&ui), ["https://example.com/help"]);
+```
+
+Desktop notifications do not reach the OS either. [`DesktopNotifications::send`]
+checks the notification and keeps it, [`testing::desktop_notifications`] returns
+the ones the case has sent and not withdrawn, and
+[`DesktopNotifications::activate`] stands in for a click:
+
+```rust,ignore
+app.export.click();
+let shown = testing::desktop_notifications(&ui);
+assert_eq!(shown[0].title(), "Export finished");
+ui.desktop_notifications().activate(shown[0].id());
 ```
 
 ### Setting up the tests

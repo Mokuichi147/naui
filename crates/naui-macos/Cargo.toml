@@ -26,10 +26,12 @@ objc2-foundation = { version = "0.3", features = [
     "NSAffineTransform",
     "NSArray",
     "NSAttributedString",
+    "NSBundle",
     "NSCalendar",
     "NSData",
     "NSDate",
     "NSDictionary",
+    "NSError",
     "NSIndexSet",
     "NSString",
     "NSKeyValueObserving",
@@ -168,6 +170,20 @@ objc2-core-media = { version = "0.3", default-features = false, features = [
     "std",
     "CMTime",
     "objc2",
+] }
+# デスクトップ通知 (`UNUserNotificationCenter`)。
+objc2-user-notifications = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "UNError",
+    "UNNotification",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationResponse",
+    "UNNotificationSettings",
+    "UNNotificationSound",
+    "UNNotificationTrigger",
+    "UNUserNotificationCenter",
 ] }
 
 [dev-dependencies]

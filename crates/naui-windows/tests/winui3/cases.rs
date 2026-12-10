@@ -475,6 +475,10 @@ const CASES: &[Case] = &[
     ),
     ("URL として読めないものは開かない", open_url_rejects_garbage),
     (
+        "未パッケージのデスクトップ通知は Settings::app_id 宛てに出る",
+        desktop_notifications_go_to_the_app_id,
+    ),
+    (
         "読み上げ名と読み取り専用がネイティブへ届く",
         accessible_label_and_read_only,
     ),
@@ -10497,6 +10501,92 @@ fn label_can_be_selectable(ui: &Ui) -> Result<()> {
 
 fn open_url_rejects_garbage(ui: &Ui) -> Result<()> {
     assert!(ui.open_url("").is_err());
+    Ok(())
+}
+
+/// Windows App SDK decides where an unpackaged app's notifications go (their
+/// AppUserModelID) the first time `AppNotificationManager` is touched. When naui set
+/// the explicit AppUserModelID only after that, `Register` used `Settings::app_id`
+/// but the notifications went to a GUID made from the exe, which has no
+/// registration, and Windows dropped them while `send` returned `Ok`.
+///
+/// naui registers the app here, then a notification with its display suppressed (so
+/// nothing appears on screen) goes out through the same manager, and must land in the
+/// history of `Settings::app_id`.
+fn desktop_notifications_go_to_the_app_id(ui: &Ui) -> Result<()> {
+    use naui_winui3::Microsoft::Windows::AppNotifications::{
+        AppNotification, AppNotificationManager,
+    };
+    use windows::UI::Notifications::ToastNotificationManager;
+
+    const TAG: &str = "naui-test-app-id";
+    const GROUP: &str = "naui-tests";
+    // `run_for_test` が渡す Settings と同じ。
+    let app_id = HSTRING::from(naui_core::Settings::new("naui tests").app_id);
+
+    // naui に登録させる (`permission` は登録してから設定を読む)。
+    let registered = Rc::new(Cell::new(None));
+    let slot = registered.clone();
+    ui.desktop_notifications()
+        .permission(move |result| slot.set(Some(result.is_ok())));
+    pump_until(Duration::from_secs(5), || registered.get().is_some());
+    if registered.get() != Some(true) {
+        println!("     (通知の基盤に登録できない環境なので、確かめずに通す)");
+        return Ok(());
+    }
+
+    let manager = AppNotificationManager::Default().expect("AppNotificationManager");
+    let notification = AppNotification::CreateInstance(&HSTRING::from(
+        r#"<toast><visual><binding template="ToastGeneric"><text>naui tests</text></binding></visual></toast>"#,
+    ))
+    .expect("AppNotification");
+    notification.SetTag(&HSTRING::from(TAG)).expect("Tag");
+    notification.SetGroup(&HSTRING::from(GROUP)).expect("Group");
+    // 画面には出さず、通知センター (履歴) にだけ入れる。
+    notification
+        .SetSuppressDisplay(true)
+        .expect("SuppressDisplay");
+    if manager.Show(&notification).is_err() {
+        println!("     (通知を出せない環境なので、確かめずに通す)");
+        return Ok(());
+    }
+    let in_history = || {
+        ToastNotificationManager::History()
+            .and_then(|history| history.GetHistoryWithId(&app_id))
+            .map(|shown| {
+                shown
+                    .into_iter()
+                    .any(|toast| toast.Tag().is_ok_and(|tag| tag == TAG))
+            })
+            .unwrap_or(false)
+    };
+    let mut found = false;
+    pump_until(Duration::from_secs(3), || {
+        found = in_history();
+        found
+    });
+    // 管理オブジェクトが出した先 (宛先がずれていれば、その別の AUMID) の一覧。
+    // ここにも無いなら、通知を残さない環境 (CI の Windows Server など)。
+    let kept_anywhere = found
+        || manager
+            .GetAllAsync()
+            .and_then(|all| all.join())
+            .map(|all| {
+                all.into_iter()
+                    .any(|shown| shown.Tag().is_ok_and(|tag| tag == TAG))
+            })
+            .unwrap_or(false);
+    let _ = manager
+        .RemoveByTagAndGroupAsync(&HSTRING::from(TAG), &HSTRING::from(GROUP))
+        .and_then(|removal| removal.join());
+    if !kept_anywhere {
+        println!("     (通知が履歴に残らない環境なので、確かめずに通す)");
+        return Ok(());
+    }
+    assert!(
+        found,
+        "通知が {app_id} の履歴に入ること (別の AppUserModelID 宛てに出ていない)"
+    );
     Ok(())
 }
 

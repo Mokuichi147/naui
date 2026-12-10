@@ -6,19 +6,19 @@ pub use naui_core::MenuShortcut;
 pub use naui_core::{
     accept_attribute, clamp_split_position, days_in_month, default_extension, is_leap_year, media,
     with_default_extension, Align, Bitmap, BitmapData, Breakpoint, ButtonRole, ChannelCloser,
-    CloseResponse, Color, CursorShape, DatePickerMode, DateTime, DialogButtons, DialogResponse,
-    DrawCommand, Error, EventResponse, FileEntry, FileFilter, FilePickerMode, Fit, Gradient,
-    GradientShape, GradientStop, GridCell, HostSize, Ink, Key, KeyEvent, LayoutDirection, Length,
-    ListItem, MenuItem, MenuSpec, Modifiers, NavItem, NumberSpec, Orientation, Padding, Paint,
-    Painter, Pane, Path, PathSegment, PlaybackState, Point, PointerButton, PointerEvent,
-    PointerPhase, PopoverPosition, PopupItem, Rect, Result, RichText, RowMove, ScrollMetrics,
-    ScrollPolicy, SelectionMode, Sender, Settings, Shortcut, SidebarItem, SidebarSection, Sizing,
-    Sleep, SortOrder, TableColumn, TableRow, Task, Tasks, TextColor, TextRun, TextStyle, Theme,
-    Time, Timer, ToastPosition, ToastPriority, ToastSpec, ToolbarIcon, ToolbarItem, Track,
-    Transform, TreeItem, WeakWidget, WindowPlacement, WindowState, DEFAULT_GROUP_PADDING,
-    DEFAULT_LIST_PANE_WIDTH, DEFAULT_PANES_BREAKPOINT, DEFAULT_SIDEBAR_WIDTH,
-    DEFAULT_SPLIT_POSITION, ROW_WINDOW_THRESHOLD, SHEET_MIN_WIDTH, SIDEBAR_COLLAPSE_CONTENT_WIDTH,
-    SIDEBAR_MIN_WIDTH, WHEEL_STEP,
+    CloseResponse, Color, CursorShape, DatePickerMode, DateTime, DesktopNotification,
+    DialogButtons, DialogResponse, DrawCommand, Error, EventResponse, FileEntry, FileFilter,
+    FilePickerMode, Fit, Gradient, GradientShape, GradientStop, GridCell, HostSize, Ink, Key,
+    KeyEvent, LayoutDirection, Length, ListItem, MenuItem, MenuSpec, Modifiers, NavItem,
+    NotificationPermission, NumberSpec, Orientation, Padding, Paint, Painter, Pane, Path,
+    PathSegment, PlaybackState, Point, PointerButton, PointerEvent, PointerPhase, PopoverPosition,
+    PopupItem, Rect, Result, RichText, RowMove, ScrollMetrics, ScrollPolicy, SelectionMode, Sender,
+    Settings, Shortcut, SidebarItem, SidebarSection, Sizing, Sleep, SortOrder, TableColumn,
+    TableRow, Task, Tasks, TextColor, TextRun, TextStyle, Theme, Time, Timer, ToastPosition,
+    ToastPriority, ToastSpec, ToolbarIcon, ToolbarItem, Track, Transform, TreeItem, WeakWidget,
+    WindowPlacement, WindowState, DEFAULT_GROUP_PADDING, DEFAULT_LIST_PANE_WIDTH,
+    DEFAULT_PANES_BREAKPOINT, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT_POSITION, ROW_WINDOW_THRESHOLD,
+    SHEET_MIN_WIDTH, SIDEBAR_COLLAPSE_CONTENT_WIDTH, SIDEBAR_MIN_WIDTH, WHEEL_STEP,
 };
 
 // ビルド対象のバックエンド。naui の型はこれの型を包む。
@@ -63,6 +63,7 @@ mod clipboard;
 mod color_picker;
 mod combo_box;
 mod date_picker;
+mod desktop_notifications;
 mod dialog;
 mod editable_combo_box;
 mod expander;
@@ -100,6 +101,7 @@ pub use clipboard::Clipboard;
 pub use color_picker::ColorPicker;
 pub use combo_box::ComboBox;
 pub use date_picker::DatePicker;
+pub use desktop_notifications::DesktopNotifications;
 pub use dialog::Dialog;
 pub use editable_combo_box::EditableComboBox;
 pub use expander::Expander;

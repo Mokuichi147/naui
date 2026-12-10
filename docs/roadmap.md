@@ -107,7 +107,7 @@ the drawing is done by separate crates.
   | --- | --- | --- |
   | `naui-charts` | Line, bar and scatter charts (released in v0.19.0) | Nothing new (draws on `Canvas`) |
   | An extension widget crate | Tags, badges and other widgets no platform has | Nothing new (`NativeHost` and `AsWidget`) |
-  | `naui-wgpu` | Fast 2D and 3D drawing with wgpu | Nothing new (`NativeHost`) |
+  | `naui-wgpu` | Fast 2D and 3D drawing with wgpu (v0.21.0) | Nothing new (`NativeHost`) |
   | A scene crate | 3D models, cameras, lights | Nothing beyond `naui-wgpu` |
   | Game crates | ECS, physics, audio, game loop | Nothing beyond `naui-wgpu` |
 
@@ -120,12 +120,13 @@ with `AsWidget` for passing their types to containers. What remains is in this
 order:
 
 1. **`naui-wgpu`** (v0.21.0), connecting a GPU surface through `NativeHost` and
-   checking basic 2D and 3D drawing and resizing.
+   checking basic 2D and 3D drawing and resizing. Done for v0.21.0.
 2. **The extension widget crate** (v0.22.0), building its widgets from native
    pieces through `NativeHost`.
 
 `naui-charts`, released in v0.19.0, draws on `Canvas`, so it does not wait for
-these; its tooltips and zooming (v0.21.0) come after cursor shapes on `Canvas`.
+these; its tooltips and zooming (v0.21.0) are built on what `Canvas` already has,
+and take up cursor shapes on `Canvas` once those are in.
 
 ## v0.21.0
 
@@ -133,7 +134,7 @@ Items that build on `NativeHost`, cursor shapes for `Canvas` and the chart
 interactions that use them, and the items that depend on how an app is
 distributed.
 
-- [ ] *(drawing)* **`naui-wgpu`.** A separate crate that connects a wgpu surface
+- [x] *(drawing)* **`naui-wgpu`.** A separate crate that connects a wgpu surface
       through `NativeHost` on all four platforms, and checks basic 2D and 3D
       drawing, resizing and scale-factor changes. `NativeHost` (v0.20.0) takes
       any view as it is and reports the size with the display scale, so the
@@ -142,12 +143,39 @@ distributed.
       where GTK 4 has no native child windows, a `GtkGLArea` with wgpu's GL
       backend or a `GtkPicture` of frames rendered offscreen
       (`GdkDmabufTexture` from GTK 4.14). Which of the two Linux ways it takes
-      is decided first.
+      is decided first. *Done: on Linux it renders offscreen and shows the
+      frames as GTK textures, copied back from the GPU for now (the README of
+      `naui-wgpu` gives the reasons and what a zero-copy DMA-BUF path needs).*
 - [ ] **WebView, a code editor, Markdown rendering.** Markdown can use `RichText`
       (added in v0.16.0) for inline parts and `Stack` for blocks, so it fits a
       separate crate. A WebView builds on `NativeHost` (`WKWebView`, WebKitGTK,
       WebView2, `<iframe>`), and a code editor is a separate crate too. None of
       them needs the core.
+      Markdown is done as `crates/naui-markdown`: CommonMark with GitHub's
+      tables, task lists and strikethrough (read by pulldown-cmark), each
+      paragraph a `Label` with `RichText`, headings in `TextStyle`s, code blocks
+      in a `Group`, quotes beside a `Separator`, tables in a `Grid` and task
+      items with a disabled `Checkbox`. New text builds again only the blocks
+      that changed, so it follows an editor. Italic, inline code and
+      strikethrough show as plain text and code blocks are not monospaced until
+      `TextRun` has those looks.
+      The WebView is done as `crates/naui-webview`, on `NativeHost`:
+      `WKWebView`, WebKitGTK 6.0, WinUI's `WebView2` (projected by hand in the
+      crate, since naui-winui3 does not have it) and an `<iframe>`. What all
+      four share is what an `<iframe>` allows: loading a URL or HTML, reloading,
+      being told when a page has loaded and reading its URL. Going back and
+      forward, running scripts and messages are left for later. On Windows the
+      crate's build script places WebView2's `Microsoft.Web.WebView2.Core.dll`
+      next to the exe, which neither the installed nor the bundled Windows App
+      SDK runtime includes.
+      The code editor remains. It is to be built on each platform's own text
+      view through `NativeHost`, not on an editor running in the WebView:
+      GtkSourceView 5 on Linux (`sourceview5` 0.9 pairs with naui's gtk4 0.9),
+      `NSTextView` with colors set on its text storage on macOS, `RichEditBox`
+      on Windows and a `<textarea>` without colors on the Web, with the
+      highlighting worked out in the crate except on Linux. Which highlighter
+      (one that builds for wasm too) and how much `RichEditBox` needs projecting
+      are decided first.
 - [x] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
       resized cannot show it: the cursor over a `Canvas` stays the arrow.
       `NSCursor` with cursor rects, `gtk_widget_set_cursor` and CSS `cursor`
@@ -161,7 +189,7 @@ distributed.
       answers to. The shapes are the arrow, I-beam, crosshairs, pointing hand,
       "not allowed", the open and closed hand (the four-way arrow on Windows)
       and the four resize arrows (the diagonals need macOS 15).
-- [ ] *(drawing)* **Tooltips and zooming in `naui-charts`.** Left out of the
+- [x] *(drawing)* **Tooltips and zooming in `naui-charts`.** Left out of the
       first release in v0.19.0. Both are built in the crate on what `Canvas`
       already has: pointer and wheel events with modifier keys, and drawing
       again. Showing the value under the pointer needs the series' points to be
@@ -170,6 +198,18 @@ distributed.
       first: whether a tooltip is drawn on the `Canvas` or shown with a native
       widget (`Popover` anchored at a point, if all four can), and how a drag
       is shown, which the cursor shapes above help with.
+      Done in the crate: `Chart::hit_test` finds the point at a position, and
+      `ChartView` draws its value in a tooltip on the `Canvas`. A `Popover`
+      opens beside a widget, not at a point, and closes on a click outside, so
+      it does not fit a readout that follows the pointer. `Zoom` and
+      `Chart::draw_zoomed` show part of the axes, set from outside with
+      `ChartView::set_zoom`; after `ChartView::set_zoomable`, a drag zooms into
+      the range of `x` dragged over (with ⇧, the rectangle), shown as a
+      translucent band in the accent color while dragging, and the wheel zooms
+      only with ⌘ or Ctrl held, so a chart in a `Scroll` leaves plain scrolling
+      to it. The tooltip goes away when the pointer moves off the plot, but a
+      `Canvas` is not told when the pointer leaves it, so a quick move straight
+      off its edge can leave it shown.
 - [ ] **Single instance, file associations, URL schemes.** GTK's `GtkApplication`
       already gives single-instance activation and an `open` signal for files.
       macOS needs `application:openURLs:` and a bundle `Info.plist`, WinUI uses
@@ -179,7 +219,7 @@ distributed.
       (a click on the Dock icon), the list of recent documents, and the Dock
       menu and Windows's jump list hang on the same registration and are
       looked at with it; the Web has none of them.
-- [ ] **Desktop notifications.** macOS needs a bundle, Linux a `.desktop` file, and
+- [x] **Desktop notifications.** macOS needs a bundle, Linux a `.desktop` file, and
       Windows registration, so the conditions for each distribution method need to
       be documented.
 

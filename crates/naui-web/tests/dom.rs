@@ -13648,3 +13648,147 @@ fn ui_check_url_like_the_user() {
         Ok(())
     });
 }
+
+/// Replaces `window.Notification` with a fake that records what it is given, so
+/// the test neither asks the browser for permission nor puts notifications on the
+/// desktop. Returns the list of fakes made, and a function that puts the real one
+/// back.
+fn fake_notifications(permission: &str) -> (js_sys::Array, js_sys::Function) {
+    let install = js_sys::Function::new_with_args(
+        "permission",
+        "const real = window.Notification;
+         const made = [];
+         class Fake extends EventTarget {
+             constructor(title, options) {
+                 super();
+                 this.title = title;
+                 this.body = (options && options.body) || '';
+                 this.tag = (options && options.tag) || '';
+                 this.closed = false;
+                 made.push(this);
+             }
+             close() {
+                 if (this.closed) return;
+                 this.closed = true;
+                 this.dispatchEvent(new Event('close'));
+             }
+         }
+         Fake.permission = permission;
+         Fake.requestPermission = () => { Fake.permission = 'granted'; return Promise.resolve('granted'); };
+         window.Notification = Fake;
+         return [made, () => { if (real === undefined) { delete window.Notification; } else { window.Notification = real; } }];",
+    );
+    let pair: js_sys::Array = install
+        .call1(&wasm_bindgen::JsValue::NULL, &permission.into())
+        .expect("偽物を入れる")
+        .unchecked_into();
+    (pair.get(0).unchecked_into(), pair.get(1).unchecked_into())
+}
+
+fn property(object: &wasm_bindgen::JsValue, name: &str) -> wasm_bindgen::JsValue {
+    js_sys::Reflect::get(object, &name.into()).expect("読める")
+}
+
+/// A desktop notification goes to `new Notification(title, { body, tag })`, a
+/// click on it reaches `on_activate` and closes it, and `withdraw` closes it.
+/// Without permission, `send` fails before making one.
+#[wasm_bindgen_test]
+async fn desktop_notifications_go_through_the_notification_api() {
+    use naui_core::{DesktopNotification, NotificationPermission};
+
+    let (made, restore) = fake_notifications("default");
+    let mut kept = None;
+    with_ui(|ui| {
+        kept = Some(ui.desktop_notifications());
+        Ok(())
+    });
+    let notifications = kept.expect("notifications");
+    let results: Rc<RefCell<Vec<String>>> = Rc::default();
+    let record = |results: &Rc<RefCell<Vec<String>>>| {
+        let results = results.clone();
+        move |result: Result<NotificationPermission>| {
+            results
+                .borrow_mut()
+                .push(format!("{:?}", result.map_err(drop)))
+        }
+    };
+    let wait_for = |results: Rc<RefCell<Vec<String>>>, count: usize| async move {
+        for _ in 0..50 {
+            if results.borrow().len() >= count {
+                break;
+            }
+            wait_millis(20).await;
+        }
+    };
+
+    notifications.permission(record(&results));
+    assert!(results.borrow().is_empty(), "その場では呼ばない");
+    wait_for(results.clone(), 1).await;
+    assert_eq!(results.borrow()[0], "Ok(NotAsked)");
+
+    let sent: Rc<RefCell<Vec<bool>>> = Rc::default();
+    let send = |notification: &DesktopNotification| {
+        let sent = sent.clone();
+        notifications.send(notification, move |result| {
+            sent.borrow_mut().push(result.is_ok())
+        });
+    };
+    send(&DesktopNotification::new("a", "まだ許されていない"));
+    for _ in 0..50 {
+        if !sent.borrow().is_empty() {
+            break;
+        }
+        wait_millis(20).await;
+    }
+    assert_eq!(*sent.borrow(), [false]);
+    assert_eq!(made.length(), 0, "許されるまでは作らない");
+
+    notifications.request_permission(record(&results));
+    wait_for(results.clone(), 2).await;
+    assert_eq!(results.borrow()[1], "Ok(Granted)");
+
+    let clicked: Rc<RefCell<Vec<String>>> = Rc::default();
+    notifications.on_activate({
+        let clicked = clicked.clone();
+        move |id| clicked.borrow_mut().push(id.to_string())
+    });
+    send(&DesktopNotification::new("a", "題").with_body("本文"));
+    send(&DesktopNotification::new("b", "取り下げるもの"));
+    for _ in 0..50 {
+        if sent.borrow().len() == 3 {
+            break;
+        }
+        wait_millis(20).await;
+    }
+    assert_eq!(*sent.borrow(), [false, true, true]);
+    assert_eq!(made.length(), 2);
+    let first = made.get(0);
+    assert_eq!(property(&first, "title").as_string().as_deref(), Some("題"));
+    assert_eq!(
+        property(&first, "body").as_string().as_deref(),
+        Some("本文")
+    );
+    assert_eq!(property(&first, "tag").as_string().as_deref(), Some("a"));
+
+    dispatch(first.unchecked_ref::<EventTarget>(), "click");
+    for _ in 0..50 {
+        if !clicked.borrow().is_empty() {
+            break;
+        }
+        wait_millis(20).await;
+    }
+    assert_eq!(*clicked.borrow(), ["a"]);
+    assert_eq!(
+        property(&first, "closed").as_bool(),
+        Some(true),
+        "押したら閉じる"
+    );
+
+    notifications.withdraw("b");
+    assert_eq!(property(&made.get(1), "closed").as_bool(), Some(true));
+
+    notifications.on_activate(|_| {});
+    restore
+        .call0(&wasm_bindgen::JsValue::NULL)
+        .expect("元に戻す");
+}
