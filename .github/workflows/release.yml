@@ -331,6 +331,7 @@ jobs:
           publish naui-app
           publish naui-charts
           publish naui-markdown
+          publish naui-webview
 
   release:
     name: Release を作る
