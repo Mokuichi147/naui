@@ -44,6 +44,7 @@ mod clipboard;
 mod color_picker;
 mod combo_box;
 mod date_picker;
+mod desktop_notifications;
 mod dialog;
 mod direction;
 mod editable_combo_box;
@@ -98,6 +99,7 @@ pub use clipboard::Clipboard;
 pub use color_picker::ColorPicker;
 pub use combo_box::ComboBox;
 pub use date_picker::DatePicker;
+pub use desktop_notifications::DesktopNotifications;
 pub use dialog::Dialog;
 pub use editable_combo_box::EditableComboBox;
 pub use expander::Expander;
@@ -604,6 +606,13 @@ impl Ui {
         Clipboard::new(self.0.tasks.clone())
     }
 
+    /// Notifications Windows shows outside the app's windows, in Notification
+    /// Center (Windows App SDK's `AppNotificationManager`). Not the in-window
+    /// [`Toast`].
+    pub fn desktop_notifications(&self) -> DesktopNotifications {
+        DesktopNotifications::new(self.0.tasks.clone())
+    }
+
     /// Opens a URL with the default app (the browser for `https:`, mail for
     /// `mailto:`).
     ///
@@ -700,6 +709,7 @@ where
     enable_per_monitor_dpi_awareness();
     naui_core::set_app_language(settings.language.as_deref());
     naui_core::set_app_layout_direction(settings.resolved_layout_direction());
+    desktop_notifications::set_identity(&settings.app_id, &settings.name);
     let _runtime = sdk::initialize()?;
     init_apartment(ApartmentType::SingleThreaded)
         .map_err(|e| to_error("initialize the COM apartment", e))?;
@@ -717,6 +727,7 @@ where
         Ok(())
     }))
     .map_err(|e| to_error("Application::Start", e))?;
+    desktop_notifications::unregister();
 
     match failure.with_mut_cross_thread(|slot| slot.take()) {
         Some(e) => Err(e),

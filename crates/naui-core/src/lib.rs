@@ -23,6 +23,7 @@ mod canvas;
 mod channel;
 mod color;
 mod datetime;
+mod desktop_notification;
 mod dialog;
 mod direction;
 mod file;
@@ -70,6 +71,10 @@ pub use canvas::{
 pub use channel::{ChannelCloser, Sender};
 pub use color::Color;
 pub use datetime::{days_in_month, is_leap_year, DatePickerMode, DateTime, Time};
+pub use desktop_notification::{
+    check_desktop_notification_id, DesktopNotification, NotificationActivations,
+    NotificationPermission,
+};
 pub use dialog::{
     default_response, DialogButtons, DialogResponse, EnabledButtons, SHEET_MIN_WIDTH,
 };
