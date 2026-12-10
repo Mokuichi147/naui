@@ -2197,7 +2197,7 @@ stack.append(&host);
 | --- | --- | --- | --- | --- |
 | `NativeHost` | A one-cell `Grid` | An `NSView` of naui's | A widget of naui's (`NauiNativeHost`) | A one-cell grid `<div>` |
 | What goes in | `UIElement` | `NSView` | `GtkWidget` | `Element` |
-| Size | `SizeChanged` | `setFrameSize:` | `size_allocate` | `ResizeObserver` |
+| Size | `SizeChanged` | `setFrameSize:` | `size_allocate`, reported in the frame clock's layout phase | `ResizeObserver` |
 | Scale | `XamlRoot.RasterizationScale` | `backingScaleFactor` | `scale-factor` (whole numbers) | `devicePixelRatio` |
 | Joins a window | `Loaded` (once the window is shown) | `viewDidMoveToWindow` | `root` | in the page (`MutationObserver`) |
 
@@ -2219,9 +2219,11 @@ GTK and WinUI give a widget one parent, so `set_hosted_widget` and
 
 [`on_resize`](NativeHost::on_resize) runs whenever the size or the scale changes,
 once the host is laid out for the first time and each time after. It runs inside
-the layout pass on macOS and Linux, so resize the drawing there but change other
-widgets later. [`on_attach`](NativeHost::on_attach) runs when the host joins or
-leaves a window. When it counts as joined differs: once it is in the window's
+the layout pass on macOS, so resize the drawing there but change other widgets
+later. On Linux it runs once GTK's layout pass is done, before the frame is drawn
+(GTK drops the resizes queued inside `size_allocate`, so a label changed there
+would keep its old height), and on Windows and the Web after the layout.
+[`on_attach`](NativeHost::on_attach) runs when the host joins or leaves a window. When it counts as joined differs: once it is in the window's
 widget tree on macOS and Linux (whether or not the window is shown), once XAML
 loads it on Windows (when the window is shown), and once it is in the page on the
 Web (reported in a microtask after the change). Closing a window does not take its

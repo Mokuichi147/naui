@@ -75,9 +75,11 @@ impl NativeHost {
     /// first layout is not reported. Later the size can become 0 (the host hidden
     /// on the Web, for example), and that is reported like any change.
     ///
-    /// It runs inside the platform's layout pass on macOS and Linux, and after it on
-    /// Windows and the Web, so resize a GPU surface here, but change the layout of
-    /// other widgets later (with [`Ui::tasks`](crate::Ui::tasks), for example).
+    /// It runs inside the platform's layout pass on macOS, and after it on Linux
+    /// (before the frame is drawn), Windows and the Web, so resize a GPU surface
+    /// here, but change the layout of other widgets later (with
+    /// [`Ui::tasks`](crate::Ui::tasks), for example) where it must also work on
+    /// macOS.
     #[inline]
     pub fn on_resize(&self, f: impl FnMut(HostSize) + 'static) {
         self.0.on_resize(f)
