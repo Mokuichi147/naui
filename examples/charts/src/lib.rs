@@ -4,12 +4,17 @@
 //! グラフは naui の `Canvas` の上に各環境の 2D API で描かれる。軸や文字は
 //! 環境の文字色で描くので、「暗い外観」を切り替えると描き直されて読める
 //! ままになる。
+//!
+//! 点の上にポインタを置くと値がツールチップに出る。グラフの上をドラッグすると
+//! その x の範囲へ (⇧ を押しながらなら四角へ) 拡大し、⌘ (macOS) か Ctrl を
+//! 押しながらホイールを回すとポインタの周りで拡大・縮小する。拡大中は横の
+//! スクロールで x に沿って動く。
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use naui::{GridCell, Orientation, Padding, Result, Settings, TextStyle, Theme, Track, Ui};
-use naui_charts::{Axis, Chart, ChartView, Series};
+use naui_charts::{Axis, Chart, ChartView, Series, Zoom};
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -24,13 +29,16 @@ const SIGNAL_POINTS: usize = 100_000;
 fn build(ui: &Ui) -> Result<()> {
     let window = ui.window("naui charts", 960.0, 680.0)?;
 
-    // 上の行: 明暗の切り替えと、今年の月を 1 つ足すボタン。
+    // 上の行: 明暗の切り替え、今年の月を 1 つ足すボタン、拡大を戻すボタン。
     let controls = ui.stack(Orientation::Horizontal)?;
     controls.set_spacing(12.0);
     let dark = ui.toggle("Dark appearance")?;
     let next_month = ui.button("Add a month")?;
+    let reset_zoom = ui.button("Reset zoom")?;
+    reset_zoom.set_enabled(false);
     controls.append(&dark);
     controls.append(&next_month);
+    controls.append(&reset_zoom);
 
     // 2 列の格子。操作の行の下に、棒と折れ線を重ねたグラフと散布図、その下に
     // 10 万点の折れ線 (画素の列ごとに間引いて描く) を、それぞれ見出しの下に置く。
@@ -45,6 +53,25 @@ fn build(ui: &Ui) -> Result<()> {
     let monthly = ChartView::new(ui, monthly_chart(THIS_YEAR.len()))?;
     let scatter = ChartView::new(ui, scatter_chart())?;
     let signal = ChartView::new(ui, signal_chart())?;
+    let views = [monthly.clone(), scatter.clone(), signal.clone()];
+    // ドラッグとホイールで拡大できるようにする。どれかが拡大されたら、戻すボタンを有効に。
+    for view in &views {
+        view.set_zoomable(true);
+        view.on_zoom({
+            let reset_zoom = reset_zoom.clone();
+            let views = views.clone();
+            move |_| reset_zoom.set_enabled(views.iter().any(|v| v.zoom().is_zoomed()))
+        });
+    }
+    reset_zoom.on_click({
+        let reset_zoom = reset_zoom.clone();
+        move || {
+            for view in &views {
+                view.set_zoom(Zoom::new());
+            }
+            reset_zoom.set_enabled(false);
+        }
+    });
     grid.attach(&controls, GridCell::new(0, 0).span(2, 1));
     grid.attach(&heading(ui, "Visits by month")?, GridCell::new(0, 1));
     grid.attach(&monthly, GridCell::new(0, 2));

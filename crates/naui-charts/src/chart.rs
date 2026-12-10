@@ -7,29 +7,29 @@ use naui::{Align, Ink, Painter, Path, Point, Rect, TextColor};
 
 use crate::palette::series_color;
 use crate::thin;
-use crate::Ticks;
+use crate::{Ticks, Zoom};
 
 /// Space around the chart, inside the surface (logical pixels).
 const PADDING: f64 = 8.0;
 /// Text sizes: tick labels, then axis titles and the legend.
-const TICK_TEXT: f64 = 11.0;
-const TITLE_TEXT: f64 = 12.0;
+pub(crate) const TICK_TEXT: f64 = 11.0;
+pub(crate) const TITLE_TEXT: f64 = 12.0;
 /// The height of a line of text, as a multiple of its size. Platforms do not tell
 /// the height of text, so this is an estimate that suits the UI fonts.
-const LINE_HEIGHT: f64 = 1.3;
+pub(crate) const LINE_HEIGHT: f64 = 1.3;
 /// Where the middle of a line of text sits below its top, as a multiple of its size.
 const TEXT_MIDDLE: f64 = 0.62;
 /// The tick marks below the x axis, and the space between marks and labels.
 const TICK_LENGTH: f64 = 4.0;
 const LABEL_GAP: f64 = 4.0;
 /// Line and marker sizes.
-const LINE_WIDTH: f64 = 2.0;
-const MARKER_RADIUS: f64 = 4.0;
+pub(crate) const LINE_WIDTH: f64 = 2.0;
+pub(crate) const MARKER_RADIUS: f64 = 4.0;
 /// The share of a category's band its bars take, and the space between bars.
 const BAR_GROUP: f64 = 0.8;
 const BAR_GAP: f64 = 2.0;
 /// The rounding of the end of a bar away from the baseline.
-const BAR_RADIUS: f64 = 4.0;
+pub(crate) const BAR_RADIUS: f64 = 4.0;
 /// About how far apart ticks are on the y axis (logical pixels).
 const Y_TICK_SPACING: f64 = 48.0;
 /// The opacity of the grid lines, over the secondary text color.
@@ -73,9 +73,9 @@ pub enum SeriesKind {
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Series {
-    name: String,
-    kind: SeriesKind,
-    points: Vec<(f64, f64)>,
+    pub(crate) name: String,
+    pub(crate) kind: SeriesKind,
+    pub(crate) points: Vec<(f64, f64)>,
     color: Option<Ink>,
 }
 
@@ -156,7 +156,7 @@ impl Series {
         self.color
     }
 
-    fn finite_points(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+    pub(crate) fn finite_points(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
         self.points
             .iter()
             .copied()
@@ -185,7 +185,7 @@ type Format = Rc<dyn Fn(f64) -> String>;
 #[derive(Clone, Default)]
 pub struct Axis {
     title: Option<String>,
-    range: Option<(f64, f64)>,
+    pub(crate) range: Option<(f64, f64)>,
     format: Option<Format>,
     grid: Option<bool>,
 }
@@ -204,9 +204,11 @@ impl Axis {
     /// Shows `min..max` instead of fitting the range to the data. Ticks fall only
     /// inside it, and what lies outside is cut at the edge of the plot. A range
     /// that is empty or not finite is ignored.
+    ///
+    /// This is the range the chart shows when it is not zoomed in; a [`Zoom`]
+    /// shows part of it, and zooming out with the wheel stops at it.
     pub fn range(mut self, min: f64, max: f64) -> Axis {
-        self.range = (min.is_finite() && max.is_finite() && min != max)
-            .then(|| (min.min(max), min.max(max)));
+        self.range = checked_range(min, max);
         self
     }
 
@@ -232,12 +234,17 @@ impl Axis {
         self.range
     }
 
-    fn label(&self, ticks: &Ticks, value: f64) -> String {
+    pub(crate) fn label(&self, ticks: &Ticks, value: f64) -> String {
         match &self.format {
             Some(format) => format(value),
             None => ticks.label(value),
         }
     }
+}
+
+/// `min..max` in order, or `None` when it is empty or not finite.
+pub(crate) fn checked_range(min: f64, max: f64) -> Option<(f64, f64)> {
+    (min.is_finite() && max.is_finite() && min != max).then(|| (min.min(max), min.max(max)))
 }
 
 impl fmt::Debug for Axis {
@@ -282,10 +289,10 @@ pub enum Legend {
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct Chart {
-    series: Vec<Series>,
-    categories: Option<Vec<String>>,
-    x_axis: Axis,
-    y_axis: Axis,
+    pub(crate) series: Vec<Series>,
+    pub(crate) categories: Option<Vec<String>>,
+    pub(crate) x_axis: Axis,
+    pub(crate) y_axis: Axis,
     legend: Legend,
 }
 
@@ -367,8 +374,18 @@ impl Chart {
     /// The painter's state (opacity, alignment, clip) is the same afterwards. To
     /// draw the chart in part of a surface, `translate` and `clip_rect` first.
     pub fn draw(&self, painter: &mut Painter) -> ChartLayout {
+        self.draw_zoomed(painter, Zoom::new())
+    }
+
+    /// Draws the part of the chart that `zoom` shows, as [`draw`](Self::draw) does
+    /// the whole of it.
+    ///
+    /// An axis the zoom leaves alone shows its own [range](Axis::range) or fits the
+    /// data, except that when only `x` is zoomed, `y` fits the points that fall in
+    /// the x range shown.
+    pub fn draw_zoomed(&self, painter: &mut Painter, zoom: Zoom) -> ChartLayout {
         painter.save();
-        let layout = Drawing::new(self, painter).draw(painter);
+        let layout = Drawing::new(self, painter, zoom).draw(painter);
         painter.restore();
         layout
     }
@@ -381,11 +398,11 @@ impl Chart {
         }
     }
 
-    fn has_bars(&self) -> bool {
+    pub(crate) fn has_bars(&self) -> bool {
         self.series.iter().any(|s| s.kind == SeriesKind::Bar)
     }
 
-    fn ink(&self, index: usize, dark: bool) -> Ink {
+    pub(crate) fn ink(&self, index: usize, dark: bool) -> Ink {
         self.series[index]
             .color
             .unwrap_or_else(|| Ink::Color(series_color(index, dark)))
@@ -399,9 +416,11 @@ impl Chart {
 /// from -0.5 to 0.5.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChartLayout {
-    plot: Rect,
-    x: (f64, f64),
-    y: (f64, f64),
+    pub(crate) plot: Rect,
+    pub(crate) x: (f64, f64),
+    pub(crate) y: (f64, f64),
+    /// The width of a bar band, in values of `x` (1 with categories).
+    pub(crate) band: f64,
 }
 
 impl ChartLayout {
@@ -463,9 +482,9 @@ struct Drawing<'a> {
     layout: ChartLayout,
     x_axis: XAxis,
     y_ticks: Ticks,
-    /// The width of a bar band, in values of `x` (1 with categories).
-    band: f64,
     legend: Vec<LegendRow>,
+    /// Zoomed in: the points cut at the edges are not drawn past them.
+    zoomed: bool,
 }
 
 /// A row of the legend: its top, and the series in it with where each starts.
@@ -475,7 +494,7 @@ struct LegendRow {
 }
 
 impl<'a> Drawing<'a> {
-    fn new(chart: &'a Chart, painter: &Painter) -> Drawing<'a> {
+    fn new(chart: &'a Chart, painter: &Painter, zoom: Zoom) -> Drawing<'a> {
         let bounds = painter.bounds();
         let line = |size: f64| size * LINE_HEIGHT;
         let mut top = PADDING;
@@ -524,7 +543,8 @@ impl<'a> Drawing<'a> {
         // y の目盛りは描画域の高さから本数を決め、ラベルの幅だけ左を空ける。
         let height = (bottom - top).max(0.0);
         let target = ((height / Y_TICK_SPACING) as usize + 1).clamp(2, 12);
-        let (y_ticks, y_range) = fit(&chart.y_axis, y_extent(chart), target);
+        let y_range = zoom.y.or(chart.y_axis.range);
+        let (y_ticks, y_range) = fit(y_range, y_extent(chart, zoom.x), target);
         let label_width = y_ticks
             .values()
             .map(|v| painter.text_width(&chart.y_axis.label(&y_ticks, v), TICK_TEXT))
@@ -532,7 +552,7 @@ impl<'a> Drawing<'a> {
         left += label_width + LABEL_GAP + 2.0;
 
         let plot = Rect::new(left, top, (right - left).max(0.0), height);
-        let (x_axis, x_range, band) = x_layout(chart, painter, plot.width);
+        let (x_axis, x_range, band) = x_layout(chart, painter, plot.width, zoom.x);
         Drawing {
             chart,
             dark: painter.is_dark(),
@@ -540,11 +560,12 @@ impl<'a> Drawing<'a> {
                 plot,
                 x: x_range,
                 y: y_range,
+                band,
             },
             x_axis,
             y_ticks,
-            band,
             legend,
+            zoomed: zoom.is_zoomed(),
         }
     }
 
@@ -555,8 +576,14 @@ impl<'a> Drawing<'a> {
         }
         self.draw_grid(painter);
         // 系列は描画域で切り抜く。端の点の印が半分欠けないよう、印の大きさだけ広げる。
+        // 拡大中は範囲の外の点が端にかかるので、軸の外へはみ出さないよう描画域ちょうどで。
         painter.save();
-        painter.clip_rect(plot.inset(-(MARKER_RADIUS + 1.0)));
+        let margin = if self.zoomed {
+            0.0
+        } else {
+            MARKER_RADIUS + 1.0
+        };
+        painter.clip_rect(plot.inset(-margin));
         for kind in [SeriesKind::Bar, SeriesKind::Line, SeriesKind::Scatter] {
             for (index, series) in self.chart.series.iter().enumerate() {
                 if series.kind != kind {
@@ -615,9 +642,17 @@ impl<'a> Drawing<'a> {
                 .collect(),
             XAxis::Categories { labels, every } => (0..labels.len())
                 .step_by(*every)
+                .filter(|&i| self.shows_x(i as f64))
                 .map(|i| self.layout.to_point(i as f64, 0.0).x)
                 .collect(),
         }
+    }
+
+    /// Whether `x` lies in the x range shown (a category zoomed out of view is not
+    /// labeled).
+    fn shows_x(&self, x: f64) -> bool {
+        let (low, high) = self.layout.x;
+        x >= low.min(high) - 1e-9 && x <= low.max(high) + 1e-9
     }
 
     fn draw_axes(&self, painter: &mut Painter) {
@@ -659,6 +694,7 @@ impl<'a> Drawing<'a> {
                 .iter()
                 .enumerate()
                 .step_by(*every)
+                .filter(|&(i, _)| self.shows_x(i as f64))
                 .map(|(i, label)| (self.layout.to_point(i as f64, 0.0).x, label.clone()))
                 .collect(),
         };
@@ -752,37 +788,18 @@ impl<'a> Drawing<'a> {
     }
 
     fn draw_bars(&self, painter: &mut Painter, index: usize, ink: Ink) {
-        let bars: Vec<usize> = (0..self.chart.series.len())
-            .filter(|&i| self.chart.series[i].kind == SeriesKind::Bar)
-            .collect();
-        let Some(slot) = bars.iter().position(|&i| i == index) else {
+        let Some(bars) = BarSlot::of(self.chart, &self.layout, index) else {
             return;
         };
         let plot = self.layout.plot;
-        let band = (self.band / (self.layout.x.1 - self.layout.x.0) * plot.width).abs();
-        let group = band * BAR_GROUP;
-        let count = bars.len() as f64;
-        let gap = if group / count > BAR_GAP * 3.0 {
-            BAR_GAP
-        } else {
-            0.0
-        };
-        let width = ((group - gap * (count - 1.0)) / count).max(0.5);
-        let offset = -group / 2.0 + slot as f64 * (width + gap);
-        // 基線は 0。0 が範囲の外なら近い方の端。
-        let (low, high) = self.layout.y;
-        let baseline = self.layout.to_point(0.0, 0.0f64.clamp(low, high)).y;
-
         // 1 本ずつ塗ると多いときに重いので、系列で 1 つの形にまとめて 1 回で塗る。
         let mut path = Path::new();
         for (x, y) in self.chart.series[index].finite_points() {
-            let left = self.layout.to_point(x, 0.0).x + offset;
-            if left + width < plot.x - 1.0 || left > plot.right() + 1.0 {
+            let (left, right) = bars.span(&self.layout, x);
+            if right < plot.x - 1.0 || left > plot.right() + 1.0 {
                 continue;
             }
-            let end = self.layout.to_point(0.0, y).y;
-            let radius = BAR_RADIUS.min(width / 2.0).min((end - baseline).abs());
-            path = rounded_bar(path, left, baseline, left + width, end, radius);
+            path = bars.add(path, &self.layout, x, y);
         }
         painter.fill_path(&path, ink);
     }
@@ -833,6 +850,67 @@ impl<'a> Drawing<'a> {
     }
 }
 
+/// Where the bars of one bar series stand in their band, so that drawing them and
+/// finding the one under the pointer agree.
+pub(crate) struct BarSlot {
+    /// From the middle of the band to the left edge of the bar (logical pixels).
+    offset: f64,
+    width: f64,
+    /// Where `y` 0 is, or the nearer edge of the plot when 0 is out of range.
+    baseline: f64,
+}
+
+impl BarSlot {
+    /// The slot of series `index`, or `None` when it is not a bar series.
+    pub(crate) fn of(chart: &Chart, layout: &ChartLayout, index: usize) -> Option<BarSlot> {
+        let bars: Vec<usize> = (0..chart.series.len())
+            .filter(|&i| chart.series[i].kind == SeriesKind::Bar)
+            .collect();
+        let slot = bars.iter().position(|&i| i == index)?;
+        let plot = layout.plot;
+        let band = (layout.band / (layout.x.1 - layout.x.0) * plot.width).abs();
+        let group = band * BAR_GROUP;
+        let count = bars.len() as f64;
+        let gap = if group / count > BAR_GAP * 3.0 {
+            BAR_GAP
+        } else {
+            0.0
+        };
+        let width = ((group - gap * (count - 1.0)) / count).max(0.5);
+        let offset = -group / 2.0 + slot as f64 * (width + gap);
+        // 基線は 0。0 が範囲の外なら近い方の端。
+        let (low, high) = layout.y;
+        let baseline = layout.to_point(0.0, 0.0f64.clamp(low, high)).y;
+        Some(BarSlot {
+            offset,
+            width,
+            baseline,
+        })
+    }
+
+    /// The left and right edges of the bar at `x`.
+    pub(crate) fn span(&self, layout: &ChartLayout, x: f64) -> (f64, f64) {
+        let left = layout.to_point(x, 0.0).x + self.offset;
+        (left, left + self.width)
+    }
+
+    /// The baseline and the end of the bar of value `y`, top to bottom.
+    pub(crate) fn extent(&self, layout: &ChartLayout, y: f64) -> (f64, f64) {
+        let end = layout.to_point(0.0, y).y;
+        (self.baseline.min(end), self.baseline.max(end))
+    }
+
+    /// Adds the bar at `(x, y)` to `path`.
+    pub(crate) fn add(&self, path: Path, layout: &ChartLayout, x: f64, y: f64) -> Path {
+        let (left, right) = self.span(layout, x);
+        let end = layout.to_point(0.0, y).y;
+        let radius = BAR_RADIUS
+            .min(self.width / 2.0)
+            .min((end - self.baseline).abs());
+        rounded_bar(path, left, self.baseline, right, end, radius)
+    }
+}
+
 /// Puts a 1-pixel line on the middle of a pixel, so that it is not blurred across
 /// two at a scale of 1.
 fn crisp(value: f64) -> f64 {
@@ -856,23 +934,63 @@ fn rounded_bar(path: Path, left: f64, base: f64, right: f64, end: f64, radius: f
 }
 
 /// The lowest and highest `y` of the chart's data, with 0 when there are bars.
-fn y_extent(chart: &Chart) -> (f64, f64) {
+/// With `within`, only of the points whose `x` falls in it.
+pub(crate) fn y_extent(chart: &Chart, within: Option<(f64, f64)>) -> (f64, f64) {
     let mut extent = (f64::INFINITY, f64::NEG_INFINITY);
     if chart.has_bars() {
         extent = (0.0, 0.0);
     }
     for series in &chart.series {
-        for (_, y) in series.finite_points() {
+        for (x, y) in series.finite_points() {
+            if within.is_some_and(|(low, high)| x < low || x > high) {
+                continue;
+            }
             extent = (extent.0.min(y), extent.1.max(y));
         }
     }
     extent
 }
 
-/// The ticks of an axis and the range it shows: the range set on it, or one fitted
-/// to `extent` and widened to whole ticks.
-fn fit(axis: &Axis, extent: (f64, f64), target: usize) -> (Ticks, (f64, f64)) {
-    match axis.range {
+/// The lowest and highest `x` the chart's data takes up: every category's band, or
+/// the points with half a band either side when there are bars. `None` without
+/// data.
+pub(crate) fn x_extent(chart: &Chart) -> Option<(f64, f64)> {
+    if chart.categories.is_some() {
+        let count = category_count(chart);
+        return Some((-0.5, count - 0.5));
+    }
+    let mut extent = (f64::INFINITY, f64::NEG_INFINITY);
+    for series in &chart.series {
+        for (x, _) in series.finite_points() {
+            extent = (extent.0.min(x), extent.1.max(x));
+        }
+    }
+    if !extent.0.is_finite() {
+        return None;
+    }
+    if let Some(band) = bar_band(chart, extent) {
+        extent = (extent.0 - band / 2.0, extent.1 + band / 2.0);
+    }
+    Some(extent)
+}
+
+/// How many category bands there are: one per category, and more when a series has
+/// more values than there are categories.
+fn category_count(chart: &Chart) -> f64 {
+    let categories = chart.categories.as_ref().map_or(0, Vec::len);
+    let last = chart
+        .series
+        .iter()
+        .flat_map(|s| s.finite_points())
+        .map(|(x, _)| x)
+        .fold(-1.0, f64::max);
+    (categories as f64).max((last + 1.0).ceil()).clamp(1.0, 1e7)
+}
+
+/// The ticks of an axis and the range it shows: `range` (the zoom's, or the one set
+/// on the axis), or one fitted to `extent` and widened to whole ticks.
+fn fit(range: Option<(f64, f64)>, extent: (f64, f64), target: usize) -> (Ticks, (f64, f64)) {
+    match range {
         Some((min, max)) => (Ticks::within(min, max, target), (min, max)),
         None => {
             let ticks = Ticks::nice(extent.0, extent.1, target);
@@ -884,18 +1002,17 @@ fn fit(axis: &Axis, extent: (f64, f64), target: usize) -> (Ticks, (f64, f64)) {
 
 /// The x axis, the range it shows and the width of a bar band, for a plot `width`
 /// wide.
-fn x_layout(chart: &Chart, painter: &Painter, width: f64) -> (XAxis, (f64, f64), f64) {
+fn x_layout(
+    chart: &Chart,
+    painter: &Painter,
+    width: f64,
+    zoom: Option<(f64, f64)>,
+) -> (XAxis, (f64, f64), f64) {
     if let Some(categories) = &chart.categories {
         // 系列の値がカテゴリより多ければ、その分も帯を作る。
-        let last = chart
-            .series
-            .iter()
-            .flat_map(|s| s.finite_points())
-            .map(|(x, _)| x)
-            .fold(-1.0, f64::max);
-        let count = (categories.len() as f64).max((last + 1.0).ceil()).max(1.0);
-        let count = count.min(1e7);
-        let band = width / count;
+        let count = category_count(chart);
+        let range = zoom.unwrap_or((-0.5, count - 0.5));
+        let band = width / (range.1 - range.0);
         let widest = categories
             .iter()
             .map(|label| painter.text_width(label, TICK_TEXT))
@@ -909,7 +1026,7 @@ fn x_layout(chart: &Chart, painter: &Painter, width: f64) -> (XAxis, (f64, f64),
             labels: categories.clone(),
             every,
         };
-        return (axis, (-0.5, count - 0.5), 1.0);
+        return (axis, range, 1.0);
     }
 
     let mut extent = (f64::INFINITY, f64::NEG_INFINITY);
@@ -920,7 +1037,8 @@ fn x_layout(chart: &Chart, painter: &Painter, width: f64) -> (XAxis, (f64, f64),
     }
     // 棒があれば、隣り合う x のいちばん狭い間を帯の幅にし、両端に半分ずつ空ける。
     let band = bar_band(chart, extent);
-    let padded = band.is_some() && chart.x_axis.range.is_none();
+    let range = zoom.or(chart.x_axis.range);
+    let padded = band.is_some() && range.is_none();
     if let Some(band) = band {
         extent = (extent.0 - band / 2.0, extent.1 + band / 2.0);
     }
@@ -931,7 +1049,7 @@ fn x_layout(chart: &Chart, painter: &Painter, width: f64) -> (XAxis, (f64, f64),
         let (ticks, range) = if padded {
             (Ticks::within(extent.0, extent.1, target), extent)
         } else {
-            fit(&chart.x_axis, extent, target)
+            fit(range, extent, target)
         };
         let widest = ticks
             .values()

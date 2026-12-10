@@ -227,6 +227,16 @@ impl Scroll {
         self.0.on_scroll(f)
     }
 
+    /// Whether scrolling is allowed horizontally and vertically.
+    ///
+    /// The default is horizontal [`ScrollPolicy::Never`], vertical
+    /// [`ScrollPolicy::Auto`], on every platform: the content is laid out at the
+    /// visible width, so a wrapping [`Label`](crate::Label) wraps there.
+    ///
+    /// With horizontal `Auto` or `Always` the content may grow wider than the
+    /// visible area, and how wide wrapping text gets before it wraps is left to each
+    /// toolkit: on Linux it keeps its one-line width and scrolls horizontally. Keep
+    /// the horizontal `Never` for text that should wrap at the visible width.
     #[inline]
     pub fn set_policy(&self, horizontal: ScrollPolicy, vertical: ScrollPolicy) {
         self.0.set_policy(horizontal, vertical)

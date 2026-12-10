@@ -475,6 +475,10 @@ const CASES: &[Case] = &[
     ),
     ("URL として読めないものは開かない", open_url_rejects_garbage),
     (
+        "未パッケージのデスクトップ通知は Settings::app_id 宛てに出る",
+        desktop_notifications_go_to_the_app_id,
+    ),
+    (
         "読み上げ名と読み取り専用がネイティブへ届く",
         accessible_label_and_read_only,
     ),
@@ -736,6 +740,14 @@ const CASES: &[Case] = &[
         preferred_languages_follow_settingchange,
     ),
     (
+        "別の起動から渡されたファイルと URL が on_open へ、何も無い起動が on_reopen へ届く",
+        redirected_activations_reach_the_closures,
+    ),
+    (
+        "別の起動が届くと、最小化した窓が元に戻る",
+        a_redirected_launch_restores_the_minimized_window,
+    ),
+    (
         "ポップオーバーの向きが Flyout の Placement へ届く",
         popover_position_reaches_the_flyout,
     ),
@@ -841,6 +853,10 @@ const CASES: &[Case] = &[
     (
         "NativeHost は親のある要素を断り、差し替えと破棄で外して放す",
         native_host_lets_go_of_elements,
+    ),
+    (
+        "Canvas の set_cursor が ProtectedCursor に InputSystemCursor を置き、Arrow で外す",
+        canvas_cursor_sets_the_protected_cursor,
     ),
 ];
 
@@ -7677,6 +7693,74 @@ fn preferred_languages_follow_settingchange(ui: &Ui) -> Result<()> {
 /// Image load completion arrives by being queued onto the UI thread's queue from
 /// another thread. Cases run inside `OnLaunched`, so without pumping here it would
 /// never arrive.
+/// What `AppInstance`'s `Activated` hands over from a later launch (on a thread
+/// pool thread) crosses to the UI thread: files and URLs reach `on_open`, waiting
+/// for it when it is not set yet, and a launch with nothing to open reaches
+/// `on_reopen`. The real redirection between two processes needs a packaged or
+/// installed app and is checked on a real machine.
+fn redirected_activations_reach_the_closures(ui: &Ui) -> Result<()> {
+    use naui_core::OpenTarget;
+
+    let file = OpenTarget::File(r"C:\docs\メモ.txt".into());
+    let url = OpenTarget::Url("nauitest://item/7".into());
+    ui.redirect_activation_for_test(vec![file.clone()]);
+    pump_until(Duration::from_millis(300), || false);
+
+    let seen = Rc::new(RefCell::new(Vec::<Vec<OpenTarget>>::new()));
+    let sink = seen.clone();
+    ui.on_open(move |targets| sink.borrow_mut().push(targets.to_vec()));
+    let reopened = Rc::new(Cell::new(0));
+    let count = reopened.clone();
+    ui.on_reopen(move || count.set(count.get() + 1));
+    assert!(seen.borrow().is_empty(), "置いたその場では呼ばない");
+    pump_until(Duration::from_secs(5), || !seen.borrow().is_empty());
+    assert_eq!(*seen.borrow(), [vec![file]], "置く前に届いた分");
+
+    ui.redirect_activation_for_test(vec![url.clone()]);
+    pump_until(Duration::from_secs(5), || seen.borrow().len() == 2);
+    assert_eq!(seen.borrow()[1], [url]);
+
+    ui.redirect_activation_for_test(Vec::new());
+    pump_until(Duration::from_secs(5), || reopened.get() == 1);
+    assert_eq!(reopened.get(), 1);
+    assert_eq!(seen.borrow().len(), 2, "何も無い起動は on_open へ来ない");
+    Ok(())
+}
+
+/// A later launch brings back the window even while it is minimized. WinUI 3's
+/// `Window.Visible` is false while the window is minimized, so the window to bring
+/// forward cannot be picked by it (it was, and nothing came back).
+fn a_redirected_launch_restores_the_minimized_window(ui: &Ui) -> Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_MINIMIZE};
+
+    let window = ui.window("最小化からの復帰", 320.0, 240.0)?;
+    window.set_child(&ui.label("復帰")?);
+    window.show();
+    let native = window
+        .native_window()
+        .cast::<naui_winui3::IWindowNative>()
+        .expect("IWindowNative");
+    // SAFETY: HWND は window が閉じるまで有効で、UI スレッドから読んでいる。
+    let hwnd = unsafe { native.WindowHandle() }.expect("HWND");
+    // SAFETY: 上の HWND を、UI スレッドから最小化するだけ。
+    let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+    // SAFETY: 上の HWND の状態を読むだけ。
+    let iconic = || unsafe { IsIconic(hwnd) }.as_bool();
+    pump_until(Duration::from_secs(5), iconic);
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        assert!(iconic(), "最小化できること");
+        ui.on_reopen(|| {});
+        ui.redirect_activation_for_test(Vec::new());
+        pump_until(Duration::from_secs(5), || !iconic());
+        assert!(!iconic(), "別の起動で最小化から戻る");
+    }));
+    window.close();
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+    Ok(())
+}
+
 pub(crate) fn pump_until(timeout: Duration, mut done: impl FnMut() -> bool) {
     use windows::Win32::UI::WindowsAndMessaging::{
         DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
@@ -10493,6 +10577,92 @@ fn label_can_be_selectable(ui: &Ui) -> Result<()> {
 
 fn open_url_rejects_garbage(ui: &Ui) -> Result<()> {
     assert!(ui.open_url("").is_err());
+    Ok(())
+}
+
+/// Windows App SDK decides where an unpackaged app's notifications go (their
+/// AppUserModelID) the first time `AppNotificationManager` is touched. When naui set
+/// the explicit AppUserModelID only after that, `Register` used `Settings::app_id`
+/// but the notifications went to a GUID made from the exe, which has no
+/// registration, and Windows dropped them while `send` returned `Ok`.
+///
+/// naui registers the app here, then a notification with its display suppressed (so
+/// nothing appears on screen) goes out through the same manager, and must land in the
+/// history of `Settings::app_id`.
+fn desktop_notifications_go_to_the_app_id(ui: &Ui) -> Result<()> {
+    use naui_winui3::Microsoft::Windows::AppNotifications::{
+        AppNotification, AppNotificationManager,
+    };
+    use windows::UI::Notifications::ToastNotificationManager;
+
+    const TAG: &str = "naui-test-app-id";
+    const GROUP: &str = "naui-tests";
+    // `run_for_test` が渡す Settings と同じ。
+    let app_id = HSTRING::from(naui_core::Settings::new("naui tests").app_id);
+
+    // naui に登録させる (`permission` は登録してから設定を読む)。
+    let registered = Rc::new(Cell::new(None));
+    let slot = registered.clone();
+    ui.desktop_notifications()
+        .permission(move |result| slot.set(Some(result.is_ok())));
+    pump_until(Duration::from_secs(5), || registered.get().is_some());
+    if registered.get() != Some(true) {
+        println!("     (通知の基盤に登録できない環境なので、確かめずに通す)");
+        return Ok(());
+    }
+
+    let manager = AppNotificationManager::Default().expect("AppNotificationManager");
+    let notification = AppNotification::CreateInstance(&HSTRING::from(
+        r#"<toast><visual><binding template="ToastGeneric"><text>naui tests</text></binding></visual></toast>"#,
+    ))
+    .expect("AppNotification");
+    notification.SetTag(&HSTRING::from(TAG)).expect("Tag");
+    notification.SetGroup(&HSTRING::from(GROUP)).expect("Group");
+    // 画面には出さず、通知センター (履歴) にだけ入れる。
+    notification
+        .SetSuppressDisplay(true)
+        .expect("SuppressDisplay");
+    if manager.Show(&notification).is_err() {
+        println!("     (通知を出せない環境なので、確かめずに通す)");
+        return Ok(());
+    }
+    let in_history = || {
+        ToastNotificationManager::History()
+            .and_then(|history| history.GetHistoryWithId(&app_id))
+            .map(|shown| {
+                shown
+                    .into_iter()
+                    .any(|toast| toast.Tag().is_ok_and(|tag| tag == TAG))
+            })
+            .unwrap_or(false)
+    };
+    let mut found = false;
+    pump_until(Duration::from_secs(3), || {
+        found = in_history();
+        found
+    });
+    // 管理オブジェクトが出した先 (宛先がずれていれば、その別の AUMID) の一覧。
+    // ここにも無いなら、通知を残さない環境 (CI の Windows Server など)。
+    let kept_anywhere = found
+        || manager
+            .GetAllAsync()
+            .and_then(|all| all.join())
+            .map(|all| {
+                all.into_iter()
+                    .any(|shown| shown.Tag().is_ok_and(|tag| tag == TAG))
+            })
+            .unwrap_or(false);
+    let _ = manager
+        .RemoveByTagAndGroupAsync(&HSTRING::from(TAG), &HSTRING::from(GROUP))
+        .and_then(|removal| removal.join());
+    if !kept_anywhere {
+        println!("     (通知が履歴に残らない環境なので、確かめずに通す)");
+        return Ok(());
+    }
+    assert!(
+        found,
+        "通知が {app_id} の履歴に入ること (別の AppUserModelID 宛てに出ていない)"
+    );
     Ok(())
 }
 
@@ -15318,5 +15488,62 @@ fn native_host_lets_go_of_elements(ui: &Ui) -> Result<()> {
     assert!(host.set_hosted_element(Some(&second)));
     drop(host);
     assert_eq!(children.Size().expect("数"), 0, "受け皿を落とすと外す");
+    Ok(())
+}
+
+fn canvas_cursor_sets_the_protected_cursor(ui: &Ui) -> Result<()> {
+    use naui_core::CursorShape;
+    use naui_winui3::Microsoft::UI::Input::{InputSystemCursor, InputSystemCursorShape};
+
+    let canvas = ui.canvas()?;
+    let element = native::<UIElement>(&canvas);
+    // `ProtectedCursor` は protected なメンバー。外から `IUIElementProtected` へ
+    // QI して読み書きできることを、ここで確かめる。
+    let shown = || -> Option<InputSystemCursorShape> {
+        let cursor = element.ProtectedCursor().ok()?;
+        Some(
+            cursor
+                .cast::<InputSystemCursor>()
+                .expect("InputSystemCursor のはず")
+                .CursorShape()
+                .expect("形"),
+        )
+    };
+    assert_eq!(canvas.cursor(), CursorShape::Arrow);
+    assert_eq!(shown(), None, "最初は何も置かない");
+
+    let expected = [
+        (CursorShape::Text, InputSystemCursorShape::IBeam),
+        (CursorShape::Crosshair, InputSystemCursorShape::Cross),
+        (CursorShape::PointingHand, InputSystemCursorShape::Hand),
+        (CursorShape::NotAllowed, InputSystemCursorShape::UniversalNo),
+        (CursorShape::Grab, InputSystemCursorShape::SizeAll),
+        (CursorShape::Grabbing, InputSystemCursorShape::SizeAll),
+        (
+            CursorShape::ResizeLeftRight,
+            InputSystemCursorShape::SizeWestEast,
+        ),
+        (
+            CursorShape::ResizeUpDown,
+            InputSystemCursorShape::SizeNorthSouth,
+        ),
+        (
+            CursorShape::ResizeTopLeftBottomRight,
+            InputSystemCursorShape::SizeNorthwestSoutheast,
+        ),
+        (
+            CursorShape::ResizeTopRightBottomLeft,
+            InputSystemCursorShape::SizeNortheastSouthwest,
+        ),
+    ];
+    for (shape, native) in expected {
+        canvas.set_cursor(shape);
+        assert_eq!(canvas.cursor(), shape);
+        assert_eq!(shown(), Some(native), "{shape:?}");
+    }
+
+    canvas.set_cursor(CursorShape::Arrow);
+    assert_eq!(canvas.cursor(), CursorShape::Arrow);
+    assert_eq!(shown(), None, "Arrow は外して親の矢印に任せる");
     Ok(())
 }
