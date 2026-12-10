@@ -89,6 +89,10 @@ fn main() {
             native_host_lets_go_of_widgets,
         ),
         (
+            "NativeHost の on_resize で変えたラベルが同じフレームで測り直される",
+            native_host_resize_can_change_other_widgets,
+        ),
+        (
             "描画面が on_draw の命令を cairo で画素に落とす",
             canvas_paints_recorded_commands,
         ),
@@ -119,6 +123,10 @@ fn main() {
         (
             "描画面が Handled で受け終えたら外側の慣性スクロールを取り消す",
             canvas_cancels_outer_kinetic_after_handled,
+        ),
+        (
+            "描画面のカーソルの形が描画領域の GdkCursor の名前になり、Arrow で外す",
+            canvas_cursor_sets_the_area_cursor,
         ),
         (
             "チェックボックスの印がラベルの字面にそろう",
@@ -429,6 +437,10 @@ fn main() {
             scroll_gives_the_child_its_natural_height,
         ),
         (
+            "既定のスクロールの中のラベルが見える幅で折り返す",
+            default_scroll_wraps_labels_at_the_visible_width,
+        ),
+        (
             "Fill のスクロールは窓の最小幅を決めず、min_width で決まる",
             fill_scroll_leaves_the_window_minimum_to_min_width,
         ),
@@ -513,6 +525,10 @@ fn main() {
             clipboard_without_an_image_reads_none,
         ),
         ("URL として読めないものは開かない", open_url_rejects_garbage),
+        (
+            "デスクトップ通知のクリックが app のアクションから on_activate へ届く",
+            desktop_notification_action_reaches_on_activate,
+        ),
         (
             "check_url は open_url と同じく読み、開かない",
             check_url_reads_like_open_url,
@@ -1193,6 +1209,14 @@ fn main() {
         (
             "優先言語は gettext と同じ環境変数から BCP 47 で読める",
             preferred_languages_come_from_the_environment,
+        ),
+        (
+            "後の起動が渡したファイルと URL が、クロージャを置いた後に届く",
+            open_requests_reach_the_closure,
+        ),
+        (
+            "ファイルの無い後の起動が on_reopen へ届く",
+            reopen_reaches_the_closure,
         ),
         (
             "落とされたファイルがウィジェットと窓の受け口へ届く",
@@ -1926,6 +1950,65 @@ fn native_host_follows_a_natural_size(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
+/// `on_resize` runs after GTK's layout pass, so a label whose text it changes is
+/// measured again. Run inside `size_allocate` (as before), GTK dropped the resize the
+/// label queued: the grid kept the row height of the old text and allocated the
+/// label's bin again at that height, warning "Trying to measure NauiSizeBin … for
+/// height of 17, but it needs at least 18" (`examples/wgpu`'s status line, where
+/// "→" and "×" make the line 1 pixel taller). Two lines make it taller whatever the
+/// font.
+fn native_host_resize_can_change_other_widgets(ui: &Ui) -> Result<()> {
+    let grid = ui.grid()?;
+    grid.set_column_track(0, Track::FILL);
+    grid.set_row_track(1, Track::FILL);
+    let status = ui.label("one line")?;
+    let host = ui.native_host()?;
+    host.set_sizing(Sizing::fill());
+    host.set_hosted_widget(Some(&gtk::DrawingArea::new()));
+    let (sizes, mut sink) = recorder::<naui_core::HostSize>();
+    host.on_resize({
+        let status = status.clone();
+        move |size| {
+            sink(size);
+            status.set_text(&format!("{} x {}\nsecond line", size.width, size.height));
+        }
+    });
+    grid.attach(&status, GridCell::new(0, 0));
+    grid.attach(&host, GridCell::new(0, 1));
+    let window = ui.window("native host resize", 320.0, 240.0)?;
+    window.set_child(&grid);
+
+    let ((), log) = watch_log(|| {
+        window.show();
+        tick(&host.native_widget());
+    });
+    let warnings: Vec<&LogEntry> = log
+        .iter()
+        .filter(|entry| entry.level == glib::LogLevel::Warning)
+        .collect();
+    assert!(warnings.is_empty(), "GTK4 が警告しない: {warnings:?}");
+    assert!(!sizes.borrow().is_empty(), "大きさを伝える");
+
+    let bin = bin_of(&status);
+    let label = status.native_widget();
+    let needed = measure_height_for(&label, -1).0;
+    assert!(
+        label.height() >= needed && bin.height() >= needed,
+        "2 行の高さで置き直す: ラベル {} / 受け皿 {} / 要る高さ {needed}",
+        label.height(),
+        bin.height()
+    );
+    let (width, height) = host.size();
+    assert_eq!(
+        sizes.borrow().last().map(|size| (size.width, size.height)),
+        Some((width, height)),
+        "ラベルが伸びた分を引いた大きさまで伝える: {:?}",
+        sizes.borrow()
+    );
+    window.close();
+    Ok(())
+}
+
 fn native_host_lets_go_of_widgets(ui: &Ui) -> Result<()> {
     let host = ui.native_host()?;
     let first_weak = {
@@ -2532,6 +2615,32 @@ fn canvas_reports_wheel(ui: &Ui) -> Result<()> {
         "ホイールは on_pointer へは届かないこと: {:?}",
         pointer.borrow()
     );
+    Ok(())
+}
+
+/// `set_cursor` puts a cursor made from the shape's CSS name on the drawing area,
+/// `cursor` reads it back, and `Arrow` clears it.
+fn canvas_cursor_sets_the_area_cursor(ui: &Ui) -> Result<()> {
+    use naui_core::CursorShape;
+
+    let canvas = ui.canvas()?;
+    let area = canvas.native_area();
+    let name = || area.cursor().and_then(|cursor| cursor.name());
+    assert_eq!(canvas.cursor(), CursorShape::Arrow);
+    assert_eq!(name(), None, "最初は何も置かない");
+
+    for shape in CursorShape::ALL {
+        canvas.set_cursor(shape);
+        assert_eq!(canvas.cursor(), shape);
+        if shape == CursorShape::Arrow {
+            assert_eq!(name(), None, "Arrow は外して親の矢印に任せる");
+        } else {
+            assert_eq!(name().as_deref(), Some(shape.css_name()), "{shape:?}");
+        }
+    }
+    canvas.set_cursor(CursorShape::Grabbing);
+    canvas.set_cursor(CursorShape::Arrow);
+    assert_eq!(name(), None);
     Ok(())
 }
 
@@ -5044,6 +5153,11 @@ fn scroll_keeps_child_and_policy(ui: &Ui) -> Result<()> {
         .downcast()
         .expect("GtkViewport");
     assert_eq!(viewport.child(), Some(bin_of(&stack)));
+    // 既定は他の環境と同じく、横 Never・縦 Auto。
+    assert_eq!(
+        native.policy(),
+        (gtk::PolicyType::Never, gtk::PolicyType::Automatic)
+    );
 
     scroll.set_policy(ScrollPolicy::Never, ScrollPolicy::Always);
     assert_eq!(
@@ -5084,6 +5198,44 @@ fn scroll_gives_the_child_its_natural_height(ui: &Ui) -> Result<()> {
         bin.height(),
         natural,
         "送れる向きでは自然な高さのまま置かれること (最小は {minimum})"
+    );
+    window.close();
+    Ok(())
+}
+
+/// A `Scroll` left at its default policy (horizontal `Never`, vertical `Auto`, as on
+/// the other platforms) holds its content to the visible width, so a wrapping label
+/// inside wraps there instead of stretching to its one-line width and being cut off
+/// at the window's right edge.
+fn default_scroll_wraps_labels_at_the_visible_width(ui: &Ui) -> Result<()> {
+    let label = ui.label(&"折り返して見える幅に収まる長い段落の文章。".repeat(12))?;
+    label.set_wrap(true);
+    let label_bin = bin_of(&label);
+    let (_, one_line) = measure_width(&label_bin);
+    let pane = ui.stack(Orientation::Vertical)?;
+    pane.set_sizing(Sizing::fill_width());
+    pane.append(&label);
+    let scroll = ui.scroll()?;
+    scroll.set_child(&pane);
+    scroll.set_sizing(Sizing::fill());
+
+    let window = ui.window("折り返し", 400.0, 300.0)?;
+    window.set_child(&scroll);
+    window.show();
+    settle(&scroll);
+    let metrics = scroll.metrics();
+    assert!(
+        f64::from(one_line) > metrics.viewport_width,
+        "この検証は一行では見える幅に収まらない文章で行う: {one_line} / {metrics:?}"
+    );
+    assert!(
+        f64::from(label_bin.width()) <= metrics.viewport_width,
+        "ラベルは見える幅に収まる: {} / {metrics:?}",
+        label_bin.width()
+    );
+    assert_eq!(
+        metrics.content_width, metrics.viewport_width,
+        "横へははみ出さない: {metrics:?}"
     );
     window.close();
     Ok(())
@@ -14620,6 +14772,52 @@ fn keys_in_sheets_and_dialogs_do_not_reach_the_window(ui: &Ui) -> Result<()> {
 
 // ------------------------------------------------- アプリ向けの基本機能
 
+/// What the `open` signal carries (`GFile`s, from a launcher that uses D-Bus
+/// activation) waits until `on_open` is set, and is then delivered on a later turn
+/// of the main loop; later ones go straight to the closure. Local files become
+/// paths, and URIs of the app's own scheme stay as GIO gives them (with GVfs, a
+/// URI without a path gets one, `nauitest://second` → `nauitest://second/`, so
+/// the URIs here have one).
+fn open_requests_reach_the_closure(ui: &Ui) -> Result<()> {
+    use naui_core::OpenTarget;
+
+    ui.open_uris_for_test(&["file:///tmp/a%20b.txt", "nauitest://item/7?x=1"]);
+    let seen = Rc::new(RefCell::new(Vec::<Vec<OpenTarget>>::new()));
+    let sink = seen.clone();
+    ui.on_open(move |targets| sink.borrow_mut().push(targets.to_vec()));
+    assert!(seen.borrow().is_empty(), "置いたその場では呼ばない");
+    spin_until(std::time::Duration::from_secs(2), || {
+        !seen.borrow().is_empty()
+    });
+    assert_eq!(
+        *seen.borrow(),
+        [vec![
+            OpenTarget::File("/tmp/a b.txt".into()),
+            OpenTarget::Url("nauitest://item/7?x=1".into()),
+        ]]
+    );
+    ui.open_uris_for_test(&["nauitest://second/"]);
+    assert_eq!(seen.borrow().len(), 2, "動いている間はその場で渡す");
+    assert_eq!(
+        seen.borrow()[1],
+        [OpenTarget::Url("nauitest://second/".into())]
+    );
+    Ok(())
+}
+
+/// A later launch without files (another `activate`) reaches `on_reopen`, and does
+/// nothing without one.
+fn reopen_reaches_the_closure(ui: &Ui) -> Result<()> {
+    ui.reopen_for_test();
+    let count = Rc::new(Cell::new(0));
+    let sink = count.clone();
+    ui.on_reopen(move || sink.set(sink.get() + 1));
+    ui.reopen_for_test();
+    ui.reopen_for_test();
+    assert_eq!(count.get(), 2);
+    Ok(())
+}
+
 /// Iterates the main loop until the condition is met (up to the limit).
 fn spin_until(limit: std::time::Duration, mut ready: impl FnMut() -> bool) {
     let context = glib::MainContext::default();
@@ -15062,6 +15260,63 @@ fn clipboard_without_an_image_reads_none(ui: &Ui) -> Result<()> {
     });
     spin_until(std::time::Duration::from_secs(2), || written.get());
     assert!(read_clipboard_image(ui).is_none());
+    Ok(())
+}
+
+/// A click on a notification comes back as the app action the notification named
+/// as its default action. Activating that action the way the notification
+/// service does must reach `on_activate` with the identifier, and must not emit
+/// `activate`, which builds the UI.
+fn desktop_notification_action_reaches_on_activate(ui: &Ui) -> Result<()> {
+    let app = ui.native_application();
+    let action = app
+        .lookup_action("naui-desktop-notification")
+        .expect("Ui がアクションを登録する");
+    assert_eq!(
+        action.parameter_type().as_deref(),
+        Some(glib::VariantTy::STRING)
+    );
+    let notifications = ui.desktop_notifications();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    notifications.on_activate({
+        let seen = seen.clone();
+        move |id| seen.borrow_mut().push(id.to_string())
+    });
+    let activated = Rc::new(Cell::new(0));
+    let handler = app.connect_activate({
+        let activated = activated.clone();
+        move |_| activated.set(activated.get() + 1)
+    });
+    app.activate_action(
+        "naui-desktop-notification",
+        Some(&"download-42".to_variant()),
+    );
+    pump();
+    assert_eq!(*seen.borrow(), ["download-42"]);
+    assert_eq!(activated.get(), 0, "activate は出ない");
+    app.disconnect(handler);
+
+    // 権限は尋ねるものが無いので Granted。
+    let permission = Rc::new(RefCell::new(None));
+    notifications.permission({
+        let permission = permission.clone();
+        move |result| *permission.borrow_mut() = Some(result)
+    });
+    pump();
+    assert_eq!(
+        permission.borrow().clone().map(|r| r.ok()),
+        Some(Some(naui_core::NotificationPermission::Granted))
+    );
+
+    // 送る前の確かめは GLib へ渡す前に効く。
+    let rejected = Rc::new(RefCell::new(None));
+    notifications.send(&naui_core::DesktopNotification::new("", "タイトル"), {
+        let rejected = rejected.clone();
+        move |result| *rejected.borrow_mut() = Some(result)
+    });
+    pump();
+    assert!(rejected.borrow().as_ref().is_some_and(|r| r.is_err()));
+    notifications.on_activate(|_| {});
     Ok(())
 }
 

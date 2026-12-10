@@ -1,5 +1,5 @@
 use crate::sys;
-use naui_core::{EventResponse, Painter, PointerEvent};
+use naui_core::{CursorShape, EventResponse, Painter, PointerEvent};
 
 /// A surface the app draws on itself (`GtkDrawingArea`).
 ///
@@ -57,6 +57,48 @@ impl Canvas {
     #[inline]
     pub fn size(&self) -> (f64, f64) {
         self.0.size()
+    }
+
+    /// The shape of the pointer while it is over the surface (and while a press that
+    /// started on it lasts, so a drag that leaves the surface keeps it).
+    ///
+    /// It can be changed at any time, from [`on_pointer`](Self::on_pointer) too: set
+    /// [`Grabbing`](CursorShape::Grabbing) on `Down` and put back
+    /// [`Grab`](CursorShape::Grab) on `Up`, or pick a shape on every `Move` from
+    /// what is under the pointer. A change shows at once when the pointer is already
+    /// over the surface (on Windows this has not been checked on a real device). Other
+    /// widgets keep the cursors their controls choose.
+    ///
+    /// ```no_run
+    /// # use naui::{CursorShape, PointerPhase, Ui};
+    /// # fn build(ui: &Ui) -> naui::Result<()> {
+    /// let canvas = ui.canvas()?;
+    /// canvas.set_cursor(CursorShape::Grab);
+    /// // Hold the surface weakly: a clone kept in its own closure is never freed.
+    /// let surface = canvas.downgrade();
+    /// canvas.on_pointer(move |event| {
+    ///     let Some(surface) = surface.upgrade() else { return };
+    ///     match event.phase {
+    ///         PointerPhase::Down => surface.set_cursor(CursorShape::Grabbing),
+    ///         PointerPhase::Up => surface.set_cursor(CursorShape::Grab),
+    ///         _ => {}
+    ///     }
+    /// });
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// The shapes are the ones all four platforms name; see [`CursorShape`] for
+    /// what each becomes (Windows shows the four-way arrow for the hands).
+    #[inline]
+    pub fn set_cursor(&self, shape: CursorShape) {
+        self.0.set_cursor(shape)
+    }
+
+    /// The shape last given to [`set_cursor`](Self::set_cursor) (`Arrow` at first).
+    #[inline]
+    pub fn cursor(&self) -> CursorShape {
+        self.0.cursor()
     }
 
     /// Delivers `event` as if the user had pressed, moved or released the pointer:

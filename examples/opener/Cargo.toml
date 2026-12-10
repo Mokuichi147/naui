@@ -1,0 +1,11 @@
+[package]
+name = "opener"
+description = "naui example that opens files and URLs handed to it, as a single instance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+naui.workspace = true

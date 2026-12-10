@@ -149,6 +149,7 @@ mod clipboard;
 mod color_picker;
 mod combo_box;
 mod date_picker;
+mod desktop_notifications;
 mod dialog;
 mod editable_combo_box;
 mod expander;
@@ -171,6 +172,7 @@ mod menu_bar;
 mod native_host;
 mod navigation;
 mod number_input;
+mod open;
 mod popover;
 mod popup;
 mod radio_group;
@@ -205,6 +207,7 @@ pub use clipboard::Clipboard;
 pub use color_picker::ColorPicker;
 pub use combo_box::ComboBox;
 pub use date_picker::DatePicker;
+pub use desktop_notifications::DesktopNotifications;
 pub use dialog::Dialog;
 pub use editable_combo_box::EditableComboBox;
 pub use expander::Expander;
@@ -342,12 +345,17 @@ struct UiInner {
     tasks: Tasks,
     /// The preferred languages as BCP 47 tags. Decided at startup and never changes.
     languages: naui_core::PreferredLanguages,
+    /// Files and URLs to open, and launches while running, on their way to the
+    /// app's closures.
+    open_requests: Rc<naui_core::OpenRequests>,
 }
 
 impl Ui {
     fn new(app: adw::Application, theme: Theme) -> Self {
         let languages = preferred_languages();
         naui_core::set_ui_languages(&languages);
+        // 通知のクリックは app のアクションとして届く。
+        desktop_notifications::install_action(&app);
         Self(Rc::new(UiInner {
             app,
             theme: Cell::new(theme),
@@ -364,6 +372,7 @@ impl Ui {
             languages: naui_core::PreferredLanguages::new(
                 naui_core::language_tags_from_locale_names(&languages),
             ),
+            open_requests: Rc::default(),
         }))
     }
 
@@ -738,6 +747,50 @@ impl Ui {
         self.0.languages.on_change(f);
     }
 
+    /// Called with the files and URLs the app is asked to open: those on the
+    /// command line (a `.desktop` file's `Exec=app %U` puts them there), and those
+    /// of a later launch while the app runs, which naui hands to the running
+    /// process over the session bus as they were given (and those of a launcher
+    /// using D-Bus activation, which arrive as `GApplication`'s `open` signal).
+    /// Setting it again replaces the previous closure.
+    ///
+    /// Those given at launch wait until this is set, and are passed on the next
+    /// turn of the main loop. Before a later launch's files arrive, the most
+    /// recently focused window is brought to the front.
+    pub fn on_open(&self, f: impl FnMut(&[naui_core::OpenTarget]) + 'static) {
+        if self.0.open_requests.on_open(f) {
+            let requests = self.0.open_requests.clone();
+            self.0
+                .tasks
+                .spawn(async move { requests.deliver_pending() });
+        }
+    }
+
+    /// Called when the app is launched again while it runs with nothing to open
+    /// (another `activate` of the `GApplication`). Setting it again replaces the
+    /// previous closure.
+    ///
+    /// The most recently focused window has already been brought to the front.
+    pub fn on_reopen(&self, f: impl FnMut() + 'static) {
+        self.0.open_requests.on_reopen(f);
+    }
+
+    /// Hands URIs to the app as the `open` signal of a launcher using D-Bus
+    /// activation would (as `GFile`s).
+    /// **For tests.**
+    #[doc(hidden)]
+    pub fn open_uris_for_test(&self, uris: &[&str]) {
+        let files: Vec<_> = uris.iter().map(|uri| gio::File::for_uri(uri)).collect();
+        open::launched_again(self, open::targets_from_files(&files));
+    }
+
+    /// Launches the app again without files, as another `activate` would.
+    /// **For tests.**
+    #[doc(hidden)]
+    pub fn reopen_for_test(&self) {
+        open::launched_again(self, Vec::new());
+    }
+
     /// The entry point for updating the screen from other threads or async code.
     ///
     /// The returned [`Tasks`] can be cloned and moved into callbacks.
@@ -748,6 +801,12 @@ impl Ui {
     /// The clipboard. Text and images can be read and written.
     pub fn clipboard(&self) -> Clipboard {
         Clipboard
+    }
+
+    /// Notifications shown by the desktop, in its notification list
+    /// (`GNotification`). Not the in-window [`Toast`] (`AdwToast`).
+    pub fn desktop_notifications(&self) -> DesktopNotifications {
+        DesktopNotifications::new(self.0.app.clone().upcast(), self.0.tasks.clone())
     }
 
     /// Opens a URL with the default app (the browser for `https:`, mail for
@@ -913,37 +972,129 @@ where
         }
     }
 
+    // 開くファイルはコマンドラインから naui が読み、後の起動からはアクションで、
+    // D-Bus の起動からは `open` シグナルで受ける。
+    // 単一インスタンスにしないときは、セッションバスの名前を取らない。
+    let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
+    if !settings.single_instance {
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
     let app = adw::Application::builder()
         .application_id(&settings.app_id)
+        .flags(flags)
         .build();
+    let targets = settings.launch_targets();
+    // D-Bus の起動 (`.desktop` の `DBusActivatable=true`) は、この引数を付けて
+    // 起動し、開くものは後から D-Bus で渡す。そのときは自分では activate しない。
+    let service = std::env::args_os()
+        .skip(1)
+        .any(|arg| arg == "--gapplication-service");
+    // 先に登録して、同じアプリ ID のプロセスがすでに動いているかを確かめる。
+    // セッションバスが無ければ GApplication は単一インスタンスでない扱いで続く。
+    app.register(gio::Cancellable::NONE).map_err(|e| {
+        Error::new(
+            "start the app on Linux",
+            format!("could not register the app: {e}"),
+        )
+    })?;
+    if app.is_remote() {
+        // 動いているほうへ起動を渡して終わる。build は呼ばない。
+        open::hand_over(&app, &targets);
+        // 後片付けをしない。g_application_run を通らずに登録した GtkApplication
+        // は、手放すと「D-Bus から登録を外していない」と警告を出す。このあと
+        // プロセスは終わるので、手放さずに置いておく。
+        std::mem::forget(app);
+        return Ok(());
+    }
 
     let theme = settings.theme;
     let direction = settings.resolved_layout_direction();
     naui_core::set_app_layout_direction(direction);
-    let build = RefCell::new(Some(build));
     let failure: Rc<RefCell<Option<Error>>> = Rc::new(RefCell::new(None));
-    {
+    // 最初の activate か open で UI を組み立てる。D-Bus の起動では open が
+    // activate より先に (activate 無しで) 来ることがあるので、両方から呼ぶ。
+    // 2 回目からは組み立て済みの Ui を返す。組み立てたばかりなら true を添える。
+    type Start = Rc<dyn Fn(&adw::Application) -> Option<(Ui, bool)>>;
+    let start: Start = {
         let failure = failure.clone();
-        app.connect_activate(move |app| {
-            let Some(build) = build.borrow_mut().take() else {
-                // 2 回目以降の activate (既存プロセスへの起動要求)。
-                return;
-            };
+        let build = RefCell::new(Some(build));
+        let built: RefCell<Option<Ui>> = RefCell::new(None);
+        let targets = RefCell::new(targets);
+        Rc::new(move |app: &adw::Application| {
+            if let Some(ui) = built.borrow().as_ref() {
+                return Some((ui.clone(), false));
+            }
+            // 組み立てに失敗した後は、何もしない。
+            let build = build.borrow_mut().take()?;
             apply_theme(theme);
             apply_layout_direction(direction);
             let ui = Ui::new(app.clone(), theme);
+            // コマンドラインのファイルは、アプリが on_open を置くまで待たせる。
+            ui.0.open_requests.open(targets.take());
             match build(&ui) {
-                Ok(()) => KEEP_ALIVE.with(|slot| slot.borrow_mut().push(ui)),
+                Ok(()) => {
+                    KEEP_ALIVE.with(|slot| slot.borrow_mut().push(ui.clone()));
+                    *built.borrow_mut() = Some(ui.clone());
+                    Some((ui, true))
+                }
                 Err(error) => {
                     *failure.borrow_mut() = Some(error);
                     app.quit();
+                    None
                 }
+            }
+        })
+    };
+    {
+        let start = start.clone();
+        app.connect_activate(move |app| {
+            if let Some((ui, false)) = start(app) {
+                // 動いている間にもう一度起動された (開くもの無し)。
+                open::launched_again(&ui, Vec::new());
             }
         });
     }
+    // 開くものが届いた。最初の起動の分は on_open を置くまで待たせ、
+    // 動いている間の起動の分は窓を前へ出してから渡す。
+    type Opened = Rc<dyn Fn(&adw::Application, Vec<naui_core::OpenTarget>)>;
+    let opened: Opened = Rc::new(move |app, targets| {
+        let Some((ui, first)) = start(app) else {
+            return;
+        };
+        if first {
+            ui.0.open_requests.open(targets);
+        } else {
+            open::launched_again(&ui, targets);
+        }
+    });
+    {
+        // 後の起動は、渡されたとおりの文字列をこのアクションで送ってくる。
+        let opened = opened.clone();
+        let weak = app.downgrade();
+        let action =
+            gio::SimpleAction::new(open::HAND_OVER_ACTION, Some(&open::targets_variant_type()));
+        action.connect_activate(move |_, parameter| {
+            let (Some(app), Some(targets)) = (
+                weak.upgrade(),
+                parameter.and_then(open::targets_from_variant),
+            ) else {
+                return;
+            };
+            opened(&app, targets);
+        });
+        app.add_action(&action);
+    }
+    // D-Bus の起動では、ランチャーが GFile で送ってくる。
+    app.connect_open(move |app, files, _hint| opened(app, open::targets_from_files(files)));
 
-    // コマンドライン引数は naui の API に無いので、GTK4 へは渡さない。
-    let code = app.run_with_args::<&str>(&[]);
+    // コマンドラインは naui が読んだので、GTK4 へは渡さない (GApplication の
+    // オプションの解釈が `--help` を取り、知らないオプションを拒むため)。
+    // D-Bus の起動のときだけ、そのことを伝える。
+    let code = if service {
+        app.run_with_args(&["naui", "--gapplication-service"])
+    } else {
+        app.run_with_args::<&str>(&[])
+    };
     // メインループが終わった後は、投函しても誰も取り出さない。
     // 送信側へ失敗を返せるようにし、受信クロージャと future を解放する。
     KEEP_ALIVE.with(|slot| {

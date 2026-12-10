@@ -257,6 +257,42 @@ fn main() -> naui::Result<()> {
 }
 ```
 
+## Opening files and URLs
+
+[`Ui::on_open`] receives the files and URLs the app is asked to open: those on
+the command line, documents opened with the app in the file manager, and links
+with a URL scheme it registered. The app is a single instance by default
+([`Settings::single_instance`]), so launching it again while it runs hands that
+launch's files to the running app (whose window comes to the front) and the new
+process ends; a launch with nothing to open calls [`Ui::on_reopen`].
+
+```no_run
+use naui::{OpenTarget, Settings};
+
+fn main() -> naui::Result<()> {
+    naui::run(Settings::new("viewer").app_id("com.example.Viewer"), |ui| {
+        let window = ui.window("viewer", 640.0, 480.0)?;
+        window.show();
+        ui.on_open(|targets| {
+            for target in targets {
+                match target {
+                    OpenTarget::File(path) => println!("open {}", path.display()),
+                    OpenTarget::Url(url) => println!("follow {url}"),
+                }
+            }
+        });
+        Ok(())
+    })
+}
+```
+
+File types and URL schemes are declared by the package, not by the app: a
+`.app`'s `Info.plist`, a `.desktop` file, an MSIX manifest. What each way of
+distributing an app provides is in
+[Single instance, opening files and URLs](https://github.com/mokuichi147/naui/blob/main/docs/distribution/opening-files-and-urls.md),
+and [`examples/opener`](https://github.com/mokuichi147/naui/tree/main/examples/opener)
+carries the files for macOS and Linux.
+
 ## Languages
 
 [`Ui::preferred_languages`] returns the OS's preferred languages as BCP 47 tags,
@@ -428,6 +464,14 @@ The content of a [`Scroll`] is **never smaller than the visible area**: it
 matches the visible area in a direction that does not scroll, and grows past it in
 one that does. So while the content fits, a `Fill` child inside takes the leftover
 space, as it would outside a `Scroll`.
+
+A `Scroll` scrolls **only vertically by default** (horizontal
+[`ScrollPolicy::Never`], vertical [`ScrollPolicy::Auto`]) on every platform, so
+the content is laid out at the visible width and a [`Label`] with
+[`set_wrap`](Label::set_wrap) wraps there. Allowing horizontal scrolling with
+[`set_policy`](Scroll::set_policy) lets the content grow wider than the visible
+area, and how wide wrapping text then gets is left to each toolkit (see
+[known limitations](https://github.com/mokuichi147/naui/blob/main/docs/known-limitations.md#widgets)).
 
 A `Fill` child, and a [`Track::Fill`] column or row, **never decides how narrow (or
 short) the window can get**: the parent decides its size. A page that fills the
@@ -2058,6 +2102,43 @@ chart.on_wheel(move |event| {
 # }
 ```
 
+**The pointer's shape** over the surface is set with
+[`set_cursor`](Canvas::set_cursor), from the shapes all four platforms name
+([`CursorShape`]): the arrow (the default), the I-beam, crosshairs, the pointing
+hand, "not allowed", an open and a closed hand for dragging content, and arrows
+for resizing sideways, up and down, and from either diagonal corner. The shape is
+for the whole surface; to show one over a handle and another elsewhere, set it
+again from `on_pointer` as the pointer moves. It holds while a press that
+started on the surface lasts, so a drag that leaves the surface keeps it, and a
+change shows at once when the pointer is already there (on Windows these two have
+not been checked on a real device yet).
+
+```no_run
+# use naui::{CursorShape, PointerPhase, Result, Ui};
+# fn build(ui: &Ui) -> Result<()> {
+# let chart = ui.canvas()?;
+chart.set_cursor(CursorShape::Grab);
+// Hold the surface weakly: a clone kept in its own closure is never freed.
+let surface = chart.downgrade();
+chart.on_pointer(move |event| {
+    let Some(surface) = surface.upgrade() else { return };
+    match event.phase {
+        PointerPhase::Down => surface.set_cursor(CursorShape::Grabbing),
+        PointerPhase::Up => surface.set_cursor(CursorShape::Grab),
+        _ => {}
+    }
+});
+# Ok(())
+# }
+```
+
+| | Windows | macOS | Linux | Web |
+| --- | --- | --- | --- | --- |
+| Set with | `UIElement.ProtectedCursor` (an `InputSystemCursor`) | A cursor rect (`resetCursorRects`), and `NSCursor.set` when the pointer is already over it or a press is held | `gtk_widget_set_cursor` | CSS `cursor` |
+| `Grab` / `Grabbing` | The four-way arrow (`SizeAll`) | `openHandCursor` / `closedHandCursor` | `grab` / `grabbing` | `grab` / `grabbing` |
+
+Other widgets keep the cursors their controls choose.
+
 On the Web, the browser context menu that right-clicking opens is not shown over
 the surface (because the other three platforms' drawing surfaces have none
 either).
@@ -2116,7 +2197,7 @@ stack.append(&host);
 | --- | --- | --- | --- | --- |
 | `NativeHost` | A one-cell `Grid` | An `NSView` of naui's | A widget of naui's (`NauiNativeHost`) | A one-cell grid `<div>` |
 | What goes in | `UIElement` | `NSView` | `GtkWidget` | `Element` |
-| Size | `SizeChanged` | `setFrameSize:` | `size_allocate` | `ResizeObserver` |
+| Size | `SizeChanged` | `setFrameSize:` | `size_allocate`, reported in the frame clock's layout phase | `ResizeObserver` |
 | Scale | `XamlRoot.RasterizationScale` | `backingScaleFactor` | `scale-factor` (whole numbers) | `devicePixelRatio` |
 | Joins a window | `Loaded` (once the window is shown) | `viewDidMoveToWindow` | `root` | in the page (`MutationObserver`) |
 
@@ -2138,9 +2219,11 @@ GTK and WinUI give a widget one parent, so `set_hosted_widget` and
 
 [`on_resize`](NativeHost::on_resize) runs whenever the size or the scale changes,
 once the host is laid out for the first time and each time after. It runs inside
-the layout pass on macOS and Linux, so resize the drawing there but change other
-widgets later. [`on_attach`](NativeHost::on_attach) runs when the host joins or
-leaves a window. When it counts as joined differs: once it is in the window's
+the layout pass on macOS, so resize the drawing there but change other widgets
+later. On Linux it runs once GTK's layout pass is done, before the frame is drawn
+(GTK drops the resizes queued inside `size_allocate`, so a label changed there
+would keep its old height), and on Windows and the Web after the layout.
+[`on_attach`](NativeHost::on_attach) runs when the host joins or leaves a window. When it counts as joined differs: once it is in the window's
 widget tree on macOS and Linux (whether or not the window is shown), once XAML
 loads it on Windows (when the window is shown), and once it is in the page on the
 Web (reported in a microtask after the change). Closing a window does not take its
@@ -3666,6 +3749,68 @@ the new tab was blocked) gets an `Err` as its return value. Writing images needs
 On Linux, what the app wrote (text or an image) is offered by the app itself, so it
 is gone when the app quits unless a clipboard manager keeps it.
 
+## Desktop notifications
+
+[`Ui::desktop_notifications`] hands notifications to the OS, which shows them
+outside the app's windows and keeps them in its notification center (macOS's
+Notification Center, the desktop's notification list on Linux, Windows's
+Notification Center, the browser's). They are for telling the user about
+something that happened while they were elsewhere: a download that finished, a
+message that came in. Something the user is looking at belongs in a [`Toast`],
+which is shown inside the window.
+
+```no_run
+# use naui::{DesktopNotification, Result, Ui, Window};
+# fn build(ui: &Ui, window: &Window) -> Result<()> {
+let notifications = ui.desktop_notifications();
+
+// macOS and the Web ask the user once. Browsers ask only inside a user action.
+let allow = ui.button("Allow notifications")?;
+allow.on_click({
+    let notifications = notifications.clone();
+    move || notifications.request_permission(|answer| println!("{answer:?}"))
+});
+
+// The identifier names the notification: sending another with the same one
+// replaces it, `withdraw` takes it back, and a click passes it to `on_activate`.
+let done = DesktopNotification::new("export", "Export finished").with_body("report.pdf");
+notifications.send(&done, |result| {
+    if let Err(error) = result {
+        eprintln!("not shown: {error}");
+    }
+});
+
+let window = window.downgrade();
+notifications.on_activate(move |id| {
+    if let Some(window) = window.upgrade() {
+        window.show(); // Linux and Windows do not bring the app forward themselves
+    }
+    println!("clicked: {id}");
+});
+# Ok(())
+# }
+```
+
+| naui | Windows | macOS | Linux | Web |
+| --- | --- | --- | --- | --- |
+| Native | `AppNotificationManager` (Windows App SDK) | `UNUserNotificationCenter` | `GNotification` | `Notification` |
+| Asks the user | No (a switch in Settings) | Once, with `request_permission` | No | Once, with `request_permission`, inside a user action |
+| A click brings the app forward | No | Yes | No | Yes (naui calls `window.focus()`) |
+| `send` passes `Err` | When turned off in Settings | When macOS refuses the app (not before the user has been asked: macOS takes it, but shows notifications only once they are allowed) | Never (the service does not answer) | Unless the permission is granted |
+
+**Whether they appear depends on how the app is installed.** macOS shows them
+only for an app started from a `.app` bundle, so under `cargo run` every method
+passes `Err`. GNOME shows them only when a `.desktop` file named after
+[`Settings::app_id`] is installed, and drops the others without telling the app.
+Windows needs an app identity, which naui registers under the current user for
+an app that is not packaged. The conditions for each distribution method (`cargo
+run`, `.app`, MSIX, an installer, Flatpak, the Web) are in
+`docs/distribution/notifications.md` in the repository.
+
+All results arrive through callbacks on the UI thread, after the method has
+returned, as with the clipboard. Inside a test case nothing reaches the OS; see
+[`testing::desktop_notifications`].
+
 ## Testing apps
 
 An app's UI can be tested the way a user uses it, with the same test code on all
@@ -3803,6 +3948,18 @@ opening:
 ```rust,ignore
 app.help.click();
 assert_eq!(testing::opened_urls(&ui), ["https://example.com/help"]);
+```
+
+Desktop notifications do not reach the OS either. [`DesktopNotifications::send`]
+checks the notification and keeps it, [`testing::desktop_notifications`] returns
+the ones the case has sent and not withdrawn, and
+[`DesktopNotifications::activate`] stands in for a click:
+
+```rust,ignore
+app.export.click();
+let shown = testing::desktop_notifications(&ui);
+assert_eq!(shown[0].title(), "Export finished");
+ui.desktop_notifications().activate(shown[0].id());
 ```
 
 ### Setting up the tests

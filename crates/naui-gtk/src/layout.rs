@@ -233,7 +233,12 @@ impl_widget!(Scroll);
 impl Scroll {
     pub(crate) fn new() -> Self {
         let native = gtk::ScrolledWindow::new();
-        native.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+        // 既定は横 `Never`・縦 `Auto` で、他の環境と揃える。横も `Automatic` だと
+        // 中身へ自然な幅を渡すので、折り返すラベルが見える幅で折り返さない。
+        native.set_policy(
+            to_policy(ScrollPolicy::Never),
+            to_policy(ScrollPolicy::Auto),
+        );
         let bin = SizeBin::wrap(&native);
         let this = Self(Rc::new(ScrollInner {
             native,
@@ -376,6 +381,8 @@ impl Scroll {
         self.0.on_scroll.notify_if_moved(|| self.metrics());
     }
 
+    /// Whether scrolling is allowed horizontally and vertically. The default is
+    /// horizontal `Never`, vertical `Auto`.
     pub fn set_policy(&self, horizontal: ScrollPolicy, vertical: ScrollPolicy) {
         self.0
             .native

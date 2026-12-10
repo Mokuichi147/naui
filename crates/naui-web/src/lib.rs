@@ -18,6 +18,7 @@ mod clipboard;
 mod color_picker;
 mod combo_box;
 mod date_picker;
+mod desktop_notifications;
 mod dialog;
 mod editable_combo_box;
 mod expander;
@@ -70,6 +71,7 @@ use web_sys::{Document, HtmlElement};
 /// directly, the one the backend uses is passed through as is (so the versions
 /// never disagree).
 #[doc(hidden)]
+pub use desktop_notifications::DesktopNotifications;
 pub use wasm_bindgen;
 
 #[doc(hidden)]
@@ -574,6 +576,19 @@ impl Ui {
         self.0.languages.on_change(f);
     }
 
+    /// Never called on the Web: a page is not opened with files or with a URL
+    /// scheme of its own, so there is nothing to hand over. It exists so apps can
+    /// be written the same way on every platform. The closure is dropped.
+    pub fn on_open(&self, f: impl FnMut(&[naui_core::OpenTarget]) + 'static) {
+        drop(f);
+    }
+
+    /// Never called on the Web: opening the page again opens another tab, which
+    /// runs on its own. The closure is dropped.
+    pub fn on_reopen(&self, f: impl FnMut() + 'static) {
+        drop(f);
+    }
+
     /// The entry point for updating the screen from other threads or async code.
     ///
     /// The returned [`Tasks`] can be cloned and moved into callbacks.
@@ -584,6 +599,12 @@ impl Ui {
     /// The clipboard. Text and images can be read and written.
     pub fn clipboard(&self) -> Clipboard {
         Clipboard
+    }
+
+    /// Notifications shown by the browser through the OS (the Notification API).
+    /// Not the in-page [`Toast`].
+    pub fn desktop_notifications(&self) -> DesktopNotifications {
+        DesktopNotifications::new(self.0.tasks.clone())
     }
 
     /// Opens a URL with the default app (the browser for `https:`, mail for
