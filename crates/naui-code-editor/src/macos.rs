@@ -176,16 +176,6 @@ fn paint(view: &NSTextView, highlighter: &RefCell<Highlighter>) {
     storage.endEditing();
 }
 
-/// Gives the whole text the plain color.
-fn clear_colors(view: &NSTextView) {
-    let length = view.string().length();
-    if let Some(storage) = unsafe { view.textStorage() } {
-        storage.beginEditing();
-        set_color(view, NSRange::new(0, length), &NSColor::textColor());
-        storage.endEditing();
-    }
-}
-
 pub(crate) struct Platform {
     scroll: Retained<EditorScrollView>,
     text_view: Retained<NSTextView>,
@@ -284,25 +274,14 @@ impl Platform {
         state.setting.set(false);
         // 文書を入れ替えたので、前の文字への取り消しは捨てる (残すと範囲が合わない)。
         state.undo.removeAllActions();
-        let mut highlighter = self.highlighter().borrow_mut();
-        if highlighter.has_syntax() {
-            highlighter.invalidate();
-            drop(highlighter);
-            paint(&self.text_view, self.highlighter());
-        } else {
-            drop(highlighter);
-            clear_colors(&self.text_view);
-        }
+        self.highlighter().borrow_mut().invalidate();
+        paint(&self.text_view, self.highlighter());
     }
 
     pub(crate) fn set_language(&self, language: Option<&str>) {
         let syntax = language.and_then(find_syntax);
         self.highlighter().borrow_mut().set_syntax(syntax);
-        if syntax.is_some() {
-            paint(&self.text_view, self.highlighter());
-        } else {
-            clear_colors(&self.text_view);
-        }
+        paint(&self.text_view, self.highlighter());
     }
 
     pub(crate) fn set_read_only(&self, read_only: bool) {
@@ -326,9 +305,11 @@ impl Platform {
 // テストのためだけの入口 (CodeEditor の doc(hidden) のメソッドから呼ぶ)。
 impl Platform {
     pub(crate) fn undo(&self) {
-        if let Some(manager) = self.text_view.undoManager() {
-            manager.undo();
-        }
+        self.scroll.ivars().undo.undo();
+    }
+
+    pub(crate) fn redo(&self) {
+        self.scroll.ivars().undo.redo();
     }
 
     /// Whether the character at `index` (counted in `char`s) has a color other than

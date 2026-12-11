@@ -284,11 +284,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # naui-gtk / naui を検証ビルドするのに要る。
+      # naui-gtk / naui を検証ビルドするのに要る。naui-webview は WebKitGTK、
+      # naui-code-editor は GtkSourceView も検証ビルドで使う。
       - name: GTK4 / libadwaita を導入
         uses: ./.github/actions/apt-install
         with:
-          packages: libgtk-4-dev libadwaita-1-dev build-essential pkg-config
+          packages: libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgtksourceview-5-dev build-essential pkg-config
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2

@@ -127,8 +127,11 @@ pub(crate) struct Highlighter {
     /// The text as last colored.
     text: String,
     /// The state at the start of each line of `text` (one more line than it has
-    /// newlines).
+    /// newlines), with a grammar.
     starts: Vec<LineStart>,
+    /// Whether `text` is the text shown (false until the first update after
+    /// [`invalidate`](Self::invalidate)).
+    known: bool,
 }
 
 impl Highlighter {
@@ -137,6 +140,7 @@ impl Highlighter {
             syntax: None,
             text: String::new(),
             starts: Vec::new(),
+            known: false,
         }
     }
 
@@ -151,19 +155,32 @@ impl Highlighter {
     pub(crate) fn invalidate(&mut self) {
         self.text.clear();
         self.starts.clear();
+        self.known = false;
     }
 
-    pub(crate) fn has_syntax(&self) -> bool {
-        self.syntax.is_some()
-    }
 
     /// Takes the text as it is now and returns what to color again, or `None` when
-    /// nothing changed or there is no grammar.
+    /// nothing changed. Without a grammar the lines that changed are returned with no
+    /// spans, to be given the plain color (and the plain format, where text can be
+    /// pasted with one).
     pub(crate) fn update(&mut self, text: &str) -> Option<Paint> {
-        let syntax = self.syntax?;
-        if !self.starts.is_empty() && text == self.text {
+        if self.known && text == self.text {
             return None;
         }
+        let Some(syntax) = self.syntax else {
+            let range = if self.known {
+                changed_lines(&self.text, text)
+            } else {
+                0..text.len()
+            };
+            self.text.clear();
+            self.text.push_str(text);
+            self.known = true;
+            return Some(Paint {
+                range,
+                spans: Vec::new(),
+            });
+        };
         let first_time = self.starts.is_empty();
         // 変わった部分は、前のテキストと共通の頭と尻尾に挟まれた所。
         let (first_line, from, changed_end) = if first_time {
@@ -243,11 +260,24 @@ impl Highlighter {
         self.starts = starts;
         self.text.clear();
         self.text.push_str(text);
+        self.known = true;
         Some(Paint {
             range: from..end,
             spans,
         })
     }
+}
+
+/// The whole lines of `new` that differ from `old`.
+fn changed_lines(old: &str, new: &str) -> Range<usize> {
+    let prefix = common_prefix(old, new);
+    let suffix = common_suffix(old, new).min(old.len().min(new.len()) - prefix);
+    let from = new[..prefix].rfind('\n').map_or(0, |i| i + 1);
+    let changed_end = new.len() - suffix;
+    let to = new[changed_end..]
+        .find('\n')
+        .map_or(new.len(), |i| changed_end + i + 1);
+    from..to.max(from)
 }
 
 /// Adds `range` as `kind` to `spans`, joining it to the previous span when they touch
@@ -399,12 +429,39 @@ mod tests {
     }
 
     #[test]
-    fn nothing_without_a_grammar_or_a_change() {
-        let mut highlighter = Highlighter::new();
-        assert_eq!(highlighter.update("fn main() {}"), None);
+    fn nothing_without_a_change() {
         let mut highlighter = rust();
         assert!(highlighter.update("fn main() {}").is_some());
         assert_eq!(highlighter.update("fn main() {}"), None);
+    }
+
+    #[test]
+    fn without_a_grammar_the_changed_lines_are_plain() {
+        let mut highlighter = Highlighter::new();
+        let text = "fn a() {}\nfn b() {}\nfn c() {}\n";
+        let paint = highlighter.update(text).unwrap();
+        assert_eq!(
+            paint,
+            Paint {
+                range: 0..text.len(),
+                spans: Vec::new()
+            }
+        );
+        assert_eq!(highlighter.update(text), None);
+        let changed = "fn a() {}\nfn bee() {}\nfn c() {}\n";
+        let paint = highlighter.update(changed).unwrap();
+        assert_eq!(&changed[paint.range.clone()], "fn bee() {}\n");
+        assert!(paint.spans.is_empty());
+        // 末尾に足した文字も、消した行も。
+        let paint = highlighter.update("fn a() {}\n").unwrap();
+        assert_eq!(paint.range, 10..10);
+        let paint = highlighter.update("fn a() {}\nx").unwrap();
+        assert_eq!(paint.range, 10..11);
+        // 文法を入れれば全体を塗る。
+        highlighter.set_syntax(find_syntax("rs"));
+        let paint = highlighter.update("fn a() {}\nx").unwrap();
+        assert_eq!(paint.range, 0..11);
+        assert!(!paint.spans.is_empty());
     }
 
     #[test]

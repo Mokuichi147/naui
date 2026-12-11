@@ -146,7 +146,7 @@ distributed.
       is decided first. *Done: on Linux it renders offscreen and shows the
       frames as GTK textures, copied back from the GPU for now (the README of
       `naui-wgpu` gives the reasons and what a zero-copy DMA-BUF path needs).*
-- [x] **WebView, a code editor, Markdown rendering.** Markdown can use `RichText`
+- [ ] **WebView, a code editor, Markdown rendering.** Markdown can use `RichText`
       (added in v0.16.0) for inline parts and `Stack` for blocks, so it fits a
       separate crate. A WebView builds on `NativeHost` (`WKWebView`, WebKitGTK,
       WebView2, `<iframe>`), and a code editor is a separate crate too. None of
@@ -188,7 +188,8 @@ distributed.
       document, a range, the selection and a character format, a few members
       each. Format changes go into a rich edit's undo history, so the colors are
       set with undo suspended through the Text Object Model's `ITextDocument`
-      (`Undo(tomSuspend)`), which the document answers when queried for it.
+      (`Undo(tomSuspend)`) where the document answers for it; whether WinUI 3's
+      does is what the Windows tests are to tell.
       Line numbers, the tab width and other editor settings are left for later,
       as is the look of the Windows editor, to be checked on a real device.
 - [x] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or

@@ -5,19 +5,25 @@
 //! order of the vtables are those `windows-bindgen` 0.62 writes from
 //! `Microsoft.UI.Xaml.winmd` and `Microsoft.UI.Text.winmd` (Windows App SDK 2.3).
 //!
-//! The document holds paragraphs ending in `\r`, which [`Platform::text`] turns into
+//! The document holds paragraphs ending in `\r`, which [`read_text`] turns into
 //! `\n`; the two are one UTF-16 unit each, so positions in the text read with `\n`
 //! are positions in the document. After each change of the text (`TextChanged`,
 //! which also comes for changes of format only, told apart by comparing the text)
-//! the lines it reaches get the foreground colors of their kinds, in a palette for
-//! the control's light or dark theme, painted again when the theme changes. Nothing
-//! is colored while the IME composes (`TextCompositionStarted` to
+//! the lines it reaches are given the document's default format (dropping what a
+//! paste from a rich source brought) and the foreground colors of their kinds, in a
+//! palette for the control's light or dark theme, painted again when the theme
+//! changes. Nothing is colored while the IME composes (`TextCompositionStarted` to
 //! `TextCompositionEnded`).
 //!
 //! Format changes go into a rich edit's undo history like typing does. When the
 //! document answers the Text Object Model's `ITextDocument`, undo is suspended
 //! while coloring (`Undo(tomSuspend)` and `Undo(tomResume)`), so undo takes back
 //! what was typed.
+//!
+//! The event handlers hold the shared [`State`], which holds nothing of the
+//! control's (they take the document from the control that sends the event), so the
+//! control keeps coloring and reporting when the `CodeEditor` is dropped, with no
+//! cycle through it.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -47,10 +53,6 @@ pub(crate) struct Platform {
 
 struct State {
     events: Rc<Events>,
-    document: ITextDocument,
-    /// The document's Text Object Model interface, when it has one, to keep coloring
-    /// out of the undo history.
-    tom: Option<TomDocument>,
     highlighter: RefCell<Highlighter>,
     /// The text as last seen, to tell a change of the text from one of format only.
     text: RefCell<String>,
@@ -103,50 +105,46 @@ fn color(kind: Kind, dark: bool) -> Color {
     rgb(value)
 }
 
-/// The document's text with `\n` for its paragraph marks.
+/// The document's text with `\n` for its paragraph marks, without the final one the
+/// document always has.
 fn read_text(document: &ITextDocument) -> String {
-    document
-        .get_text()
-        .map(|text| text.replace("\r\n", "\n").replace('\r', "\n"))
-        .unwrap_or_default()
+    let Ok(mut text) = document.get_text() else {
+        return String::new();
+    };
+    // GetText が最後の段落記号まで返したときだけ 1 つ落とす (文書の長さで見分ける)。
+    let story = document
+        .get_range(0, 0)
+        .and_then(|range| range.story_length())
+        .unwrap_or(i32::MAX);
+    if text.ends_with('\r') && text.encode_utf16().count() as i32 >= story {
+        text.pop();
+    }
+    text.replace('\r', "\n")
+}
+
+fn is_dark(element: &FrameworkElement) -> bool {
+    element
+        .ActualTheme()
+        .is_ok_and(|theme| theme == ElementTheme::Dark)
 }
 
 impl State {
-    fn is_dark(view: &RichEditBox) -> bool {
-        view.cast::<FrameworkElement>()
-            .and_then(|element| element.ActualTheme())
-            .is_ok_and(|theme| theme == ElementTheme::Dark)
-    }
-
     /// Runs `f` with undo suspended, where the document allows it.
-    fn without_undo(&self, f: impl FnOnce()) {
-        let suspended = self
-            .tom
-            .as_ref()
-            .is_some_and(|tom| tom.suspend_undo().is_ok());
-        let _ = self.document.batch_display_updates();
+    fn without_undo(document: &ITextDocument, f: impl FnOnce()) {
+        let tom = document.cast::<TomDocument>().ok();
+        let suspended = tom.as_ref().is_some_and(|tom| tom.suspend_undo().is_ok());
+        let _ = document.batch_display_updates();
         f();
-        let _ = self.document.apply_display_updates();
+        let _ = document.apply_display_updates();
         if suspended {
-            if let Some(tom) = &self.tom {
+            if let Some(tom) = &tom {
                 let _ = tom.resume_undo();
             }
         }
     }
 
-    fn set_color(&self, start: usize, end: usize, color: Color) {
-        let Ok(range) = self.document.get_range(start as i32, end as i32) else {
-            return;
-        };
-        if let Ok(format) = range.character_format() {
-            if format.set_foreground_color(color).is_ok() {
-                let _ = range.set_character_format(&format);
-            }
-        }
-    }
-
     /// Colors what changed since the highlighter last saw `text`.
-    fn paint(&self, text: &str) {
+    fn paint(&self, document: &ITextDocument, text: &str) {
         if self.composing.get() {
             return;
         }
@@ -155,44 +153,46 @@ impl State {
         };
         let paint = paint_utf16(text, &paint);
         let dark = self.dark.get();
-        self.without_undo(|| {
-            self.set_color(paint.range.start, paint.range.end, plain(dark));
+        // 既定の書式 (等幅のフォント) に色だけ変えて当てる。貼り付けで入った
+        // フォントや太字も、塗り直す範囲では落ちる。
+        let Ok(format) = document.get_default_character_format() else {
+            return;
+        };
+        let apply = |start: usize, end: usize, color: Color| {
+            if start >= end {
+                return;
+            }
+            if let Ok(range) = document.get_range(start as i32, end as i32) {
+                if format.set_foreground_color(color).is_ok() {
+                    let _ = range.set_character_format(&format);
+                }
+            }
+        };
+        State::without_undo(document, || {
+            apply(paint.range.start, paint.range.end, plain(dark));
             for (range, kind) in &paint.spans {
-                self.set_color(range.start, range.end, color(*kind, dark));
+                apply(range.start, range.end, color(*kind, dark));
             }
         });
     }
 
-    /// Gives the whole text the plain color.
-    fn clear_colors(&self) {
-        let length = self.text.borrow().encode_utf16().count();
-        let dark = self.dark.get();
-        self.without_undo(|| self.set_color(0, length, plain(dark)));
-    }
-
-    /// Colors everything again, after the theme or the whole text changed.
-    fn repaint(&self) {
+    /// Colors everything again, after the theme, the language or the whole text
+    /// changed.
+    fn repaint(&self, document: &ITextDocument) {
+        self.highlighter.borrow_mut().invalidate();
         let text = self.text.borrow().clone();
-        let mut highlighter = self.highlighter.borrow_mut();
-        if highlighter.has_syntax() {
-            highlighter.invalidate();
-            drop(highlighter);
-            self.paint(&text);
-        } else {
-            drop(highlighter);
-            self.clear_colors();
-        }
+        self.paint(document, &text);
     }
 
     /// `TextChanged`: reports and colors a change of the text.
-    fn text_changed(&self) {
-        let text = read_text(&self.document);
+    fn text_changed(&self, document: &ITextDocument) {
+        let text = read_text(document);
         if *self.text.borrow() == text {
             // 書式だけの変更 (色を塗ったときなど) か、set_text の入れ替え。
             return;
         }
         *self.text.borrow_mut() = text.clone();
-        self.paint(&text);
+        self.paint(document, &text);
         self.events.changed(&text);
     }
 }
@@ -208,75 +208,81 @@ impl Platform {
         let _ = view.set_disabled_formatting_accelerators(u32::MAX);
         let _ = view.set_clipboard_copy_format_plain_text();
         let document = view.document().map_err(error)?;
-        // 等幅のフォント。Windows 11 の Cascadia Mono が無ければ Consolas。
+        // 等幅のフォント (Windows に必ずある Consolas)。
         if let Ok(format) = document.get_default_character_format() {
-            let _ = format.set_name(&HSTRING::from("Cascadia Mono, Consolas"));
+            let _ = format.set_name(&HSTRING::from("Consolas"));
             let _ = document.set_default_character_format(&format);
         }
-        let tom = document.cast::<TomDocument>().ok();
         // 一時: CI で TOM が使えるかを見る。
-        eprintln!("naui-code-editor: TOM ITextDocument: {}", tom.is_some());
+        eprintln!(
+            "naui-code-editor: TOM ITextDocument: {}",
+            document.cast::<TomDocument>().is_ok()
+        );
 
+        let element: FrameworkElement = view.cast().map_err(error)?;
         let state = Rc::new(State {
             events,
-            document,
-            tom,
             highlighter: RefCell::new(Highlighter::new()),
             text: RefCell::new(String::new()),
             composing: Cell::new(false),
-            dark: Cell::new(State::is_dark(&view)),
+            dark: Cell::new(is_dark(&element)),
         });
 
-        let changed = UiThread::new(Rc::downgrade(&state));
-        view.text_changed(&RoutedEventHandler::new(move |_, _| {
-            if let Some(state) = changed.get().upgrade() {
-                state.text_changed();
+        let changed = UiThread::new(state.clone());
+        view.text_changed(&RoutedEventHandler::new(move |sender, _| {
+            let document = sender
+                .as_ref()
+                .and_then(|sender| sender.cast::<RichEditBox>().ok())
+                .and_then(|view| view.document().ok());
+            if let Some(document) = document {
+                changed.get().text_changed(&document);
             }
             Ok(())
         }))
         .map_err(error)?;
 
-        let started = UiThread::new(Rc::downgrade(&state));
+        let started = UiThread::new(state.clone());
         view.text_composition_started(&TypedEventHandler::<
             RichEditBox,
             TextCompositionStartedEventArgs,
         >::new(move |_, _| {
-            if let Some(state) = started.get().upgrade() {
-                state.composing.set(true);
-            }
+            started.get().composing.set(true);
             Ok(())
         }))
         .map_err(error)?;
 
-        let ended = UiThread::new(Rc::downgrade(&state));
+        let ended = UiThread::new(state.clone());
         view.text_composition_ended(&TypedEventHandler::<
             RichEditBox,
             TextCompositionEndedEventArgs,
-        >::new(move |_, _| {
-            if let Some(state) = ended.get().upgrade() {
-                state.composing.set(false);
-                // 確定した文字を塗る (変換中の TextChanged では塗らなかった)。
-                let text = read_text(&state.document);
-                state.paint(&text);
+        >::new(move |sender, _| {
+            let state = ended.get();
+            state.composing.set(false);
+            // 確定した文字を塗る (変換中の TextChanged では塗らなかった)。
+            if let Some(document) = sender.as_ref().and_then(|view| view.document().ok()) {
+                let text = read_text(&document);
+                state.paint(&document, &text);
             }
             Ok(())
         }))
         .map_err(error)?;
 
-        let element: FrameworkElement = view.cast().map_err(error)?;
-        let themed = UiThread::new(Rc::downgrade(&state));
+        let themed = UiThread::new(state.clone());
         element
             .ActualThemeChanged(&TypedEventHandler::<FrameworkElement, IInspectable>::new(
                 move |sender, _| {
-                    let Some(state) = themed.get().upgrade() else {
+                    let state = themed.get();
+                    let Some(element) = sender.as_ref() else {
                         return Ok(());
                     };
-                    let dark = sender
-                        .as_ref()
-                        .and_then(|element| element.ActualTheme().ok())
-                        .is_some_and(|theme| theme == ElementTheme::Dark);
+                    let dark = is_dark(element);
                     if state.dark.replace(dark) != dark {
-                        state.repaint();
+                        if let Ok(document) = element
+                            .cast::<RichEditBox>()
+                            .and_then(|view| view.document())
+                        {
+                            state.repaint(&document);
+                        }
                     }
                     Ok(())
                 },
@@ -292,26 +298,34 @@ impl Platform {
         &self.state.events
     }
 
+    fn document(&self) -> Option<ITextDocument> {
+        self.view.document().ok()
+    }
+
     pub(crate) fn text(&self) -> String {
-        read_text(&self.state.document)
+        self.document()
+            .map(|document| read_text(&document))
+            .unwrap_or_default()
     }
 
     pub(crate) fn set_text(&self, text: &str) {
-        let state = &self.state;
+        let Some(document) = self.document() else {
+            return;
+        };
         // 先に覚えておけば、続く TextChanged は変更として知らせない。
-        *state.text.borrow_mut() = text.to_string();
-        let _ = state
-            .document
-            .set_text(&HSTRING::from(text.replace('\n', "\r").as_str()));
+        *self.state.text.borrow_mut() = text.to_string();
+        let _ = document.set_text(&HSTRING::from(text.replace('\n', "\r").as_str()));
         // 文書を入れ替えたので、取り消しの履歴も消す。
-        let _ = state.document.clear_undo_redo_history();
-        state.repaint();
+        let _ = document.clear_undo_redo_history();
+        self.state.repaint(&document);
     }
 
     pub(crate) fn set_language(&self, language: Option<&str>) {
         let syntax = language.and_then(find_syntax);
         self.state.highlighter.borrow_mut().set_syntax(syntax);
-        self.state.repaint();
+        if let Some(document) = self.document() {
+            self.state.repaint(&document);
+        }
     }
 
     pub(crate) fn set_read_only(&self, read_only: bool) {
@@ -324,32 +338,45 @@ impl Platform {
 
     pub(crate) fn enter_text(&self, text: &str) {
         // 全体を選んで打ち込む。打った文字と同じく取り消せて、TextChanged も来る。
-        let Ok(selection) = self.state.document.selection() else {
+        let Some(document) = self.document() else {
+            return;
+        };
+        let Ok(selection) = document.selection() else {
             return;
         };
         let length = selection.story_length().unwrap_or(i32::MAX);
         let _ = selection.set_range(0, length);
         let _ = selection.type_text(&HSTRING::from(text.replace('\n', "\r").as_str()));
         // TextChanged は後から来ることがあるので、ここで片付けて on_change を呼ぶ。
-        self.state.text_changed();
+        self.state.text_changed(&document);
     }
 
     pub(crate) fn undo(&self) {
-        let _ = self.state.document.undo();
-        self.state.text_changed();
+        if let Some(document) = self.document() {
+            let _ = document.undo();
+            self.state.text_changed(&document);
+        }
+    }
+
+    pub(crate) fn redo(&self) {
+        if let Some(document) = self.document() {
+            let _ = document.redo();
+            self.state.text_changed(&document);
+        }
     }
 
     pub(crate) fn is_colored(&self, index: usize) -> bool {
-        let text = self.text();
+        let Some(document) = self.document() else {
+            return false;
+        };
+        let text = read_text(&document);
         let Some(offset) = text.char_indices().nth(index).map(|(byte, _)| byte) else {
             return false;
         };
         let at = text[..offset].encode_utf16().count() as i32;
-        let Ok(range) = self.state.document.get_range(at, at + 1) else {
-            return false;
-        };
-        let Ok(color) = range
-            .character_format()
+        let Ok(color) = document
+            .get_range(at, at + 1)
+            .and_then(|range| range.character_format())
             .and_then(|format| format.foreground_color())
         else {
             return false;
@@ -704,7 +731,7 @@ mod abi {
         GetRangeFromPoint: Unused,
         GetText: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT,
         LoadFromStream: Unused,
-        Redo: Unused,
+        Redo: Call,
         SaveToStream: Unused,
         SetDefaultCharacterFormat: SetObject,
         SetDefaultParagraphFormat: Unused,
@@ -781,6 +808,10 @@ mod abi {
 
         pub fn undo(&self) -> Result<()> {
             unsafe { (self.vtable().Undo)(self.as_raw()).ok() }
+        }
+
+        pub fn redo(&self) -> Result<()> {
+            unsafe { (self.vtable().Redo)(self.as_raw()).ok() }
         }
 
         pub fn clear_undo_redo_history(&self) -> Result<()> {

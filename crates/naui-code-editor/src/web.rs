@@ -116,6 +116,13 @@ impl Platform {
         }
     }
 
+    pub(crate) fn redo(&self) {
+        let _ = self.area.focus();
+        if let Some(document) = document() {
+            let _ = document.exec_command("redo");
+        }
+    }
+
     pub(crate) fn is_colored(&self, _index: usize) -> bool {
         false
     }

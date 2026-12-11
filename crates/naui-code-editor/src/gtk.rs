@@ -169,6 +169,12 @@ impl Platform {
         }
     }
 
+    pub(crate) fn redo(&self) {
+        if self.buffer.can_redo() {
+            self.buffer.redo();
+        }
+    }
+
     pub(crate) fn is_colored(&self, index: usize) -> bool {
         if index >= self.buffer.char_count() as usize {
             return false;

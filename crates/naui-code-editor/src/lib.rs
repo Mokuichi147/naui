@@ -176,6 +176,12 @@ impl CodeEditor {
         self.inner.undo();
     }
 
+    /// Redoes the last change undone. For this crate's tests.
+    #[doc(hidden)]
+    pub fn __redo(&self) {
+        self.inner.redo();
+    }
+
     /// Whether the character at `index` (counted in `char`s) is shown in a color
     /// other than the plain text's. For this crate's tests.
     #[doc(hidden)]

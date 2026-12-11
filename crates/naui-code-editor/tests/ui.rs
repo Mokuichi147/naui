@@ -138,6 +138,16 @@ async fn undo_takes_back_the_typing_not_the_colors(ui: Ui) -> Result<()> {
     if COLORS {
         testing::wait_until(&ui, || editor.__is_colored(0)).await?;
     }
+    // やり直せば、打った文字が戻る (取り消しの後に色を塗っても、やり直しは残る)。
+    editor.__redo();
+    testing::wait_until(&ui, || editor.text() == "fn b() {}\n").await?;
+    testing::wait_until(&ui, || {
+        seen.borrow().last().map(String::as_str) == Some("fn b() {}\n")
+    })
+    .await?;
+    if COLORS {
+        testing::wait_until(&ui, || editor.__is_colored(0)).await?;
+    }
     window.close();
     Ok(())
 }
