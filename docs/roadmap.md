@@ -189,7 +189,7 @@ distributed.
       each. Format changes go into a rich edit's undo history, so the colors are
       set with undo suspended through the Text Object Model's `ITextDocument`
       (`Undo(tomSuspend)`) where the document answers for it; whether WinUI 3's
-      does is what the Windows tests are to tell.
+      does is to be checked on a real device (the crate's undo test tells).
       Line numbers, the tab width and other editor settings are left for later,
       as is the look of the Windows editor, to be checked on a real device.
 - [x] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or

@@ -213,11 +213,6 @@ impl Platform {
             let _ = format.set_name(&HSTRING::from("Consolas"));
             let _ = document.set_default_character_format(&format);
         }
-        // 一時: CI で TOM が使えるかを見る。
-        eprintln!(
-            "naui-code-editor: TOM ITextDocument: {}",
-            document.cast::<TomDocument>().is_ok()
-        );
 
         let element: FrameworkElement = view.cast().map_err(error)?;
         let state = Rc::new(State {
