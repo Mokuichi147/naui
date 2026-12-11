@@ -37,6 +37,7 @@ crates/
   naui-charts    Line, bar and scatter charts drawn on Canvas (optional)
   naui-markdown  Markdown shown with Label, Stack and Grid (optional)
   naui-webview   A web view on NativeHost: WKWebView, WebKitGTK, WebView2, <iframe> (optional)
+  naui-code-editor  A code editor on NativeHost: NSTextView, GtkSourceView, RichEditBox, <textarea> (optional)
   naui-wgpu      A wgpu drawing surface placed through NativeHost (optional)
 examples/
   counter        Minimal sample
@@ -50,6 +51,7 @@ examples/
   charts         Line, bar and scatter charts with naui-charts
   markdown       A Markdown editor with a live preview, with naui-markdown
   webview        A small browser with naui-webview
+  code-editor    A small code editor with naui-code-editor
   wgpu           2D and 3D drawing with naui-wgpu (package wgpu-demo)
   opener         Files and URLs opened with a single-instance app, with a .app and a .desktop file
 tools/
@@ -162,6 +164,17 @@ WebKitGTK's bubblewrap sandbox cannot start, so CI sets
 ```sh
 cargo test -p naui-webview
 cargo test --target wasm32-unknown-unknown -p naui-webview --test ui
+```
+
+`naui-code-editor` has unit tests for its highlighter, which follow a series of
+edits and check that coloring only the lines each change reaches ends as coloring
+from scratch, and `tests/ui.rs`, which sets, types, colors and undoes text in each
+platform's real text view (the colors are checked everywhere but the Web, whose
+`<textarea>` has none). Linux needs GtkSourceView 5 (`libgtksourceview-5-dev`).
+
+```sh
+cargo test -p naui-code-editor
+cargo test --target wasm32-unknown-unknown -p naui-code-editor --test ui
 ```
 
 `naui-wgpu`'s `tests/ui.rs` puts a `GpuView` in a real window on each platform

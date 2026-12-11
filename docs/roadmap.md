@@ -146,7 +146,7 @@ distributed.
       is decided first. *Done: on Linux it renders offscreen and shows the
       frames as GTK textures, copied back from the GPU for now (the README of
       `naui-wgpu` gives the reasons and what a zero-copy DMA-BUF path needs).*
-- [ ] **WebView, a code editor, Markdown rendering.** Markdown can use `RichText`
+- [x] **WebView, a code editor, Markdown rendering.** Markdown can use `RichText`
       (added in v0.16.0) for inline parts and `Stack` for blocks, so it fits a
       separate crate. A WebView builds on `NativeHost` (`WKWebView`, WebKitGTK,
       WebView2, `<iframe>`), and a code editor is a separate crate too. None of
@@ -168,14 +168,29 @@ distributed.
       crate's build script places WebView2's `Microsoft.Web.WebView2.Core.dll`
       next to the exe, which neither the installed nor the bundled Windows App
       SDK runtime includes.
-      The code editor remains. It is to be built on each platform's own text
-      view through `NativeHost`, not on an editor running in the WebView:
-      GtkSourceView 5 on Linux (`sourceview5` 0.9 pairs with naui's gtk4 0.9),
-      `NSTextView` with colors set on its text storage on macOS, `RichEditBox`
-      on Windows and a `<textarea>` without colors on the Web, with the
-      highlighting worked out in the crate except on Linux. Which highlighter
-      (one that builds for wasm too) and how much `RichEditBox` needs projecting
-      are decided first.
+      The code editor is done as `crates/naui-code-editor`, on `NativeHost`
+      and each platform's own text view, not on an editor running in the
+      WebView: GtkSourceView 5 on Linux (`sourceview5` 0.9, which pairs with
+      naui's gtk4 0.9), `NSTextView` with colors set on its text storage on
+      macOS, `RichEditBox` on Windows and a `<textarea>` without colors on the
+      Web. Like the WebView, its API is what all four share: the text, a change
+      handler, read-only and the language, picked by a file extension, a file
+      name or the language's name. The highlighter is syntect with the Sublime
+      Text grammars it bundles, read through fancy-regex: pure Rust, so nothing
+      in C to build, and it builds for wasm too (the Web leaves it out, since a
+      `<textarea>` shows no colors). It keeps the parser's state at the start of
+      each line, so a change colors again only the lines it reaches. Its scopes
+      are sorted into seven kinds, painted in AppKit's system colors on macOS
+      and in a light and a dark palette on Windows; GtkSourceView colors with
+      its own grammars and an Adwaita style scheme. `RichEditBox` is projected
+      by hand in the crate, as `WebView2` is in naui-webview: the control's
+      factory, properties and three events, and from `Microsoft.UI.Text` the
+      document, a range, the selection and a character format, a few members
+      each. Format changes go into a rich edit's undo history, so the colors are
+      set with undo suspended through the Text Object Model's `ITextDocument`
+      (`Undo(tomSuspend)`), which the document answers when queried for it.
+      Line numbers, the tab width and other editor settings are left for later,
+      as is the look of the Windows editor, to be checked on a real device.
 - [x] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
       resized cannot show it: the cursor over a `Canvas` stays the arrow.
       `NSCursor` with cursor rects, `gtk_widget_set_cursor` and CSS `cursor`

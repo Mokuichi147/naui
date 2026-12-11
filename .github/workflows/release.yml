@@ -332,6 +332,7 @@ jobs:
           publish naui-charts
           publish naui-markdown
           publish naui-webview
+          publish naui-code-editor
           publish naui-wgpu
 
   release:

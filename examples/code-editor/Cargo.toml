@@ -1,0 +1,21 @@
+[package]
+name = "code-editor"
+description = "A small code editor with naui-code-editor: a language picker, read-only switch and line count"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "code-editor"
+
+# Web でもブラウザから読み込めるよう、ライブラリとしても作る (web/build.sh)。
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "code-editor"
+path = "src/main.rs"
+
+[dependencies]
+naui.workspace = true
+naui-code-editor.workspace = true
