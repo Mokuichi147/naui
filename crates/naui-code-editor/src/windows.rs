@@ -122,6 +122,21 @@ fn read_text(document: &ITextDocument) -> String {
     text.replace('\r', "\n")
 }
 
+/// Runs `f` with the control writable. A read-only `RichEditBox` refuses changes
+/// from code as well as from the user (the document's `SetText` leaves the text as
+/// it was), so read-only is lifted for a moment while code sets the text and its
+/// colors.
+fn writable(view: &RichEditBox, f: impl FnOnce()) {
+    let read_only = view.is_read_only().unwrap_or(false);
+    if read_only {
+        let _ = view.set_is_read_only(false);
+    }
+    f();
+    if read_only {
+        let _ = view.set_is_read_only(true);
+    }
+}
+
 fn is_dark(element: &FrameworkElement) -> bool {
     element
         .ActualTheme()
@@ -272,11 +287,10 @@ impl Platform {
                     };
                     let dark = is_dark(element);
                     if state.dark.replace(dark) != dark {
-                        if let Ok(document) = element
-                            .cast::<RichEditBox>()
-                            .and_then(|view| view.document())
-                        {
-                            state.repaint(&document);
+                        if let Ok(view) = element.cast::<RichEditBox>() {
+                            if let Ok(document) = view.document() {
+                                writable(&view, || state.repaint(&document));
+                            }
                         }
                     }
                     Ok(())
@@ -309,17 +323,19 @@ impl Platform {
         };
         // 先に覚えておけば、続く TextChanged は変更として知らせない。
         *self.state.text.borrow_mut() = text.to_string();
-        let _ = document.set_text(&HSTRING::from(text.replace('\n', "\r").as_str()));
-        // 文書を入れ替えたので、取り消しの履歴も消す。
-        let _ = document.clear_undo_redo_history();
-        self.state.repaint(&document);
+        writable(&self.view, || {
+            let _ = document.set_text(&HSTRING::from(text.replace('\n', "\r").as_str()));
+            // 文書を入れ替えたので、取り消しの履歴も消す。
+            let _ = document.clear_undo_redo_history();
+            self.state.repaint(&document);
+        });
     }
 
     pub(crate) fn set_language(&self, language: Option<&str>) {
         let syntax = language.and_then(find_syntax);
         self.state.highlighter.borrow_mut().set_syntax(syntax);
         if let Some(document) = self.document() {
-            self.state.repaint(&document);
+            writable(&self.view, || self.state.repaint(&document));
         }
     }
 

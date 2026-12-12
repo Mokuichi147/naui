@@ -158,7 +158,6 @@ impl Highlighter {
         self.known = false;
     }
 
-
     /// Takes the text as it is now and returns what to color again, or `None` when
     /// nothing changed. Without a grammar the lines that changed are returned with no
     /// spans, to be given the plain color (and the plain format, where text can be

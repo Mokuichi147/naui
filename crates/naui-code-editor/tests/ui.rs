@@ -16,6 +16,7 @@ naui::test_cases!(
     text_is_set_and_read_back,
     typing_is_reported_and_read_only_stops_it,
     code_is_colored_by_language,
+    read_only_text_is_set_and_colored,
     undo_takes_back_the_typing_not_the_colors,
     set_text_starts_a_new_history
 );
@@ -114,8 +115,39 @@ async fn code_is_colored_by_language(ui: Ui) -> Result<()> {
     Ok(())
 }
 
+/// Read-only stops the user, not code: text set and a language chosen while
+/// read-only are shown and colored (a read-only RichEditBox refuses both from code
+/// too, unless lifted for a moment).
+async fn read_only_text_is_set_and_colored(ui: Ui) -> Result<()> {
+    let window = ui.window("code editor", 480.0, 320.0)?;
+    let editor = CodeEditor::new(&ui)?;
+    window.set_child(&editor);
+    window.show();
+    editor.set_read_only(true);
+    editor.set_text("fn main() {}\n");
+    assert_eq!(editor.text(), "fn main() {}\n");
+    editor.set_language(Some("rs"));
+    if COLORS {
+        testing::wait_until(&ui, || editor.__is_colored(0)).await?;
+    }
+    editor.set_text("let x = 1;\n");
+    assert_eq!(editor.text(), "let x = 1;\n");
+    if COLORS {
+        testing::wait_until(&ui, || editor.__is_colored(0)).await?;
+    }
+    editor.set_language(None);
+    testing::wait_until(&ui, || !editor.__is_colored(0)).await?;
+    assert!(editor.is_read_only());
+    window.close();
+    Ok(())
+}
+
 /// Coloring what was typed is not a change of its own for undo: undoing takes the
 /// typed text back.
+///
+/// The text does not end in a line break: Chromium's `<textarea>` loses what was
+/// typed over a selection reaching a final `\n` when it is undone and redone (redo
+/// gives back only the `\n`), a bug of the browser's that the editor cannot reach.
 async fn undo_takes_back_the_typing_not_the_colors(ui: Ui) -> Result<()> {
     let window = ui.window("code editor", 480.0, 320.0)?;
     let editor = CodeEditor::new(&ui)?;
@@ -123,16 +155,16 @@ async fn undo_takes_back_the_typing_not_the_colors(ui: Ui) -> Result<()> {
     let seen = changes(&editor);
     window.set_child(&editor);
     window.show();
-    editor.set_text("fn a() {}\n");
-    editor.enter_text("fn b() {}\n");
+    editor.set_text("fn a() {}");
+    editor.enter_text("fn b() {}");
     if COLORS {
         testing::wait_until(&ui, || editor.__is_colored(0)).await?;
     }
     editor.__undo();
-    testing::wait_until(&ui, || editor.text() == "fn a() {}\n").await?;
+    testing::wait_until(&ui, || editor.text() == "fn a() {}").await?;
     // 取り消しも変更として知らせる。
     testing::wait_until(&ui, || {
-        seen.borrow().last().map(String::as_str) == Some("fn a() {}\n")
+        seen.borrow().last().map(String::as_str) == Some("fn a() {}")
     })
     .await?;
     if COLORS {
@@ -140,9 +172,9 @@ async fn undo_takes_back_the_typing_not_the_colors(ui: Ui) -> Result<()> {
     }
     // やり直せば、打った文字が戻る (取り消しの後に色を塗っても、やり直しは残る)。
     editor.__redo();
-    testing::wait_until(&ui, || editor.text() == "fn b() {}\n").await?;
+    testing::wait_until(&ui, || editor.text() == "fn b() {}").await?;
     testing::wait_until(&ui, || {
-        seen.borrow().last().map(String::as_str) == Some("fn b() {}\n")
+        seen.borrow().last().map(String::as_str) == Some("fn b() {}")
     })
     .await?;
     if COLORS {
