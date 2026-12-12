@@ -185,9 +185,4 @@ impl Platform {
             .iter()
             .any(|tag| tag.is_foreground_set() || tag.is_weight_set())
     }
-
-    /// GtkSourceView draws its colors itself, on its own lines.
-    pub(crate) fn lines_line_up(&self) -> bool {
-        true
-    }
 }

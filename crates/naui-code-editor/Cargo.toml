@@ -87,5 +87,11 @@ web-sys = { version = "0.3", features = [
 name = "ui"
 harness = false
 
+# Windows だけのテスト (重ねた RichEditBox の行が TextBox の行に揃うこと)。
+# ほかの環境では空の main だけになる。
+[[test]]
+name = "windows"
+harness = false
+
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"

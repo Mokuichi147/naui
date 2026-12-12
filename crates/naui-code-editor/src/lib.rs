@@ -201,9 +201,10 @@ impl CodeEditor {
         self.inner.is_colored(index)
     }
 
-    /// Whether the colors are drawn on the lines the text is laid out on. Only
-    /// Windows draws them apart from the text (on a view laid over it); elsewhere
-    /// this is always true. For this crate's tests.
+    /// Whether the colors are drawn on the lines the text is laid out on: Windows
+    /// draws them apart from the text, on a view laid over it. For this crate's
+    /// tests.
+    #[cfg(target_os = "windows")]
     #[doc(hidden)]
     pub fn __lines_line_up(&self) -> bool {
         self.inner.lines_line_up()
