@@ -1,5 +1,5 @@
 //! The editor on each platform's real text view: NSTextView, GtkSourceView,
-//! a WinUI 3 TextBox and a `<textarea>`.
+//! a WinUI 3 TextBox colored by a RichEditBox laid over it, and a `<textarea>`.
 //!
 //! ```sh
 //! cargo test -p naui-code-editor --test ui                                  # macOS, Linux, Windows
@@ -18,11 +18,12 @@ naui::test_cases!(
     code_is_colored_by_language,
     read_only_text_is_set_and_colored,
     undo_takes_back_the_typing_not_the_colors,
-    set_text_starts_a_new_history
+    set_text_starts_a_new_history,
+    lines_in_other_fonts_keep_their_place
 );
 
-/// Whether this platform shows colors (Windows does not yet, a `<textarea>` cannot).
-const COLORS: bool = !cfg!(any(target_arch = "wasm32", target_os = "windows"));
+/// Whether this platform shows colors (a `<textarea>` cannot).
+const COLORS: bool = !cfg!(target_arch = "wasm32");
 
 /// Records each text `on_change` reports.
 fn changes(editor: &CodeEditor) -> Rc<RefCell<Vec<String>>> {
@@ -198,6 +199,33 @@ async fn set_text_starts_a_new_history(ui: Ui) -> Result<()> {
         .sleep(std::time::Duration::from_millis(200))
         .await;
     assert_eq!(editor.text(), "a new document\n");
+    window.close();
+    Ok(())
+}
+
+/// Lines with characters from fonts taller than the editor's (Japanese, emoji)
+/// leave the lines below them where they are: on Windows the colors are drawn over
+/// the text box's text, and stay on its lines.
+async fn lines_in_other_fonts_keep_their_place(ui: Ui) -> Result<()> {
+    let window = ui.window("code editor", 480.0, 320.0)?;
+    let editor = CodeEditor::new(&ui)?;
+    editor.set_language(Some("rs"));
+    window.set_child(&editor);
+    window.show();
+    let text: String = (0..60)
+        .map(|i| match i % 3 {
+            0 => format!("// 日本語のコメント {i}\n"),
+            1 => format!("let s{i} = \"🎉\"; // é\n"),
+            _ => format!("let x{i} = {i};\n"),
+        })
+        .collect();
+    editor.set_text(&text);
+    testing::wait_until(&ui, || editor.__lines_line_up()).await?;
+    // 打って行を足しても揃ったまま (下の行の高さの割り振りがずれる)。
+    editor.enter_text(&format!("// 先頭の行\n\n{text}"));
+    testing::wait_until(&ui, || editor.__lines_line_up()).await?;
+    editor.enter_text(&text.replace("日本語", "English"));
+    testing::wait_until(&ui, || editor.__lines_line_up()).await?;
     window.close();
     Ok(())
 }

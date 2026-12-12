@@ -1,5 +1,5 @@
-//! Syntax highlighting worked out in the crate, for macOS (Linux has
-//! GtkSourceView's own, and Windows and the Web show no colors yet).
+//! Syntax highlighting worked out in the crate, for macOS and Windows (Linux has
+//! GtkSourceView's own, and the Web shows no colors).
 //!
 //! syntect reads the text with the Sublime Text grammars it bundles, through
 //! fancy-regex (pure Rust, so it builds for every target naui has). Its scopes are
@@ -300,7 +300,7 @@ fn push_span(spans: &mut Vec<(Range<usize>, Kind)>, range: Range<usize>, kind: O
 
 /// The length in bytes of what `a` and `b` start with in common, at a character
 /// boundary of both.
-fn common_prefix(a: &str, b: &str) -> usize {
+pub(crate) fn common_prefix(a: &str, b: &str) -> usize {
     let mut n = a
         .as_bytes()
         .iter()
@@ -315,7 +315,7 @@ fn common_prefix(a: &str, b: &str) -> usize {
 
 /// The length in bytes of what `a` and `b` end with in common, at a character
 /// boundary of both.
-fn common_suffix(a: &str, b: &str) -> usize {
+pub(crate) fn common_suffix(a: &str, b: &str) -> usize {
     let mut n = a
         .as_bytes()
         .iter()

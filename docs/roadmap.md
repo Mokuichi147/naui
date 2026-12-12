@@ -172,9 +172,9 @@ distributed.
       and each platform's own text view, not on an editor running in the
       WebView: GtkSourceView 5 on Linux (`sourceview5` 0.9, which pairs with
       naui's gtk4 0.9), `NSTextView` with colors set on its text storage on
-      macOS, a `TextBox` on Windows and a `<textarea>` on the Web, both without
-      colors for now. Like the WebView, its API is what all four share: the text, a change
-      handler, read-only and the language, picked by a file extension, a file
+      macOS, a `TextBox` with a `RichEditBox` laid over it on Windows and a
+      `<textarea>` on the Web, without colors. Like the WebView, its API is
+      what all four share: the text, a change handler, read-only and the language, picked by a file extension, a file
       name or the language's name. The highlighter is syntect with the Sublime
       Text grammars it bundles, read through fancy-regex: pure Rust, so nothing
       in C to build, and it builds for wasm too. It keeps the parser's state at
@@ -186,9 +186,16 @@ distributed.
       history, and on a real device WinUI 3's document answered neither the
       Text Object Model's `ITextDocument` (whose `Undo(tomSuspend)` stops the
       recording) nor a lower `UndoLimit`: Ctrl+Z took back colors and hardly
-      any text. So Windows uses a plain `TextBox` (Consolas, no wrapping, Tab
-      typed in) and shows no colors, which is left for later along with line
-      numbers, the tab width and the other editor settings.
+      any text. So the user types into a plain `TextBox` (Consolas, no
+      wrapping, Tab typed in), whose undo is the typing alone, and a
+      `RichEditBox` laid over it, taking no input, draws the text colored in
+      Visual Studio Code's palettes. The `TextBox` draws only the caret, the
+      selection and the IME's composition. The overlay's text follows each
+      change (`TextChanging`), its scroll offsets the `TextBox`'s, and its line
+      heights are held to the `TextBox`'s uniform Consolas line, which a rich
+      edit leaves for any line drawn partly in a fallback font (Japanese,
+      emoji): set exactly, alternating 245 and 246 twips. Line numbers, the tab
+      width and the other editor settings are left for later.
 - [x] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
       resized cannot show it: the cursor over a `Canvas` stays the arrow.
       `NSCursor` with cursor rects, `gtk_widget_set_cursor` and CSS `cursor`

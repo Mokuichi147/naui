@@ -126,4 +126,9 @@ impl Platform {
     pub(crate) fn is_colored(&self, _index: usize) -> bool {
         false
     }
+
+    /// No colors are drawn, so none lie off the text's lines.
+    pub(crate) fn lines_line_up(&self) -> bool {
+        true
+    }
 }

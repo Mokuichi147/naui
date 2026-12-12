@@ -335,4 +335,9 @@ impl Platform {
             .and_then(|value| value.downcast::<NSColor>().ok())
             .is_some_and(|color| *color != *NSColor::textColor())
     }
+
+    /// NSTextView draws its colors itself, on its own lines.
+    pub(crate) fn lines_line_up(&self) -> bool {
+        true
+    }
 }

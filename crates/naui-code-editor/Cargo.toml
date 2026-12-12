@@ -1,6 +1,6 @@
 [package]
 name = "naui-code-editor"
-description = "A code editor for naui: NSTextView, GtkSourceView, a WinUI 3 TextBox and a textarea placed among naui's widgets through NativeHost, with syntax highlighting on macOS and Linux"
+description = "A code editor for naui: NSTextView, GtkSourceView, a WinUI 3 TextBox and a textarea placed among naui's widgets through NativeHost, with syntax highlighting on macOS, Linux and Windows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,10 +21,12 @@ naui.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-# 色分けを自前で決めるのは macOS だけ。fancy-regex (純 Rust) で動かすので C の
-# ビルドは要らず、wasm32 でもビルドできる (Windows と Web はまだ色を出さない)。
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+# 色分けを自前で決めるのは macOS と Windows。fancy-regex (純 Rust) で動かすので
+# C のビルドは要らない。
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
@@ -58,12 +60,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
 sourceview5 = "0.9"
 adw = { version = "0.7", package = "libadwaita" }
 
-# WinUI 3 の TextBox。naui-winui3 の bindings.rs に無い FontFamily だけ
-# src/windows.rs に手で投影する。
+# WinUI 3 の TextBox と、色を描くために重ねる RichEditBox。naui-winui3 の
+# bindings.rs に無いもの (RichEditBox、Microsoft.UI.Text、FontFamily、TextBox の
+# TextChanging) は src/windows.rs に手で投影する。
 [target.'cfg(target_os = "windows")'.dependencies]
 naui-winui3.workspace = true
 windows-core = "0.62"
-windows = { version = "0.62", features = ["System", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.62", features = ["Foundation", "System", "UI", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
