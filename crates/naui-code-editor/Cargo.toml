@@ -1,0 +1,88 @@
+[package]
+name = "naui-code-editor"
+description = "A code editor for naui: NSTextView, GtkSourceView, a WinUI 3 TextBox and a textarea placed among naui's widgets through NativeHost, with syntax highlighting on macOS and Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["gui", "editor", "syntax-highlighting", "naui"]
+categories = ["gui", "text-editors"]
+readme = "README.md"
+
+[package.metadata.docs.rs]
+default-target = "x86_64-unknown-linux-gnu"
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
+
+[dependencies]
+naui.workspace = true
+
+# 色分けの単体テストは Windows と Linux でも走らせる。
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# 色分けを自前で決めるのは macOS だけ。fancy-regex (純 Rust) で動かすので C の
+# ビルドは要らず、wasm32 でもビルドできる (Windows と Web はまだ色を出さない)。
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSAttributedString",
+    "NSGeometry",
+    "NSNotification",
+    "NSRange",
+    "NSString",
+    "NSUndoManager",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSAttributedString",
+    "NSClipView",
+    "NSColor",
+    "NSFont",
+    "NSFontDescriptor",
+    "NSResponder",
+    "NSScrollView",
+    "NSText",
+    "NSTextContainer",
+    "NSTextInputClient",
+    "NSTextStorage",
+    "NSTextView",
+    "NSView",
+] }
+
+# GtkSourceView 5。naui-gtk と同じ gtk4 0.9 / glib 0.20 と組むのは 0.9。
+# 配色を暗い外観に合わせるため、naui-gtk と同じ libadwaita の StyleManager を見る。
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+sourceview5 = "0.9"
+adw = { version = "0.7", package = "libadwaita" }
+
+# WinUI 3 の TextBox。naui-winui3 の bindings.rs に無い FontFamily だけ
+# src/windows.rs に手で投影する。
+[target.'cfg(target_os = "windows")'.dependencies]
+naui-winui3.workspace = true
+windows-core = "0.62"
+windows = { version = "0.62", features = ["System", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "CssStyleDeclaration",
+    "Document",
+    "Element",
+    "Event",
+    "EventTarget",
+    "HtmlDocument",
+    "HtmlElement",
+    "HtmlTextAreaElement",
+    "Window",
+] }
+
+# naui::test_cases! が書く入口を使う (Rust 標準のテストハーネスは使わない)。
+[[test]]
+name = "ui"
+harness = false
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"

@@ -168,14 +168,27 @@ distributed.
       crate's build script places WebView2's `Microsoft.Web.WebView2.Core.dll`
       next to the exe, which neither the installed nor the bundled Windows App
       SDK runtime includes.
-      The code editor remains. It is to be built on each platform's own text
-      view through `NativeHost`, not on an editor running in the WebView:
-      GtkSourceView 5 on Linux (`sourceview5` 0.9 pairs with naui's gtk4 0.9),
-      `NSTextView` with colors set on its text storage on macOS, `RichEditBox`
-      on Windows and a `<textarea>` without colors on the Web, with the
-      highlighting worked out in the crate except on Linux. Which highlighter
-      (one that builds for wasm too) and how much `RichEditBox` needs projecting
-      are decided first.
+      The code editor is done as `crates/naui-code-editor`, on `NativeHost`
+      and each platform's own text view, not on an editor running in the
+      WebView: GtkSourceView 5 on Linux (`sourceview5` 0.9, which pairs with
+      naui's gtk4 0.9), `NSTextView` with colors set on its text storage on
+      macOS, a `TextBox` on Windows and a `<textarea>` on the Web, both without
+      colors for now. Like the WebView, its API is what all four share: the text, a change
+      handler, read-only and the language, picked by a file extension, a file
+      name or the language's name. The highlighter is syntect with the Sublime
+      Text grammars it bundles, read through fancy-regex: pure Rust, so nothing
+      in C to build, and it builds for wasm too. It keeps the parser's state at
+      the start of each line, so a change colors again only the lines it
+      reaches. Its scopes are sorted into seven kinds, painted in AppKit's
+      system colors on macOS; GtkSourceView colors with its own grammars and an
+      Adwaita style scheme. Windows was first built on `RichEditBox`, colored
+      the same way, but a rich edit records each change of format in its undo
+      history, and on a real device WinUI 3's document answered neither the
+      Text Object Model's `ITextDocument` (whose `Undo(tomSuspend)` stops the
+      recording) nor a lower `UndoLimit`: Ctrl+Z took back colors and hardly
+      any text. So Windows uses a plain `TextBox` (Consolas, no wrapping, Tab
+      typed in) and shows no colors, which is left for later along with line
+      numbers, the tab width and the other editor settings.
 - [x] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
       resized cannot show it: the cursor over a `Canvas` stays the arrow.
       `NSCursor` with cursor rects, `gtk_widget_set_cursor` and CSS `cursor`
