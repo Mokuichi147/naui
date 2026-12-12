@@ -1,5 +1,5 @@
-//! Syntax highlighting worked out in the crate, for macOS and Windows (Linux has
-//! GtkSourceView's own, and the Web's `<textarea>` shows no colors).
+//! Syntax highlighting worked out in the crate, for macOS (Linux has
+//! GtkSourceView's own, and Windows and the Web show no colors yet).
 //!
 //! syntect reads the text with the Sublime Text grammars it bundles, through
 //! fancy-regex (pure Rust, so it builds for every target naui has). Its scopes are
@@ -9,6 +9,9 @@
 //! text changes it compares the new text with the old one, parses again from the
 //! first line that changed and stops at the first line after the change whose
 //! starting state is the one it had before: what follows is colored as it was.
+
+// macOS のほかでは単体テストのためだけに組むので、使われない項目がある。
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -326,8 +329,8 @@ fn common_suffix(a: &str, b: &str) -> usize {
     n
 }
 
-/// Byte offsets of a text turned into UTF-16 offsets (what `NSString` and
-/// `RichEditBox` count in), walking forward only.
+/// Byte offsets of a text turned into UTF-16 offsets (what `NSString` counts in),
+/// walking forward only.
 pub(crate) struct Utf16Cursor<'a> {
     text: &'a str,
     byte: usize,

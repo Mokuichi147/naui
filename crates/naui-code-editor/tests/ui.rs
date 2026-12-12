@@ -1,5 +1,5 @@
 //! The editor on each platform's real text view: NSTextView, GtkSourceView,
-//! RichEditBox and a `<textarea>`.
+//! a WinUI 3 TextBox and a `<textarea>`.
 //!
 //! ```sh
 //! cargo test -p naui-code-editor --test ui                                  # macOS, Linux, Windows
@@ -21,8 +21,8 @@ naui::test_cases!(
     set_text_starts_a_new_history
 );
 
-/// Whether this platform shows colors (a `<textarea>` cannot).
-const COLORS: bool = !cfg!(target_arch = "wasm32");
+/// Whether this platform shows colors (Windows does not yet, a `<textarea>` cannot).
+const COLORS: bool = !cfg!(any(target_arch = "wasm32", target_os = "windows"));
 
 /// Records each text `on_change` reports.
 fn changes(editor: &CodeEditor) -> Rc<RefCell<Vec<String>>> {
@@ -116,8 +116,7 @@ async fn code_is_colored_by_language(ui: Ui) -> Result<()> {
 }
 
 /// Read-only stops the user, not code: text set and a language chosen while
-/// read-only are shown and colored (a read-only RichEditBox refuses both from code
-/// too, unless lifted for a moment).
+/// read-only are shown and colored.
 async fn read_only_text_is_set_and_colored(ui: Ui) -> Result<()> {
     let window = ui.window("code editor", 480.0, 320.0)?;
     let editor = CodeEditor::new(&ui)?;

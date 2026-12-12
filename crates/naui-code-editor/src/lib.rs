@@ -4,8 +4,8 @@
 //!
 //! | macOS | Linux | Windows | Web |
 //! | --- | --- | --- | --- |
-//! | `NSTextView` | `GtkSourceView` (GtkSourceView 5) | `RichEditBox` (WinUI 3) | `<textarea>` |
-//! | colored by this crate | colored by GtkSourceView | colored by this crate | no colors |
+//! | `NSTextView` | `GtkSourceView` (GtkSourceView 5) | `TextBox` (WinUI 3) | `<textarea>` |
+//! | colored by this crate | colored by GtkSourceView | no colors yet | no colors |
 //!
 //! ```no_run
 //! use naui::Settings;
@@ -38,14 +38,18 @@
 //!
 //! # Highlighting
 //!
-//! On macOS and Windows the colors are worked out in this crate by
+//! On macOS the colors are worked out in this crate by
 //! [syntect](https://crates.io/crates/syntect) with the Sublime Text grammars it
 //! bundles (about 75 languages), sorted into comments, strings, keywords, constants,
-//! types, functions and attributes, and painted in the platform's colors for the
+//! types, functions and attributes, and painted in the system's colors for the
 //! light or dark appearance. Only the lines a change reaches are colored again. On
 //! Linux GtkSourceView colors the text with its own grammars and its style scheme
 //! for the light or dark appearance. A `<textarea>` cannot show colors, so the Web
 //! shows plain text.
+//!
+//! Windows shows plain text too, for now. WinUI 3's `RichEditBox` can show colors,
+//! but it records each change of color in the undo history as it does typing, with
+//! no way to stop that, so undo would take back the colors before the text.
 //!
 //! The two sets of grammars differ a little: a language one of them does not know is
 //! shown as plain text there.
@@ -60,7 +64,8 @@ use std::rc::Rc;
 
 use naui::{AsWidget, NativeHost, Result, Sizing, Ui, Widget};
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+// 色を自前で決めるのは macOS だけ。単体テストはどこでも走らせる。
+#[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
 mod highlight;
 
 #[cfg(target_os = "macos")]
@@ -92,9 +97,9 @@ mod platform;
 /// view it has no size of its own; it starts filling its parent and at least 120 by
 /// 80 pixels.
 ///
-/// It keeps coloring and [`on_change`](Self::on_change) keeps being called when the
-/// `CodeEditor` is dropped, as long as it is in a window: the platform's view holds
-/// what it needs. Clones share the same view.
+/// It keeps coloring (where it colors) and [`on_change`](Self::on_change) keeps being
+/// called when the `CodeEditor` is dropped, as long as it is in a window: the
+/// platform's view holds what it needs. Clones share the same view.
 #[derive(Clone)]
 pub struct CodeEditor {
     host: NativeHost,
@@ -141,8 +146,8 @@ impl CodeEditor {
 
     /// Picks the grammar to color the text with, by a file extension (`"rs"`), a file
     /// name (`"main.rs"`, `"Makefile"`) or the language's name (`"Rust"`,
-    /// `"python"`). `None`, or a language not known, shows plain text. The Web shows
-    /// plain text whatever the language.
+    /// `"python"`). `None`, or a language not known, shows plain text. Windows (for
+    /// now) and the Web show plain text whatever the language.
     pub fn set_language(&self, language: Option<&str>) {
         self.inner.set_language(language);
     }

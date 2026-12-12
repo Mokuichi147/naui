@@ -172,26 +172,23 @@ distributed.
       and each platform's own text view, not on an editor running in the
       WebView: GtkSourceView 5 on Linux (`sourceview5` 0.9, which pairs with
       naui's gtk4 0.9), `NSTextView` with colors set on its text storage on
-      macOS, `RichEditBox` on Windows and a `<textarea>` without colors on the
-      Web. Like the WebView, its API is what all four share: the text, a change
+      macOS, a `TextBox` on Windows and a `<textarea>` on the Web, both without
+      colors for now. Like the WebView, its API is what all four share: the text, a change
       handler, read-only and the language, picked by a file extension, a file
       name or the language's name. The highlighter is syntect with the Sublime
       Text grammars it bundles, read through fancy-regex: pure Rust, so nothing
-      in C to build, and it builds for wasm too (the Web leaves it out, since a
-      `<textarea>` shows no colors). It keeps the parser's state at the start of
-      each line, so a change colors again only the lines it reaches. Its scopes
-      are sorted into seven kinds, painted in AppKit's system colors on macOS
-      and in a light and a dark palette on Windows; GtkSourceView colors with
-      its own grammars and an Adwaita style scheme. `RichEditBox` is projected
-      by hand in the crate, as `WebView2` is in naui-webview: the control's
-      factory, properties and three events, and from `Microsoft.UI.Text` the
-      document, a range, the selection and a character format, a few members
-      each. Format changes go into a rich edit's undo history, so the colors are
-      set with undo suspended through the Text Object Model's `ITextDocument`
-      (`Undo(tomSuspend)`) where the document answers for it; whether WinUI 3's
-      does is to be checked on a real device (the crate's undo test tells).
-      Line numbers, the tab width and other editor settings are left for later,
-      as is the look of the Windows editor, to be checked on a real device.
+      in C to build, and it builds for wasm too. It keeps the parser's state at
+      the start of each line, so a change colors again only the lines it
+      reaches. Its scopes are sorted into seven kinds, painted in AppKit's
+      system colors on macOS; GtkSourceView colors with its own grammars and an
+      Adwaita style scheme. Windows was first built on `RichEditBox`, colored
+      the same way, but a rich edit records each change of format in its undo
+      history, and on a real device WinUI 3's document answered neither the
+      Text Object Model's `ITextDocument` (whose `Undo(tomSuspend)` stops the
+      recording) nor a lower `UndoLimit`: Ctrl+Z took back colors and hardly
+      any text. So Windows uses a plain `TextBox` (Consolas, no wrapping, Tab
+      typed in) and shows no colors, which is left for later along with line
+      numbers, the tab width and the other editor settings.
 - [x] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
       resized cannot show it: the cursor over a `Canvas` stays the arrow.
       `NSCursor` with cursor rects, `gtk_widget_set_cursor` and CSS `cursor`

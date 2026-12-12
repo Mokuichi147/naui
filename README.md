@@ -154,7 +154,7 @@ The guides below are currently written in Japanese.
 - [naui-charts](crates/naui-charts): line, bar and scatter charts drawn on `Canvas`, readable in light and dark ([`examples/charts`](examples/charts))
 - [naui-markdown](crates/naui-markdown): Markdown shown with native labels, stacks and grids, following an editor as it changes ([`examples/markdown`](examples/markdown))
 - [naui-webview](crates/naui-webview): a web view on `NativeHost` (WKWebView, WebKitGTK, WebView2, `<iframe>`) ([`examples/webview`](examples/webview))
-- [naui-code-editor](crates/naui-code-editor): a code editor on `NativeHost` (NSTextView, GtkSourceView, RichEditBox, `<textarea>`) with syntax highlighting ([`examples/code-editor`](examples/code-editor))
+- [naui-code-editor](crates/naui-code-editor): a code editor on `NativeHost` (NSTextView, GtkSourceView, TextBox, `<textarea>`) with syntax highlighting on macOS and Linux ([`examples/code-editor`](examples/code-editor))
 - [naui-wgpu](crates/naui-wgpu): a wgpu drawing surface placed among native widgets through `NativeHost`, for 2D and 3D drawing on the GPU ([`examples/wgpu`](examples/wgpu))
 - [Roadmap](docs/roadmap.md): missing features and priorities
 - [API reference (docs.rs)](https://docs.rs/naui)

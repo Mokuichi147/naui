@@ -37,7 +37,7 @@ crates/
   naui-charts    Line, bar and scatter charts drawn on Canvas (optional)
   naui-markdown  Markdown shown with Label, Stack and Grid (optional)
   naui-webview   A web view on NativeHost: WKWebView, WebKitGTK, WebView2, <iframe> (optional)
-  naui-code-editor  A code editor on NativeHost: NSTextView, GtkSourceView, RichEditBox, <textarea> (optional)
+  naui-code-editor  A code editor on NativeHost: NSTextView, GtkSourceView, TextBox, <textarea> (optional)
   naui-wgpu      A wgpu drawing surface placed through NativeHost (optional)
 examples/
   counter        Minimal sample
