@@ -12,7 +12,8 @@
 //! `TextChanged` comes after each change (later, not while the text is being set),
 //! for changes code makes too: the text last seen tells the user's changes from
 //! those of [`Platform::set_text`]. Tab inserts a tab, as in the other platforms'
-//! code editors, instead of moving the focus on (Shift+Tab and Ctrl+Tab still do).
+//! code editors, instead of moving the focus on. Tab with a modifier is left to the
+//! `TextBox`: Shift+Tab moves the focus back, Ctrl+Tab inserts a tab of its own.
 //!
 //! The event handlers hold the shared [`State`], which holds nothing of the control's
 //! (they take the control from the event), so the control keeps reporting when the
