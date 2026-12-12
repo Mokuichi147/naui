@@ -5,7 +5,7 @@
 //! | macOS | Linux | Windows | Web |
 //! | --- | --- | --- | --- |
 //! | `NSTextView` | `GtkSourceView` (GtkSourceView 5) | `TextBox` (WinUI 3) | `<textarea>` |
-//! | colored by this crate | colored by GtkSourceView | no colors yet | no colors |
+//! | colored by this crate | colored by GtkSourceView | colored by this crate, on a `RichEditBox` laid over it | no colors |
 //!
 //! ```no_run
 //! use naui::Settings;
@@ -38,18 +38,21 @@
 //!
 //! # Highlighting
 //!
-//! On macOS the colors are worked out in this crate by
+//! On macOS and Windows the colors are worked out in this crate by
 //! [syntect](https://crates.io/crates/syntect) with the Sublime Text grammars it
 //! bundles (about 75 languages), sorted into comments, strings, keywords, constants,
-//! types, functions and attributes, and painted in the system's colors for the
-//! light or dark appearance. Only the lines a change reaches are colored again. On
+//! types, functions and attributes, and painted for the light or dark appearance
+//! (in the system's colors on macOS, in Visual Studio Code's palettes on Windows).
+//! Only the lines a change reaches are colored again. On
 //! Linux GtkSourceView colors the text with its own grammars and its style scheme
 //! for the light or dark appearance. A `<textarea>` cannot show colors, so the Web
 //! shows plain text.
 //!
-//! Windows shows plain text too, for now. WinUI 3's `RichEditBox` can show colors,
-//! but it records each change of color in the undo history as it does typing, with
-//! no way to stop that, so undo would take back the colors before the text.
+//! On Windows the user types into a `TextBox`, and the colors are drawn by a
+//! `RichEditBox` laid over it, which takes no input. A `RichEditBox` alone records
+//! each change of color in the undo history as it does typing, with no way to stop
+//! that, so undo would take back the colors before the text; the `TextBox`'s undo
+//! is the typing alone.
 //!
 //! The two sets of grammars differ a little: a language one of them does not know is
 //! shown as plain text there.
@@ -64,8 +67,12 @@ use std::rc::Rc;
 
 use naui::{AsWidget, NativeHost, Result, Sizing, Ui, Widget};
 
-// 色を自前で決めるのは macOS だけ。単体テストはどこでも走らせる。
-#[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+// 色を自前で決めるのは macOS と Windows。単体テストはどこでも走らせる。
+#[cfg(any(
+    target_os = "macos",
+    target_os = "windows",
+    all(test, not(target_arch = "wasm32"))
+))]
 mod highlight;
 
 #[cfg(target_os = "macos")]
@@ -146,8 +153,8 @@ impl CodeEditor {
 
     /// Picks the grammar to color the text with, by a file extension (`"rs"`), a file
     /// name (`"main.rs"`, `"Makefile"`) or the language's name (`"Rust"`,
-    /// `"python"`). `None`, or a language not known, shows plain text. Windows (for
-    /// now) and the Web show plain text whatever the language.
+    /// `"python"`). `None`, or a language not known, shows plain text. The Web shows plain
+    /// text whatever the language.
     pub fn set_language(&self, language: Option<&str>) {
         self.inner.set_language(language);
     }
@@ -192,6 +199,15 @@ impl CodeEditor {
     #[doc(hidden)]
     pub fn __is_colored(&self, index: usize) -> bool {
         self.inner.is_colored(index)
+    }
+
+    /// Whether the colors are drawn on the lines the text is laid out on: Windows
+    /// draws them apart from the text, on a view laid over it. For this crate's
+    /// tests.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn __lines_line_up(&self) -> bool {
+        self.inner.lines_line_up()
     }
 
     /// The [`NativeHost`] the platform's view is placed in, to read its size or know

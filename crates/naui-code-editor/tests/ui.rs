@@ -1,5 +1,5 @@
 //! The editor on each platform's real text view: NSTextView, GtkSourceView,
-//! a WinUI 3 TextBox and a `<textarea>`.
+//! a WinUI 3 TextBox colored by a RichEditBox laid over it, and a `<textarea>`.
 //!
 //! ```sh
 //! cargo test -p naui-code-editor --test ui                                  # macOS, Linux, Windows
@@ -21,8 +21,8 @@ naui::test_cases!(
     set_text_starts_a_new_history
 );
 
-/// Whether this platform shows colors (Windows does not yet, a `<textarea>` cannot).
-const COLORS: bool = !cfg!(any(target_arch = "wasm32", target_os = "windows"));
+/// Whether this platform shows colors (a `<textarea>` cannot).
+const COLORS: bool = !cfg!(target_arch = "wasm32");
 
 /// Records each text `on_change` reports.
 fn changes(editor: &CodeEditor) -> Rc<RefCell<Vec<String>>> {

@@ -2,8 +2,9 @@
 //! CodeEditor でコードを書く小さなエディタ。
 //!
 //! CodeEditor は各環境のテキストビュー (macOS は NSTextView、Linux は GtkSourceView、
-//! Windows は TextBox、Web は `<textarea>`) で、naui の `NativeHost` の上に置かれる。
-//! 言語を選ぶと、その言語の見本を入れて色分けする (Windows はまだ、Web は色を出せない)。打つたびに
+//! Windows は TextBox に色を描く RichEditBox を重ねたもの、Web は `<textarea>`) で、
+//! naui の `NativeHost` の上に置かれる。
+//! 言語を選ぶと、その言語の見本を入れて色分けする (Web は色を出せない)。打つたびに
 //! 行数と文字数を下の行へ出す。
 
 use naui::{AsWidget, Orientation, Padding, Result, Settings, Sizing, TextColor, Ui};

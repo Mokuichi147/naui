@@ -7,7 +7,7 @@ where the view can show colors.
 | macOS | Linux | Windows | Web |
 | --- | --- | --- | --- |
 | `NSTextView` | `GtkSourceView` (GtkSourceView 5) | `TextBox` (WinUI 3) | `<textarea>` |
-| colored by this crate | colored by GtkSourceView | no colors yet | no colors |
+| colored by this crate | colored by GtkSourceView | colored by this crate, on a `RichEditBox` laid over it | no colors |
 
 ```rust,no_run
 use naui::Settings;
@@ -42,23 +42,29 @@ own. Line numbers, the tab width and other editor settings are not part of it ye
 
 ## Highlighting
 
-On macOS the colors are worked out in this crate by
+On macOS and Windows the colors are worked out in this crate by
 [syntect](https://crates.io/crates/syntect), with the Sublime Text grammars it
 bundles (about 75 languages) read through fancy-regex (pure Rust: no C to build,
 and it builds for wasm too). Its scopes are sorted into comments, strings,
-keywords, constants, types, functions and attributes and painted in AppKit's
-system colors for the light or dark appearance. The parser's state is kept for
-the start of every line, so a change colors again only the lines it reaches.
-Nothing is colored while the IME composes.
+keywords, constants, types, functions and attributes and painted for the light or
+dark appearance: in AppKit's system colors on macOS, in Visual Studio Code's
+default palettes on Windows. The parser's state is kept for the start of every
+line, so a change colors again only the lines it reaches. On macOS nothing is
+colored while the IME composes.
 
 On Linux GtkSourceView colors the text with its own grammars and its `Adwaita` or
 `Adwaita-dark` style scheme, following libadwaita's light or dark style. A
 `<textarea>` cannot show colors, so the Web shows plain text.
 
-Windows shows plain text too, for now. WinUI 3's `RichEditBox` can show colors,
-but it records each change of color in the undo history as it does typing, with
-no way to stop that, so undo would take back the colors before the text. It uses
-a `TextBox` instead, where Tab types a tab.
+On Windows the user types into a `TextBox`, where Tab types a tab, and the colors
+are drawn by a `RichEditBox` laid over it. WinUI 3's `RichEditBox` can show
+colors, but it records each change of color in the undo history as it does
+typing, with no way to stop that, so undo would take back the colors before the
+text. The `TextBox` keeps an undo history of the typing alone; it draws the
+caret, the selection and the IME's composition, and the `RichEditBox` above it,
+which takes no input, draws the text in its colors. Its text, line heights and
+scrolling follow the `TextBox`'s, so each character is drawn where the `TextBox`
+lays it out.
 
 The two sets of grammars differ a little (GtkSourceView knows TOML and
 TypeScript, for example, and syntect does not): a language one of them does not
