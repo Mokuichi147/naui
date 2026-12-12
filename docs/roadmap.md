@@ -146,7 +146,7 @@ distributed.
       is decided first. *Done: on Linux it renders offscreen and shows the
       frames as GTK textures, copied back from the GPU for now (the README of
       `naui-wgpu` gives the reasons and what a zero-copy DMA-BUF path needs).*
-- [ ] **WebView, a code editor, Markdown rendering.** Markdown can use `RichText`
+- [x] **WebView, a code editor, Markdown rendering.** Markdown can use `RichText`
       (added in v0.16.0) for inline parts and `Stack` for blocks, so it fits a
       separate crate. A WebView builds on `NativeHost` (`WKWebView`, WebKitGTK,
       WebView2, `<iframe>`), and a code editor is a separate crate too. None of
