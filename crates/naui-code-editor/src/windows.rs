@@ -31,8 +31,9 @@ use std::sync::Arc;
 use std::thread::ThreadId;
 
 use naui::{Error, NativeHost, Result, Ui};
+use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::{
-    ElementTheme, FrameworkElement, RoutedEventHandler, TextWrapping, UIElement,
+    DependencyObject, ElementTheme, FrameworkElement, RoutedEventHandler, TextWrapping, UIElement,
 };
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Color;
@@ -42,8 +43,8 @@ use crate::highlight::{find_syntax, paint_utf16, Highlighter, Kind};
 use crate::Events;
 
 use abi::{
-    ITextDocument, RichEditBox, TextCompositionEndedEventArgs, TextCompositionStartedEventArgs,
-    TomDocument,
+    FontFamily, ITextDocument, RichEditBox, TextCompositionEndedEventArgs,
+    TextCompositionStartedEventArgs, TomDocument,
 };
 
 pub(crate) struct Platform {
@@ -222,11 +223,16 @@ impl Platform {
         let _ = view.set_is_text_prediction_enabled(false);
         let _ = view.set_disabled_formatting_accelerators(u32::MAX);
         let _ = view.set_clipboard_copy_format_plain_text();
-        let document = view.document().map_err(error)?;
-        // 等幅のフォント (Windows に必ずある Consolas)。
-        if let Ok(format) = document.get_default_character_format() {
-            let _ = format.set_name(&HSTRING::from("Consolas"));
-            let _ = document.set_default_character_format(&format);
+        // 等幅のフォント (Windows に必ずある Consolas)。文書の既定の書式に名前を
+        // 入れても、テンプレートが当たるときにコントロールの FontFamily で上書き
+        // されるので、コントロールの側に指定する。
+        if let (Ok(property), Ok(font)) = (
+            Control::FontFamilyProperty(),
+            FontFamily::new(&HSTRING::from("Consolas")),
+        ) {
+            let _ = view
+                .cast::<DependencyObject>()
+                .and_then(|object| object.SetValue(&property, &font));
         }
 
         let element: FrameworkElement = view.cast().map_err(error)?;
@@ -708,6 +714,62 @@ mod abi {
         ITextCompositionEndedEventArgs,
         "Microsoft.UI.Xaml.Controls.TextCompositionEndedEventArgs"
     );
+
+    // ------------------------------------------------- Microsoft.UI.Xaml.Media
+
+    interface!(
+        IFontFamily,
+        IFontFamily_Vtbl,
+        0x18fa5bc1_7294_527c_bb02_b213e0b3a2a3
+    );
+
+    #[repr(C)]
+    pub struct IFontFamily_Vtbl {
+        pub base__: IInspectable_Vtbl,
+    }
+
+    interface!(
+        IFontFamilyFactory,
+        IFontFamilyFactory_Vtbl,
+        0x61b88a77_d0f9_5e9e_8c28_eda01fede22e
+    );
+
+    #[repr(C)]
+    pub struct IFontFamilyFactory_Vtbl {
+        pub base__: IInspectable_Vtbl,
+        CreateInstanceWithName: unsafe extern "system" fn(
+            *mut c_void,
+            *mut c_void,
+            *mut c_void,
+            *mut *mut c_void,
+            *mut *mut c_void,
+        ) -> HRESULT,
+    }
+
+    class!(
+        FontFamily,
+        IFontFamily,
+        "Microsoft.UI.Xaml.Media.FontFamily"
+    );
+
+    impl FontFamily {
+        pub fn new(name: &HSTRING) -> Result<FontFamily> {
+            let factory = windows_core::factory::<FontFamily, IFontFamilyFactory>()?;
+            unsafe {
+                let mut inner = core::ptr::null_mut();
+                let mut result = core::ptr::null_mut();
+                (factory.vtable().CreateInstanceWithName)(
+                    factory.as_raw(),
+                    core::mem::transmute_copy(name),
+                    core::ptr::null_mut(),
+                    &mut inner,
+                    &mut result,
+                )
+                .ok()?;
+                Type::from_abi(result)
+            }
+        }
+    }
 
     // ------------------------------------------------------- Microsoft.UI.Text
 
