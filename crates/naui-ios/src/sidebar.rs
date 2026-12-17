@@ -459,6 +459,11 @@ impl Sidebar {
     /// The selected item stays selected (without notifying) if the same running number
     /// can still be selected.
     pub fn set_sections(&self, sections: &[SidebarSection]) {
+        // 開いているメニューは前の項目の番号を持つので、閉じて捨てる。
+        let open = self.0.menu.borrow_mut().take();
+        if let Some(menu) = open {
+            menu.close();
+        }
         *self.0.sections.borrow_mut() = sections.to_vec();
         let keep = self
             .0
