@@ -7,45 +7,45 @@ that shape are covered in
 
 ## Platform differences at a glance
 
-| Item | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Weights of `Grid`'s `Track::Fill` | Works | Works (with one exception, see [macOS](#macos)) | Works | Works |
-| Stacking in the same `Grid` cell | Possible | Only the last placed one remains | Possible | Possible |
-| Dragging `Table` column widths | Possible (the cursor does not change) | Possible | Possible | Not possible |
-| `EditableComboBox` narrowing options by typed text | No | No (only prefix completion) | No | The browser narrows |
-| Where `Toolbar` goes | Right of the title | Title bar (the title text is hidden) | Left side of the header bar | Start of the window |
-| Where `MenuBar` goes | Below the title bar | The app's menu | Below the header bar | Start of the window |
-| `Dialog::open` and `PopupMenu::open_at` | Return immediately | Do not return until closed | Return immediately | Return immediately |
-| Where `Sheet`'s buttons go | The dialog's button row (primary on the left) | Bottom right (primary on the right), secondary at the bottom left | The header bar: cancel at the start, primary at the end | Bottom right (primary on the right) |
-| Window position (`position` / `set_position`) | Possible | Possible | Not possible | Not possible |
-| Restoring a saved window (`set_placement`) | Size, position and state | Size, position and state | Size and state | Size only (fullscreen needs a user action) |
-| Maximizing and minimizing | Possible | Possible | Possible (minimizing cannot be detected on Wayland) | Not possible |
-| Full screen | Possible | Possible | Possible | Only from within a user action |
-| `Sender::send` from `std::thread::spawn` | Possible | Possible | Possible | Not possible (no threads) |
-| Where dragged `List` rows will land | The rows open a gap | A line between the rows | A line in the accent color | A line in the `Highlight` system color |
-| Scrolling while dragging `List` rows near the edge | No | Yes | No | As the browser does |
-| Moving `List` rows with the keyboard | Alt + Shift + Up / Down (`ListView`'s own) | No | No | No |
-| What a dropped file carries (`on_file_drop`) | The absolute path | The absolute path | The absolute path (local files only) | A `blob:` URL, no path |
-| Looks of `ButtonRole` | Only `Primary` (accent) | `Primary` (accent), `Destructive` (red text, macOS 26 and later) | Both (`suggested-action` / `destructive-action`) | Neither (only `data-naui-role` is written) |
-| `AdaptivePanes` switching to one pane | `TwoPaneView` decides, below the breakpoint, with no slack | naui decides, with 8 px of slack | naui decides, with 8 px of slack (slides between the panes) | naui decides, with 8 px of slack |
-| `Label` holding links | Selectable as asked | Always selectable | Selectable as asked | Selectable as asked |
-| Where `Group`'s heading goes | Above the card | On the frame's top edge | On the frame's top edge | On the frame's top edge (`<legend>`) |
-| Images written to the clipboard (`set_image`) | PNG (and a bitmap without transparency for apps that read no PNG), kept after the app quits | PNG and TIFF, kept after the app quits | Offered by the app while it runs (unless a clipboard manager keeps it) | `image/png` only, inside a user action (Firefox 127 and later) |
-| Where a `Toast` appears (`ToastPosition`) | Any of the six | Any of the six | Always the bottom center | Any of the six |
-| Where a `Toast`'s second and later action buttons go | A row below the text | Next to the first, after the text | Next to the first, after the text | Next to the first, after the text |
-| A `Flow` child wider than the flow | Keeps its width and is cut off, unless it has `Fill` on the width | Keeps its width and is cut off, unless it has `Fill` on the width | Narrowed to the flow, down to its minimum | Narrowed to the flow, down to its `min-content` width |
-| `Calendar`'s days outside `set_range` | Not shown | Dimmed; clicking one selects the nearest end (notified) | Look selectable; naui moves the selection back to the end (notified) | Disabled buttons |
-| `Calendar`'s month arrows | Only show another month | Only show another month (`●` shows today's month without selecting today) | Also select a day in that month (notified) | Only show another month |
-| `Spinner`'s look and default size | A ring, 32 × 32 | Spokes, 32 × 32 | A ring, 16 × 16 (grows with the space up to 64 × 64) | A bar (indeterminate `<progress>`) |
-| When a `NativeHost` counts as in a window (`on_attach`) | When XAML loads it (once the window is shown), until it unloads it (also when the window is closed) | Once in the window's view tree, still after the window is closed | Once in the window's widget tree, still after the window is closed | Once in the page (reported in a microtask), still after the window is closed |
-| A view with a parent passed to a `NativeHost` | Refused (`false`) | Moved | Refused (`false`) | Moved |
-| Desktop notifications under `cargo run` | Shown (naui registers the app's identity under the current user) | Not shown: every method passes `Err` (needs a `.app`) | Not shown on GNOME without `<app_id>.desktop` installed, and the app is not told; shown on KDE and others | Needs `https:` or localhost |
-| Asking for permission to show desktop notifications | Never asked (a switch in Settings) | Asked once | Never asked, and whether they are off cannot be read | Asked once, only inside a user action |
-| A click on a desktop notification | Reaches `on_activate`, also when it launched the app; nothing comes forward | Brings the app forward; also arrives when it launched the app | Reaches `on_activate` while the app runs; nothing comes forward | Brings the page back and closes the notification |
-| `CursorShape::Grab` / `Grabbing` on a `Canvas` | The four-way arrow (WinUI has no hand) | An open / closed hand | An open / closed hand | An open / closed hand |
-| The diagonal `CursorShape`s on a `Canvas` | Diagonal arrows | Diagonal arrows (macOS 15 and later; the arrow before) | Diagonal arrows | Diagonal arrows |
-| Single instance (`Settings::single_instance`) | `AppInstance` | Always for a `.app` (LaunchServices), never for a bare executable | `GApplication` on the session bus | None |
-| Files and URLs to open (`Ui::on_open`) | Command line, MSIX activations, later launches | `application:openURLs:` (`.app`), command line | Later launches, `open` signal (D-Bus activation), command line | Never |
+| Item | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Weights of `Grid`'s `Track::Fill` | Works | Works (with one exception, see [macOS](#macos)) | Works | Works | Works |
+| Stacking in the same `Grid` cell | Possible | Only the last placed one remains | Possible | Possible | Possible |
+| Dragging `Table` column widths | Possible (the cursor does not change) | Possible | Possible | Possible | Not possible |
+| `EditableComboBox` narrowing options by typed text | No | No (only prefix completion) | No | No | The browser narrows |
+| Where `Toolbar` goes | Right of the title | Title bar (the title text is hidden) | The navigation bar, or along the bottom edge when there are more items than fit | Left side of the header bar | Start of the window |
+| Where `MenuBar` goes | Below the title bar | The app's menu | A menu button in the navigation bar, and the system's menu bar on iPad | Below the header bar | Start of the window |
+| `Dialog::open` and `PopupMenu::open_at` | Return immediately | Do not return until closed | Return immediately | Return immediately | Return immediately |
+| Where `Sheet`'s buttons go | The dialog's button row (primary on the left) | Bottom right (primary on the right), secondary at the bottom left | The navigation bar: cancel at the start, primary at the end; secondary in a bottom toolbar | The header bar: cancel at the start, primary at the end | Bottom right (primary on the right) |
+| Window position (`position` / `set_position`) | Possible | Possible | Not possible | Not possible | Not possible |
+| Restoring a saved window (`set_placement`) | Size, position and state | Size, position and state | Fullscreen only (the system decides the size) | Size and state | Size only (fullscreen needs a user action) |
+| Maximizing and minimizing | Possible | Possible | Not possible | Possible (minimizing cannot be detected on Wayland) | Not possible |
+| Full screen | Possible | Possible | Possible (hides the bars) | Possible | Only from within a user action |
+| `Sender::send` from `std::thread::spawn` | Possible | Possible | Possible | Possible | Not possible (no threads) |
+| Where dragged `List` rows will land | The rows open a gap | A line between the rows | The rows open a gap | A line in the accent color | A line in the `Highlight` system color |
+| Scrolling while dragging `List` rows near the edge | No | Yes | Yes | No | As the browser does |
+| Moving `List` rows with the keyboard | Alt + Shift + Up / Down (`ListView`'s own) | No | No | No | No |
+| What a dropped file carries (`on_file_drop`) | The absolute path | The absolute path | The path of a copy in the app's temporary directory | The absolute path (local files only) | A `blob:` URL, no path |
+| Looks of `ButtonRole` | Only `Primary` (accent) | `Primary` (accent), `Destructive` (red text, macOS 26 and later) | `Primary` (filled), `Destructive` (red text) | Both (`suggested-action` / `destructive-action`) | Neither (only `data-naui-role` is written) |
+| `AdaptivePanes` switching to one pane | `TwoPaneView` decides, below the breakpoint, with no slack | naui decides, with 8 px of slack | naui decides, with 8 px of slack | naui decides, with 8 px of slack (slides between the panes) | naui decides, with 8 px of slack |
+| `Label` holding links | Selectable as asked | Always selectable | Always selectable | Selectable as asked | Selectable as asked |
+| Where `Group`'s heading goes | Above the card | On the frame's top edge | Above the frame | On the frame's top edge | On the frame's top edge (`<legend>`) |
+| Images written to the clipboard (`set_image`) | PNG (and a bitmap without transparency for apps that read no PNG), kept after the app quits | PNG and TIFF, kept after the app quits | PNG, kept after the app quits | Offered by the app while it runs (unless a clipboard manager keeps it) | `image/png` only, inside a user action (Firefox 127 and later) |
+| Where a `Toast` appears (`ToastPosition`) | Any of the six | Any of the six | Any of the six | Always the bottom center | Any of the six |
+| Where a `Toast`'s second and later action buttons go | A row below the text | Next to the first, after the text | Next to the first, after the text | Next to the first, after the text | Next to the first, after the text |
+| A `Flow` child wider than the flow | Keeps its width and is cut off, unless it has `Fill` on the width | Keeps its width and is cut off, unless it has `Fill` on the width | Narrowed to the flow, down to its minimum | Narrowed to the flow, down to its minimum | Narrowed to the flow, down to its `min-content` width |
+| `Calendar`'s days outside `set_range` | Not shown | Dimmed; clicking one selects the nearest end (notified) | Dimmed; cannot be selected | Look selectable; naui moves the selection back to the end (notified) | Disabled buttons |
+| `Calendar`'s month arrows | Only show another month | Only show another month (`●` shows today's month without selecting today) | Only show another month | Also select a day in that month (notified) | Only show another month |
+| `Spinner`'s look and default size | A ring, 32 × 32 | Spokes, 32 × 32 | Spokes, 20 × 20 | A ring, 16 × 16 (grows with the space up to 64 × 64) | A bar (indeterminate `<progress>`) |
+| When a `NativeHost` counts as in a window (`on_attach`) | When XAML loads it (once the window is shown), until it unloads it (also when the window is closed) | Once in the window's view tree, still after the window is closed | Once in the window's view tree (`didMoveToWindow`) | Once in the window's widget tree, still after the window is closed | Once in the page (reported in a microtask), still after the window is closed |
+| A view with a parent passed to a `NativeHost` | Refused (`false`) | Moved | Moved | Refused (`false`) | Moved |
+| Desktop notifications under `cargo run` | Shown (naui registers the app's identity under the current user) | Not shown: every method passes `Err` (needs a `.app`) | Possible (the runner of this repository makes an `.app`) | Not shown on GNOME without `<app_id>.desktop` installed, and the app is not told; shown on KDE and others | Needs `https:` or localhost |
+| Asking for permission to show desktop notifications | Never asked (a switch in Settings) | Asked once | Asked once | Never asked, and whether they are off cannot be read | Asked once, only inside a user action |
+| A click on a desktop notification | Reaches `on_activate`, also when it launched the app; nothing comes forward | Brings the app forward; also arrives when it launched the app | Brings the app forward; also arrives when it launched the app | Reaches `on_activate` while the app runs; nothing comes forward | Brings the page back and closes the notification |
+| `CursorShape::Grab` / `Grabbing` on a `Canvas` | The four-way arrow (WinUI has no hand) | An open / closed hand | The round pointer (iPadOS has no hand) | An open / closed hand | An open / closed hand |
+| The diagonal `CursorShape`s on a `Canvas` | Diagonal arrows | Diagonal arrows (macOS 15 and later; the arrow before) | Diagonal arrows around a dot | Diagonal arrows | Diagonal arrows |
+| Single instance (`Settings::single_instance`) | `AppInstance` | Always for a `.app` (LaunchServices), never for a bare executable | Always (the system) | `GApplication` on the session bus | None |
+| Files and URLs to open (`Ui::on_open`) | Command line, MSIX activations, later launches | `application:openURLs:` (`.app`), command line | `scene:openURLContexts:`, for the types and schemes in `Info.plist` | Later launches, `open` signal (D-Bus activation), command line | Never |
 
 ## Common
 
@@ -132,7 +132,7 @@ that shape are covered in
   (`GtkViewport` gives the content its natural width). On the Web the content's
   column is the visible width as long as the longest word fits, so it wraps there
   (read from the CSS, not checked in a browser). Windows and macOS have not been
-  checked. The default (horizontal `Never`, vertical `Auto`, the same on all four)
+  checked. The default (horizontal `Never`, vertical `Auto`, the same everywhere)
   wraps at the visible width everywhere, so keep it for paragraphs of text.
 - `SplitView` has only two panes and one divider. To split into three or more,
   nest them. There is no setting to collapse a pane (hide it at width 0).
@@ -161,7 +161,7 @@ that shape are covered in
   `set_item_checked`) and no icons in items. `PopupMenu` items show no shortcuts.
 - A `MenuItem`'s `Shortcut` is either **the primary modifier key + one
   alphanumeric character** (the primary modifier is ⌘ on macOS and Ctrl on the
-  other three platforms) or **a function key from F1 to F24**, on its own or with
+  other platforms) or **a function key from F1 to F24**, on its own or with
   modifiers. Symbol keys and named keys (Delete, the arrow keys and so on) cannot
   be given to a menu item (windows and widgets take the named keys). Some function keys reach the OS or the browser first: macOS assigns
   F11 to Show Desktop by default and laptops may need fn, and browsers may keep F11
@@ -283,16 +283,19 @@ that shape are covered in
 - `Canvas` pointer notifications carry the modifier keys held at the time of each
   event (`PointerEvent::modifiers`), not those held when the drag began. On macOS
   a Ctrl-click on a `Canvas` arrives as the primary button with `control` set, not
-  as a secondary click. Trackpad pinches do not arrive as zooming (on the Web,
-  Chromium-based browsers and Firefox deliver them to `on_wheel` as wheel events
-  with Ctrl). The amount per wheel notch is normalized to `WHEEL_STEP`, but when a
-  browser on the Web passes pixels, the browser's amount is kept.
+  as a secondary click. Pinches have no event of their own. On iOS they arrive at
+  `on_wheel` as wheel events with ⌘, and dragging two fingers as a drag with the
+  middle button; on the Web, Chromium-based browsers and Firefox deliver trackpad
+  pinches as wheel events with Ctrl. Elsewhere trackpad pinches do not arrive, and
+  pinches on a touch screen arrive on no platform but iOS. The amount per wheel
+  notch is normalized to `WHEEL_STEP`, but when a browser on the Web passes pixels,
+  the browser's amount is kept.
 - `Canvas` is not told when the pointer leaves it: moves arrive only while the
   pointer is over it (or during a drag). `naui-charts` takes the tooltip away when
   the pointer moves off the plot, so after a quick move straight off the plot's
   top or right edge, where the margin is narrow, the tooltip can stay until the
   pointer comes back.
-- `Canvas::set_cursor` takes only the shapes all four platforms name
+- `Canvas::set_cursor` takes only the shapes all the platforms name
   (`CursorShape`): no help, wait, zoom, copy or custom image cursors. The shape
   applies to the whole surface; to show different shapes over different parts,
   call it again from `on_pointer` as the pointer moves. It shows while the pointer
@@ -344,7 +347,7 @@ that shape are covered in
   in its own key receiver, not registered as WinUI's `KeyboardAccelerator`, a
   `GtkShortcutController` or AppKit's key equivalents, so that the scope (the
   focus inside the widget) and the order (the focus outward, the window, then the
-  menu bar) are the same on all four. In return, **screen readers do not announce
+  menu bar) are the same everywhere. In return, **screen readers do not announce
   them**, and they show nowhere on screen; put the key in a tooltip or label
   (`Shortcut::label`) where it matters.
 - A shortcut cannot be a symbol key (`/`, `+`, `[` and so on: which key types them
@@ -437,7 +440,7 @@ that shape are covered in
   task (call `Task::cancel` to stop it).
 - A panic inside a receiving closure or future only stops that piece on the spot;
   the app does not unwind. Unwinding across the WinRT / GLib / libdispatch
-  boundaries is not possible, so all four platforms behave this way (the panic
+  boundaries is not possible, so all the platforms behave this way (the panic
   message goes to standard error as usual). With `panic = "abort"` it cannot be
   caught.
 
@@ -750,6 +753,84 @@ that shape are covered in
   `isZoomed` without going through `zoom:`), there is no known place to return to,
   so the visible frame is read and written as is.
 
+## iOS
+
+iOS and iPadOS 17 or later. It has been checked on an iPhone 13 Pro (iOS 27.2) and in
+the iOS Simulator (iPhone and iPad, iOS 26.5), not on older versions. CI uses the
+simulator only. Link with `IPHONEOS_DEPLOYMENT_TARGET` set to 17.0, or the app ends as it
+starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
+
+### Layout
+
+- `Stack`, `Grid`, `Flow`, `Scroll` and `SplitView` place their children themselves
+  (an **exception** to "no layout calculation on the Rust side"), because UIKit has
+  no grid and `UIStackView` has no weights. Controls are asked for their size with
+  `sizeThatFits:` ([construction](widgets.md#ios-construction)).
+- Content has the width of the screen. A row of controls meant for a desktop window
+  is wider than an iPhone held upright: labels and button titles are cut short with
+  an ellipsis, and children with a `Fixed` width overflow the row. Use
+  `Stack::set_breakpoint`, `Flow` or `AdaptivePanes` for such rows.
+- Without `set_spacing`, `Stack`, `Grid` and `Flow` leave no gap, as on Windows, Linux
+  and the Web. On macOS `NSStackView` and `NSGridView` bring gaps of their own (8 and 6).
+- The content stays inside the safe area and above the on-screen keyboard. naui does
+  not tell the app how large either is.
+
+### Widgets
+
+- A `naui-charts` chart zooms with a pinch, but fingers cannot move it along `x`
+  afterwards: that takes a sideways scroll of a mouse or trackpad. If the first finger
+  has already moved when the second one lands, the range it dragged over is zoomed
+  into first.
+- **A `Label` holding links is selectable**, whatever `set_selectable` says, as on
+  macOS.
+- `Checkbox` and `RadioGroup` are `UIButton`s with the system's symbols, because
+  UIKit has neither control.
+- A `ProgressBar` that is indeterminate shows a spinner in place of the bar.
+- UIKit reads no SVG, so an `Image` has WebKit draw it, in a `WKWebView` of its own. It
+  appears a moment later than other images, and each one costs the memory of a web view,
+  so prefer PNG for many small icons. Compressed `.svgz` files are not shown.
+- `Image` loads remote URLs synchronously, so local files are recommended.
+- Plain `http:` addresses (`Image`, `Video`, `naui-webview`) are refused by App
+  Transport Security unless the app's `Info.plist` makes an exception.
+- Tooltips and `Canvas` pointer shapes show only to a trackpad or mouse.
+- The **on-screen keyboard** sends edits to the text, not keys. `on_key_down` and
+  `on_shortcut` receive those that a key would make in a naui field: a character, Enter,
+  Space and Backspace. Backspace in an empty field, pasted, dictated and autocorrected
+  text, and Shift with Enter do not arrive. Deleting a selection from the edit menu
+  arrives as Backspace. A hardware keyboard sends every key. While an IME composes, the
+  on-screen keyboard's characters and Backspace arrive, unlike on the other platforms
+  (kana are typed while composing), but not the key that confirms the composition.
+- **UIKit's own strings** (the calendar of a `DatePicker`, the edit menu) follow the
+  languages the app's `Info.plist` lists, and are in English without them
+  ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
+- `ui.dialog` with a widget (`Dialog::set_child`) is shown as a sheet, because
+  `UIAlertController` has no public place for a view.
+- A row's menu (`List::on_context_menu`) must be opened before the closure returns:
+  UIKit then shows it as the row's own menu. One opened later, with the finger still
+  down, may not appear.
+- In a `List` with single selection and `on_row_activate`, one tap both selects and
+  activates the row. With multiple selection a double tap activates it.
+- A `Table` scrolls sideways when its columns need more width than there is.
+- `FileSaver` ignores file types after the first. `FilePicker` and `on_file_drop`
+  hand over **copies** of the files (a picked folder is the folder itself), so writing
+  to a path does not change the original.
+
+### Window
+
+- **An app has one window, which fills the screen** (or the size the user gave it on
+  iPad). Windows shown while it is there are presented on top of it as sheets.
+- `set_position`, `WindowState::Maximized`, `WindowState::Minimized` and
+  `set_resizable` have no effect; `position` is always `None`. `set_size` works only
+  for windows after the first, and on iPad.
+- A `Sidebar` sits beside the content on iPad. On an iPhone, and where the window is
+  narrower than about 640, UIKit shows the list and the content one at a time or hides
+  the list, whatever `set_auto_collapse` says. Before iOS 26 it hides the list earlier.
+- `run` does not return: `UIApplicationMain` ends only with the process. Put what must
+  happen at the end in the app's own callbacks.
+- `naui::ios` has no `run_for_test`, which the other backends offer: UIKit makes views
+  only while the app is running. Tests use `naui::testing`.
+- `Ui::quit` ends the process (`exit`). Apple asks apps not to offer a way to quit.
+
 ## Linux
 
 ### Layout
@@ -958,7 +1039,7 @@ that shape are covered in
 
 - **wasm has no threads.** `std::thread::spawn` cannot be used, so put the side
   that sends to a `Sender` inside a future run with `Tasks::spawn`. The `Tasks` API
-  itself is the same on all four platforms, so no `cfg` branching is needed, but
+  itself is the same on every platform, so no `cfg` branching is needed, but
   **code that includes `std::thread::spawn` does not run on the Web as is**.
 - For the same reason, naui-app's `Effect::thread` cannot start on the Web and is
   reported as a failure. Use `Effect::spawn`, or `Effect::channel` with a sending side

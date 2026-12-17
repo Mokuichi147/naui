@@ -1,6 +1,6 @@
 # signup
 
-A sign-up form whose UI is tested on all four platforms with `naui::testing`.
+A sign-up form whose UI is tested on every platform with `naui::testing`.
 
 ```sh
 cargo run -p signup

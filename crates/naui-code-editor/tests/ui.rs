@@ -1,8 +1,9 @@
-//! The editor on each platform's real text view: NSTextView, GtkSourceView,
+//! The editor on each platform's real text view: NSTextView, UITextView, GtkSourceView,
 //! a WinUI 3 TextBox colored by a RichEditBox laid over it, and a `<textarea>`.
 //!
 //! ```sh
 //! cargo test -p naui-code-editor --test ui                                  # macOS, Linux, Windows
+//! cargo test -p naui-code-editor --test ui --target aarch64-apple-ios-sim   # iOS, in the simulator
 //! cargo test -p naui-code-editor --test ui --target wasm32-unknown-unknown  # the Web, in a browser
 //! ```
 

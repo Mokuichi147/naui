@@ -1,7 +1,7 @@
 use naui::{
     Button, Calendar, Color, ColorPicker, DatePicker, DatePickerMode, DateTime, EditableComboBox,
-    EventResponse, Key, KeyEvent, Label, Length, NumberInput, PasswordInput, Result, SearchInput,
-    Sizing, Stack, TextArea, TextInput, Time, TimePicker, Ui, Widget,
+    EventResponse, Flow, Key, KeyEvent, Label, Length, NumberInput, PasswordInput, Result,
+    SearchInput, Sizing, Stack, TextArea, TextInput, Time, TimePicker, Ui, Widget,
 };
 
 use crate::parts::{self, Disabler, Form, Notice};
@@ -14,7 +14,7 @@ fn show_total(count: &NumberInput, price: &NumberInput, status: &Label) {
 /// 選べる範囲の両端を、ウィジェットの左右に置いた行。
 ///
 /// 「下限 ≤ [ウィジェット] ≤ 上限」と並べ、範囲を説明の文ではなく並びで見せる。
-fn bounded(ui: &Ui, low: &str, widget: &dyn Widget, high: &str) -> Result<Stack> {
+fn bounded(ui: &Ui, low: &str, widget: &dyn Widget, high: &str) -> Result<Flow> {
     let row = parts::row(ui)?;
     row.append(&ui.label(&format!("{low} ≤"))?);
     row.append(widget);
@@ -32,8 +32,8 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
     let pane = parts::pane(ui)?;
     // 画面全体に効く操作は、画面の先頭の 1 行にまとめる。
     let header = parts::row(ui)?;
-    header.set_spacing(16.0);
-    let disabler = Disabler::new(ui, &header)?;
+    header.set_spacing(16.0, 8.0);
+    let disabler = Disabler::new(ui, |toggle| header.append(toggle))?;
     // 押したときの処理は、戻す先の欄をすべて作ってから付ける。
     let clear = ui.button("Reset all fields")?;
     disabler.add(&clear, Button::set_enabled);
@@ -86,7 +86,7 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
 
     // 打った文字が伏せ字になる 1 行入力。API は TextInput と同じ。
     // 実際のログインフォームに近い見え方にするため、幅を決めて置く。
-    let password_width = Sizing::new().width(Length::Fixed(200.0));
+    let password_width = Sizing::fill_width().max_width(200.0);
     let password_status = parts::readout(ui, "")?;
     let password = ui.password_input()?;
     disabler.add(&password, PasswordInput::set_enabled);
@@ -126,6 +126,8 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
         move |_| describe_password()
     });
     let passwords = parts::row(ui)?;
+    // 2 欄 (200 ずつ) と間の 8 まで。それより広げると、欄の間が空いてしまう。
+    passwords.set_sizing(Sizing::fill_width().max_width(408.0));
     passwords.append(&password);
     passwords.append(&confirm);
     form.row_with(ui, "PasswordInput", &passwords, &password_status)?;
@@ -136,7 +138,7 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
     let search = ui.search_input()?;
     disabler.add(&search, SearchInput::set_enabled);
     search.set_placeholder("Search fruit");
-    search.set_sizing(Sizing::new().width(Length::Fixed(240.0)));
+    search.set_sizing(Sizing::fill_width().max_width(240.0));
     let describe_search = {
         let search = search.downgrade();
         let search_status = search_status.clone();
@@ -188,7 +190,7 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
     city.set_items(&["Tokyo", "Osaka", "Sapporo", "Fukuoka", "Naha"]);
     city.set_placeholder("City");
     // 入力欄なので、中身に合わせた幅を持たない。ここで決めておく。
-    city.set_sizing(Sizing::new().width(Length::Fixed(240.0)));
+    city.set_sizing(Sizing::fill_width().max_width(240.0));
     city.on_change({
         let notice = notice.clone();
         let city = city.downgrade();

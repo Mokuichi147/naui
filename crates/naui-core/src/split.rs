@@ -8,7 +8,7 @@
 /// The initial divider position (size of the start side, logical pixels).
 ///
 /// A freshly created `SplitView` starts at this position. So that it looks the same
-/// on all four platforms, naui decides it instead of leaving it to each platform's
+/// on every platform, naui decides it instead of leaving it to each platform's
 /// default (the content's natural size or an even split).
 pub const DEFAULT_SPLIT_POSITION: f64 = 200.0;
 

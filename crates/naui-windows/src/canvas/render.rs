@@ -895,7 +895,7 @@ fn layer_parameters(mask: ID2D1Geometry) -> D2D1_LAYER_PARAMETERS1 {
 }
 
 /// A gradient brush. Colors interpolate in sRGB (`GAMMA_2_2`) and the ends carry on
-/// (`CLAMP`), as on the other three platforms.
+/// (`CLAMP`), as on the other platforms.
 fn gradient_brush(
     context: &ID2D1DeviceContext,
     gradient: &Gradient,
@@ -1280,7 +1280,7 @@ pub(super) trait FigureSink {
 /// Direct2D needs every figure opened at a point and ended, while a `Path` (like the
 /// other platforms' 2D APIs) only marks where subpaths start. A line or curve right
 /// after `Close` starts a new figure at the point the closed one began, as on the other
-/// three platforms.
+/// platforms.
 pub(super) fn replay(path: &Path, sink: &mut impl FigureSink) {
     let mut open = false;
     let mut start = Point::new(0.0, 0.0);

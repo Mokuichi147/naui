@@ -1,6 +1,6 @@
 //! Typography (size levels and color roles).
 //!
-//! All four platforms come with "heading levels relative to body text" and "text
+//! All the platforms come with "heading levels relative to body text" and "text
 //! colors that carry meaning" as standard. naui takes **only the level and the
 //! role** and maps them to the platform's standard (the same rule as
 //! [`crate::ToolbarIcon`]). The OS decides the point sizes and the colors
@@ -18,8 +18,7 @@
 /// | `Body` | `NSFontTextStyleBody` | `BodyTextBlockStyle` | (default) | (default) |
 /// | `Caption` | `NSFontTextStyleSubheadline` | `CaptionTextBlockStyle` | `.caption` | `0.85em` |
 ///
-/// **Only the Web has no standard levels**, so naui matches the other three
-/// platforms with relative CSS values (the same treatment as label wrapping).
+/// **Only the Web has no standard levels**, so naui matches the other platforms with relative CSS values (the same treatment as label wrapping).
 /// Because they are relative, they follow the base font size set by the browser or
 /// the user.
 ///
@@ -121,7 +120,7 @@ impl TextStyle {
 /// | `Warning` | `systemOrangeColor` | `SystemFillColorCautionBrush` | `.warning` | chosen by naui |
 /// | `Danger` | `systemRedColor` | `SystemFillColorCriticalBrush` | `.error` | chosen by naui |
 ///
-/// All three native platforms take the OS's colors directly. **Only on the Web do
+/// All the native platforms take the OS's colors directly. **Only on the Web do
 /// browsers lack system colors for success, warning and danger**, so naui decides
 /// just those with `light-dark()` (the other roles use CSS system colors).
 ///

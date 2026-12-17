@@ -12,7 +12,7 @@
 //!
 //! The close button (×) is not shown (`IsClosable` is off). naui's toast disappears
 //! through three things — timeout, the action button and [`Toast::dismiss`] — and
-//! the other three platforms have no × either.
+//! the other platforms have no × either.
 //!
 //! `DispatcherQueueTimer` counts down until it disappears. Which toast is on screen
 //! and which wait is decided by [`naui_core::ToastQueue`], shared with the other

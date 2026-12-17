@@ -14,7 +14,7 @@
 //! | Divider | A transparent `Grid` overlaid on the pane's right edge (the same grab area as naui's `SplitView`) |
 //!
 //! The width of a `NavigationView`'s pane (`OpenPaneLength`) is not designed to be
-//! changed by the user, but the sidebars of the other three platforms can all be
+//! changed by the user, but the sidebars of the other platforms can all be
 //! resized with a divider. So the same 6 px transparent grab area as naui's
 //! `SplitView` is overlaid on the pane's right edge, and dragging it moves
 //! `OpenPaneLength`. The boundary line is drawn by the `NavigationView` itself, so

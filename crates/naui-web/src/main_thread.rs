@@ -1,7 +1,7 @@
 //! The way to post work from other threads to the UI thread.
 //!
 //! wasm has no threads, so "another thread" does not apply, but the promise of
-//! "always deferring" is shared by all four backends, so in the browser too one
+//! "always deferring" is shared by all the backends, so in the browser too one
 //! microtask queue hop is inserted.
 //!
 //! `js_sys::futures::spawn_local` guarantees that "even a future that returns

@@ -4,7 +4,7 @@
 //! in them.
 //!
 //! A Windows-only receptacle needed to keep naui's public API in the same shape
-//! (`impl FnMut() + 'static`) across all four backends.
+//! (`impl FnMut() + 'static`) across all the backends.
 
 use std::cell::RefCell;
 use std::thread::ThreadId;

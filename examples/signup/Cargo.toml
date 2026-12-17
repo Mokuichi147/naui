@@ -1,6 +1,6 @@
 [package]
 name = "signup"
-description = "Example of testing a naui app's UI on all four platforms with naui::testing"
+description = "Example of testing a naui app's UI on every platform with naui::testing"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

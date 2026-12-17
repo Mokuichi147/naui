@@ -1,0 +1,966 @@
+//! naui-ios の統合テスト。シミュレータの中で本物の UIKit コントロールを操作する。
+//!
+//! ```sh
+//! cargo test --target aarch64-apple-ios-sim -p naui-ios
+//! ```
+//!
+//! どの環境でも同じ約束 (通知の有無など) は `crates/naui/tests` が見る。ここでは
+//! 自前の並べ方と、UIKit の部品へどう写したかを測る。
+
+#[cfg(not(target_os = "ios"))]
+fn main() {}
+
+#[cfg(target_os = "ios")]
+fn main() {
+    ios::main();
+}
+
+#[cfg(target_os = "ios")]
+mod ios {
+    use std::cell::{Cell, RefCell};
+    use std::future::Future;
+    use std::io::Write;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::pin::Pin;
+    use std::rc::Rc;
+    use std::task::Poll;
+    use std::time::Duration;
+
+    use naui_core::{
+        Align, Breakpoint, EventResponse, GridCell, Key, KeyEvent, Length, MenuItem, MenuSpec,
+        Modifiers, Orientation, Padding, Result, Shortcut, SidebarItem, SidebarSection, Sizing,
+        ToolbarIcon, ToolbarItem, Track,
+    };
+    use naui_ios::{Ui, Widget, Window};
+    use objc2::{msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_core_foundation::CGPoint;
+    use objc2_foundation::NSIndexPath;
+    use objc2_ui_kit::NSIndexPathUIKitAdditions as _;
+
+    type Case = (
+        &'static str,
+        fn(Ui) -> Pin<Box<dyn Future<Output = Result<()>>>>,
+    );
+
+    macro_rules! cases {
+        ($($name:ident),* $(,)?) => {
+            &[$((stringify!($name), |ui| Box::pin($name(ui)))),*]
+        };
+    }
+
+    const CASES: &[Case] = cases![
+        fill_shares_the_stack_by_what_is_left,
+        auto_children_keep_their_size,
+        align_moves_children_inside_the_padding,
+        a_maximum_stops_fill,
+        wrapped_labels_grow_the_column,
+        breakpoint_turns_the_stack,
+        hidden_children_take_no_space,
+        a_moved_child_stays_with_its_new_parent,
+        grid_tracks_split_by_weight,
+        grid_spans_cover_their_tracks,
+        flow_starts_a_new_line,
+        scroll_is_as_tall_as_its_content,
+        size_and_resize_are_reported,
+        windows_stack_and_close,
+        toolbar_goes_to_a_bar,
+        menu_bar_checks_and_shortcuts,
+        sidebar_selects_and_collapses,
+        sidebar_follows_the_width,
+        keys_go_from_the_focus_outward,
+        the_on_screen_keyboard_sends_keys,
+        an_svg_is_drawn_by_webkit,
+        focus_is_reported,
+        toasts_stay_on_screen,
+        dialogs_fit_their_content,
+        a_row_shows_the_menu_opened_for_it,
+    ];
+
+    pub fn main() {
+        let filters: Vec<String> = std::env::args()
+            .skip(1)
+            .filter(|argument| !argument.starts_with('-'))
+            .collect();
+        let selected: Vec<Case> = CASES
+            .iter()
+            .filter(|(name, _)| filters.is_empty() || filters.iter().any(|f| name.contains(f)))
+            .copied()
+            .collect();
+        println!("\nrunning {} tests", selected.len());
+        let total = CASES.len();
+        naui_ios::run_until_done_for_test(move |ui| {
+            let ui = ui.clone();
+            async move {
+                let mut failed = 0;
+                let count = selected.len();
+                for (name, case) in selected {
+                    print!("test {name} ... ");
+                    let _ = std::io::stdout().flush();
+                    let mut future = case(ui.clone());
+                    let outcome = std::future::poll_fn(|cx| {
+                        match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx))) {
+                            Ok(Poll::Pending) => Poll::Pending,
+                            Ok(Poll::Ready(result)) => Poll::Ready(result.is_ok()),
+                            Err(_) => Poll::Ready(false),
+                        }
+                    })
+                    .await;
+                    println!("{}", if outcome { "ok" } else { "FAILED" });
+                    failed += usize::from(!outcome);
+                }
+                println!(
+                    "\ntest result: {}. {} passed; {failed} failed; 0 ignored; 0 measured; {} filtered out\n",
+                    if failed == 0 { "ok" } else { "FAILED" },
+                    count - failed,
+                    total - count,
+                );
+                std::process::exit(i32::from(failed > 0));
+            }
+        })
+        .expect("テスト用の起動");
+    }
+
+    // ---------------------------------------------------------------- 補助
+
+    async fn settle(ui: &Ui) {
+        ui.tasks().sleep(Duration::from_millis(150)).await;
+    }
+
+    async fn wait(ui: &Ui, what: &str, mut ready: impl FnMut() -> bool) {
+        for _ in 0..300 {
+            if ready() {
+                return;
+            }
+            ui.tasks().sleep(Duration::from_millis(10)).await;
+        }
+        panic!("待っても成り立たない: {what}");
+    }
+
+    /// The frame of a widget: x, y, width, height.
+    fn frame(widget: &dyn Widget) -> (f64, f64, f64, f64) {
+        let frame = widget.native_view().frame();
+        (
+            frame.origin.x,
+            frame.origin.y,
+            frame.size.width,
+            frame.size.height,
+        )
+    }
+
+    #[track_caller]
+    fn near(actual: f64, expected: f64) {
+        assert!(
+            (actual - expected).abs() <= 1.0,
+            "{actual} は {expected} から離れている"
+        );
+    }
+
+    /// Shows `root` in a 300 x 400 window, and waits for its layout.
+    async fn show(ui: &Ui, root: &dyn Widget) -> Window {
+        let window = ui.window("test", 300.0, 400.0).expect("窓");
+        window.set_child(root);
+        window.show();
+        settle(ui).await;
+        window
+    }
+
+    fn counter() -> (Rc<Cell<usize>>, impl FnMut() + 'static) {
+        let count = Rc::new(Cell::new(0));
+        let inner = count.clone();
+        (count, move || inner.set(inner.get() + 1))
+    }
+
+    // ------------------------------------------------------------- 並べ方
+
+    async fn fill_shares_the_stack_by_what_is_left(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Vertical)?;
+        root.set_spacing(10.0);
+        root.set_padding(Padding::all(20.0));
+        let top = ui.spacer()?;
+        top.set_sizing(Sizing::fixed(50.0, 40.0));
+        let middle = ui.spacer()?;
+        middle.set_sizing(Sizing::fill());
+        let bottom = ui.spacer()?;
+        bottom.set_sizing(Sizing::fixed(50.0, 30.0));
+        root.append(&top);
+        root.append(&middle);
+        root.append(&bottom);
+        let window = show(&ui, &root).await;
+        assert_eq!(frame(&root), (0.0, 0.0, 300.0, 400.0));
+        let (x, y, w, h) = frame(&middle);
+        near(x, 20.0);
+        near(y, 70.0);
+        near(w, 260.0);
+        near(h, 400.0 - 40.0 - 20.0 - 40.0 - 30.0);
+        near(frame(&bottom).1, 350.0);
+        window.close();
+        Ok(())
+    }
+
+    async fn auto_children_keep_their_size(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Horizontal)?;
+        root.set_spacing(8.0);
+        let (first, second) = (ui.button("one")?, ui.button("two")?);
+        root.append(&first);
+        root.append(&second);
+        let window = show(&ui, &root).await;
+        let (a, b) = (frame(&first), frame(&second));
+        assert!(a.2 > 20.0 && a.2 < 120.0, "{a:?}");
+        near(b.0, a.0 + a.2 + 8.0);
+        assert!(a.3 >= 30.0 && a.3 < 60.0, "{a:?}");
+        window.close();
+        Ok(())
+    }
+
+    async fn align_moves_children_inside_the_padding(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Vertical)?;
+        root.set_padding(Padding::all(30.0));
+        let child = ui.spacer()?;
+        child.set_sizing(Sizing::fixed(40.0, 40.0));
+        root.append(&child);
+        let window = show(&ui, &root).await;
+        for (align, x, width) in [
+            (Align::Start, 30.0, 40.0),
+            (Align::Center, 130.0, 40.0),
+            (Align::End, 230.0, 40.0),
+        ] {
+            root.set_align(align);
+            settle(&ui).await;
+            near(frame(&child).0, x);
+            near(frame(&child).2, width);
+        }
+        child.set_sizing(Sizing::fixed(40.0, 40.0).width(Length::Auto));
+        root.set_align(Align::Fill);
+        settle(&ui).await;
+        near(frame(&child).0, 30.0);
+        near(frame(&child).2, 240.0);
+        window.close();
+        Ok(())
+    }
+
+    async fn a_maximum_stops_fill(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Horizontal)?;
+        root.set_spacing(0.0);
+        let capped = ui.spacer()?;
+        capped.set_sizing(Sizing::fill().max_width(60.0));
+        let rest = ui.spacer()?;
+        rest.set_sizing(Sizing::fill());
+        root.append(&capped);
+        root.append(&rest);
+        let window = show(&ui, &root).await;
+        near(frame(&capped).2, 60.0);
+        near(frame(&rest).2, 240.0);
+        window.close();
+        Ok(())
+    }
+
+    async fn wrapped_labels_grow_the_column(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Vertical)?;
+        let label = ui.label("short")?;
+        label.set_wrap(true);
+        label.set_sizing(Sizing::fill_width());
+        let below = ui.label("below")?;
+        root.append(&label);
+        root.append(&below);
+        let window = show(&ui, &root).await;
+        let (before, y) = (frame(&label).3, frame(&below).1);
+        label.set_text(&"とても長い文章を折り返して表示します。".repeat(6));
+        settle(&ui).await;
+        let after = frame(&label).3;
+        assert!(after > before * 3.0, "{before} -> {after}");
+        near(frame(&below).1 - y, after - before);
+        label.set_wrap(false);
+        settle(&ui).await;
+        near(frame(&label).3, before);
+        window.close();
+        Ok(())
+    }
+
+    async fn breakpoint_turns_the_stack(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Vertical)?;
+        root.set_breakpoint(Some(Breakpoint::new(500.0, Orientation::Horizontal)));
+        let (a, b) = (ui.button("a")?, ui.button("b")?);
+        root.append(&a);
+        root.append(&b);
+        let window = show(&ui, &root).await;
+        assert_eq!(root.current_orientation(), Orientation::Vertical);
+        assert!(frame(&b).1 > frame(&a).1);
+        window.set_size(700.0, 400.0);
+        wait(&ui, "横並びになる", || {
+            root.current_orientation() == Orientation::Horizontal
+        })
+        .await;
+        settle(&ui).await;
+        near(frame(&b).1, frame(&a).1);
+        assert!(frame(&b).0 > frame(&a).0);
+        window.close();
+        Ok(())
+    }
+
+    async fn hidden_children_take_no_space(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Vertical)?;
+        root.set_spacing(10.0);
+        let first = ui.button("first")?;
+        let second = ui.button("second")?;
+        root.append(&first);
+        root.append(&second);
+        let window = show(&ui, &root).await;
+        let y = frame(&second).1;
+        first.set_visible(false);
+        settle(&ui).await;
+        near(frame(&second).1, 0.0);
+        first.set_visible(true);
+        settle(&ui).await;
+        near(frame(&second).1, y);
+        window.close();
+        Ok(())
+    }
+
+    async fn a_moved_child_stays_with_its_new_parent(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Vertical)?;
+        let (old, new) = (
+            ui.stack(Orientation::Vertical)?,
+            ui.stack(Orientation::Vertical)?,
+        );
+        let child = ui.button("child")?;
+        root.append(&old);
+        root.append(&new);
+        old.append(&child);
+        new.append(&child);
+        let window = show(&ui, &root).await;
+        old.clear();
+        settle(&ui).await;
+        let parent = child.native_view().superview().expect("親");
+        assert!(std::ptr::eq(&*parent, &*new.native_view()));
+        window.close();
+        Ok(())
+    }
+
+    async fn grid_tracks_split_by_weight(ui: Ui) -> Result<()> {
+        let grid = ui.grid()?;
+        grid.set_spacing(0.0, 0.0);
+        grid.set_column_track(0, Track::Fixed(60.0));
+        grid.set_column_track(1, Track::Fill(1.0));
+        grid.set_column_track(2, Track::Fill(3.0));
+        let cells: Vec<_> = (0..3).map(|_| ui.spacer()).collect::<Result<_>>()?;
+        for (column, cell) in cells.iter().enumerate() {
+            cell.set_sizing(Sizing::fill_width().height(Length::Fixed(20.0)));
+            grid.attach(cell, GridCell::new(column, 0));
+        }
+        let window = show(&ui, &grid).await;
+        near(frame(&cells[0]).2, 60.0);
+        near(frame(&cells[1]).2, 60.0);
+        near(frame(&cells[2]).2, 180.0);
+        near(frame(&cells[2]).0, 120.0);
+        window.close();
+        Ok(())
+    }
+
+    async fn grid_spans_cover_their_tracks(ui: Ui) -> Result<()> {
+        let grid = ui.grid()?;
+        grid.set_spacing(10.0, 10.0);
+        let (a, b, wide) = (ui.spacer()?, ui.spacer()?, ui.spacer()?);
+        a.set_sizing(Sizing::fixed(50.0, 20.0));
+        b.set_sizing(Sizing::fixed(70.0, 20.0));
+        wide.set_sizing(Sizing::fill_width().height(Length::Fixed(20.0)));
+        grid.attach(&a, GridCell::new(0, 0));
+        grid.attach(&b, GridCell::new(1, 0));
+        grid.attach(&wide, GridCell::new(0, 1).span(2, 1));
+        let root = ui.stack(Orientation::Vertical)?;
+        root.set_align(Align::Start);
+        root.append(&grid);
+        let window = show(&ui, &root).await;
+        near(frame(&wide).2, 130.0);
+        near(frame(&wide).1, 30.0);
+        window.close();
+        Ok(())
+    }
+
+    async fn flow_starts_a_new_line(ui: Ui) -> Result<()> {
+        let flow = ui.flow()?;
+        flow.set_spacing(10.0, 10.0);
+        let chips: Vec<_> = (0..4).map(|_| ui.spacer()).collect::<Result<_>>()?;
+        for chip in &chips {
+            chip.set_sizing(Sizing::fixed(90.0, 20.0));
+            flow.append(chip);
+        }
+        let window = show(&ui, &flow).await;
+        near(frame(&chips[2]).0, 200.0);
+        near(frame(&chips[2]).1, 0.0);
+        near(frame(&chips[3]).0, 0.0);
+        near(frame(&chips[3]).1, 30.0);
+        window.close();
+        Ok(())
+    }
+
+    async fn scroll_is_as_tall_as_its_content(ui: Ui) -> Result<()> {
+        let scroll = ui.scroll()?;
+        scroll.set_sizing(Sizing::fill());
+        let column = ui.stack(Orientation::Vertical)?;
+        column.set_spacing(0.0);
+        for _ in 0..10 {
+            let row = ui.spacer()?;
+            row.set_sizing(Sizing::fill_width().height(Length::Fixed(100.0)));
+            column.append(&row);
+        }
+        scroll.set_child(&column);
+        let window = show(&ui, &scroll).await;
+        let metrics = scroll.metrics();
+        near(metrics.max_y(), 600.0);
+        near(metrics.max_x(), 0.0);
+        near(frame(&column).2, 300.0);
+        let seen = Rc::new(Cell::new(0.0));
+        scroll.on_scroll({
+            let seen = seen.clone();
+            move |metrics| seen.set(metrics.distance_to_end())
+        });
+        scroll.scroll_to(0.0, 100.0);
+        wait(&ui, "位置が届く", || (seen.get() - 500.0).abs() < 1.0).await;
+        scroll.scroll_to_end();
+        wait(&ui, "末尾へ着く", || {
+            scroll.metrics().distance_to_end() < 1.0
+        })
+        .await;
+        window.close();
+        Ok(())
+    }
+
+    // ------------------------------------------------------------- 窓と周り
+
+    async fn size_and_resize_are_reported(ui: Ui) -> Result<()> {
+        let root = ui.spacer()?;
+        let window = ui.window("size", 320.0, 240.0)?;
+        assert_eq!(window.size(), (320.0, 240.0));
+        let sizes = Rc::new(RefCell::new(Vec::new()));
+        window.on_resize({
+            let sizes = sizes.clone();
+            move |size| sizes.borrow_mut().push(size)
+        });
+        window.set_child(&root);
+        window.show();
+        settle(&ui).await;
+        window.set_size(640.0, 480.0);
+        wait(&ui, "大きさが届く", || {
+            sizes.borrow().last() == Some(&(640.0, 480.0))
+        })
+        .await;
+        assert_eq!(window.size(), (640.0, 480.0));
+        window.close();
+        Ok(())
+    }
+
+    async fn windows_stack_and_close(ui: Ui) -> Result<()> {
+        let first = show(&ui, &ui.label("first")?).await;
+        let field = ui.text_input("")?;
+        let second = show(&ui, &field).await;
+        let controller = second.native_view_controller();
+        wait(&ui, "上に重なる", || {
+            controller.presentingViewController().is_some() && !controller.isBeingPresented()
+        })
+        .await;
+        assert!(first.is_visible() && second.is_visible());
+        assert!(field.request_focus(), "上の窓の欄へフォーカスが移る");
+        second.close();
+        assert!(!second.is_visible());
+        wait(&ui, "下りる", || {
+            controller.presentingViewController().is_none()
+        })
+        .await;
+        // 土台を閉じると、上の窓が土台になる。
+        second.show();
+        wait(&ui, "もう一度重なる", || {
+            controller.presentingViewController().is_some() && !controller.isBeingPresented()
+        })
+        .await;
+        first.close();
+        wait(&ui, "土台になる", || {
+            controller.presentingViewController().is_none()
+                && controller
+                    .viewIfLoaded()
+                    .is_some_and(|view| view.window().is_some())
+        })
+        .await;
+        second.close();
+        Ok(())
+    }
+
+    async fn toolbar_goes_to_a_bar(ui: Ui) -> Result<()> {
+        let window = show(&ui, &ui.spacer()?).await;
+        let toolbar = ui.toolbar()?;
+        let chosen = Rc::new(RefCell::new(Vec::new()));
+        toolbar.on_activate({
+            let chosen = chosen.clone();
+            move |index| chosen.borrow_mut().push(index)
+        });
+        toolbar.set_items(&[
+            ToolbarItem::new(ToolbarIcon::Add, "Add"),
+            ToolbarItem::separator(),
+            ToolbarItem::new(ToolbarIcon::Delete, "Delete").enabled(false),
+        ]);
+        window.set_toolbar(&toolbar);
+        settle(&ui).await;
+        assert_eq!(toolbar.len(), 3);
+        assert!(toolbar.native_item(1).is_none());
+        toolbar.activate(0);
+        toolbar.activate(1);
+        toolbar.activate(2);
+        toolbar.set_item_enabled(2, true);
+        toolbar.activate(2);
+        assert_eq!(*chosen.borrow(), [0, 2]);
+        assert!(toolbar.native_item(2).expect("項目").isEnabled());
+        toolbar.set_enabled(false);
+        assert!(!toolbar.native_item(0).expect("項目").isEnabled());
+        window.clear_toolbar();
+        window.close();
+        Ok(())
+    }
+
+    async fn menu_bar_checks_and_shortcuts(ui: Ui) -> Result<()> {
+        let window = show(&ui, &ui.spacer()?).await;
+        let menu_bar = ui.menu_bar()?;
+        menu_bar.set_menus(&[MenuSpec::new(
+            "View",
+            [
+                MenuItem::new("Wrap").checked(false),
+                MenuItem::separator(),
+                MenuItem::submenu(
+                    "Zoom",
+                    [
+                        MenuItem::new("In").shortcut(Shortcut::new('i')),
+                        MenuItem::new("Out"),
+                    ],
+                ),
+            ],
+        )]);
+        let chosen = Rc::new(RefCell::new(Vec::new()));
+        menu_bar.on_activate({
+            let chosen = chosen.clone();
+            move |path| chosen.borrow_mut().push(path.to_vec())
+        });
+        window.set_menu_bar(&menu_bar);
+        settle(&ui).await;
+        menu_bar.activate(&[0, 0]);
+        assert!(menu_bar.is_item_checked(&[0, 0]));
+        menu_bar.activate(&[0, 1]);
+        menu_bar.activate(&[0, 2]);
+        menu_bar.activate(&[0, 2, 1]);
+        let press = KeyEvent::new(
+            Key::Character('i'),
+            Modifiers {
+                meta: true,
+                ..Modifiers::default()
+            },
+        );
+        assert_eq!(window.send_key(&press), EventResponse::Handled);
+        assert_eq!(*chosen.borrow(), [vec![0, 0], vec![0, 2, 1], vec![0, 2, 0]]);
+        assert_eq!(menu_bar.native_menu().children().len(), 1);
+        window.clear_menu_bar();
+        assert_eq!(window.send_key(&press), EventResponse::Continue);
+        window.close();
+        Ok(())
+    }
+
+    async fn sidebar_selects_and_collapses(ui: Ui) -> Result<()> {
+        let sidebar = ui.sidebar()?;
+        sidebar.set_sections(&[
+            SidebarSection::new("A", [SidebarItem::new("one"), SidebarItem::new("two")]),
+            SidebarSection::new(
+                "B",
+                [SidebarItem::new("three").enabled(false), "four".into()],
+            ),
+        ]);
+        let chosen = Rc::new(RefCell::new(Vec::new()));
+        sidebar.on_select({
+            let chosen = chosen.clone();
+            move |index| chosen.borrow_mut().push(index)
+        });
+        let window = ui.window("sidebar", 300.0, 400.0)?;
+        window.set_child(&ui.label("content")?);
+        window.set_sidebar(&sidebar);
+        window.show();
+        settle(&ui).await;
+        sidebar.set_selected(1);
+        assert_eq!(sidebar.selected(), Some(1));
+        assert!(chosen.borrow().is_empty());
+        sidebar.select(2);
+        sidebar.select(3);
+        sidebar.select(3);
+        assert_eq!(*chosen.borrow(), [3, 3]);
+        let shown = sidebar
+            .native_collection_view()
+            .indexPathsForSelectedItems();
+        assert_eq!(shown.map_or(0, |paths| paths.len()), 1);
+        let (changes, mut changed) = counter();
+        sidebar.on_collapse(move |_| changed());
+        sidebar.set_collapsed(false);
+        wait(&ui, "一覧が出る", || !sidebar.is_collapsed()).await;
+        sidebar.set_collapsed(true);
+        wait(&ui, "中身へ戻る", || sidebar.is_collapsed()).await;
+        settle(&ui).await;
+        assert_eq!(changes.get(), 0, "自分で変えたぶんは知らせない");
+        window.clear_sidebar();
+        settle(&ui).await;
+        window.close();
+        Ok(())
+    }
+
+    async fn sidebar_follows_the_width(ui: Ui) -> Result<()> {
+        let sidebar = ui.sidebar()?;
+        sidebar.set_items(&SidebarItem::list(["one", "two"]));
+        let content = ui.spacer()?;
+        content.set_sizing(Sizing::fill());
+        let window = ui.window("wide", 900.0, 400.0)?;
+        window.set_child(&content);
+        window.set_sidebar(&sidebar);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        sidebar.on_collapse({
+            let changes = changes.clone();
+            move |collapsed| changes.borrow_mut().push(collapsed)
+        });
+        window.show();
+        wait(&ui, "並んで出る", || !sidebar.is_collapsed()).await;
+        settle(&ui).await;
+        let beside = frame(&content).2;
+        // iPadOS 26 の一覧は浮いていて、周りに 10 ほど空く。
+        let expected = 900.0 - naui_core::DEFAULT_SIDEBAR_WIDTH;
+        assert!((expected - 12.0..=expected).contains(&beside), "{beside}");
+        // 何も指定しなければ UIKit が一覧を隠す幅でも、640 くらいまでは並べておく。
+        window.set_size(660.0, 400.0);
+        settle(&ui).await;
+        assert!(!sidebar.is_collapsed());
+        assert!((428.0..=440.0).contains(&frame(&content).2));
+        window.set_size(900.0, 400.0);
+        settle(&ui).await;
+        near(window.size().0, 900.0);
+        near(sidebar.width(), naui_core::DEFAULT_SIDEBAR_WIDTH);
+        // 並べられる幅のまま、中身が足りなくなる。
+        window.set_size(540.0, 400.0);
+        wait(&ui, "畳まれる", || sidebar.is_collapsed()).await;
+        wait(&ui, "中身が広がる", || {
+            (frame(&content).2 - 540.0).abs() < 1.0
+        })
+        .await;
+        // 並べられない幅 (iPhone の縦)。
+        window.set_size(380.0, 400.0);
+        settle(&ui).await;
+        assert!(sidebar.is_collapsed());
+        window.set_size(900.0, 400.0);
+        wait(&ui, "戻る", || !sidebar.is_collapsed()).await;
+        settle(&ui).await;
+        assert_eq!(*changes.borrow(), [true, false]);
+        sidebar.set_collapsed(true);
+        settle(&ui).await;
+        assert!(sidebar.is_collapsed());
+        assert_eq!(changes.borrow().len(), 2);
+        window.close();
+        Ok(())
+    }
+
+    async fn keys_go_from_the_focus_outward(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Vertical)?;
+        let field = ui.text_input("")?;
+        root.append(&field);
+        let window = show(&ui, &root).await;
+        let log = Rc::new(RefCell::new(Vec::new()));
+        field.on_key_down({
+            let log = log.clone();
+            move |event| {
+                log.borrow_mut().push("field");
+                if event.key == Key::Escape {
+                    EventResponse::Handled
+                } else {
+                    EventResponse::Continue
+                }
+            }
+        });
+        window.on_key_down({
+            let log = log.clone();
+            move |_| {
+                log.borrow_mut().push("window");
+                EventResponse::Continue
+            }
+        });
+        assert!(field.request_focus());
+        settle(&ui).await;
+        let escape = KeyEvent::new(Key::Escape, Modifiers::default());
+        let enter = KeyEvent::new(Key::Enter, Modifiers::default());
+        assert_eq!(window.send_key(&escape), EventResponse::Handled);
+        assert_eq!(window.send_key(&enter), EventResponse::Continue);
+        assert_eq!(*log.borrow(), ["field", "field", "window"]);
+        window.close();
+        Ok(())
+    }
+
+    /// 画面のキーボードは、文を変える前に delegate へ尋ねる。その編集がキーとして
+    /// 届く。
+    async fn the_on_screen_keyboard_sends_keys(ui: Ui) -> Result<()> {
+        use objc2_foundation::{NSRange, NSString};
+        use objc2_ui_kit::{UITextField, UITextFieldDelegate as _, UITextViewDelegate as _};
+
+        let root = ui.stack(Orientation::Vertical)?;
+        let area = ui.text_area("ab")?;
+        let field = ui.text_input("")?;
+        root.append(&area);
+        root.append(&field);
+        let window = show(&ui, &root).await;
+        let log = Rc::new(RefCell::new(Vec::new()));
+        area.on_key_down({
+            let (log, area) = (log.clone(), area.clone());
+            move |event| {
+                log.borrow_mut().push((event.key, event.modifiers.shift));
+                match event.key {
+                    Key::Enter => {
+                        area.set_text("");
+                        EventResponse::Handled
+                    }
+                    // 知らせの中で短くしても、UIKit の持つ古い範囲で落ちない。
+                    Key::Character('x') => {
+                        area.set_text("");
+                        EventResponse::Continue
+                    }
+                    _ => EventResponse::Continue,
+                }
+            }
+        });
+        field.on_key_down({
+            let log = log.clone();
+            move |event| {
+                log.borrow_mut().push((event.key, false));
+                EventResponse::Handled
+            }
+        });
+        assert!(area.request_focus());
+        settle(&ui).await;
+        let view = area.native_text_view();
+        let delegate = view.delegate().expect("delegate");
+        // 置き換わる方は iOS 26 から。それより前の版のために古い方へ答えている。
+        #[allow(deprecated)]
+        let ask = |at: usize, length: usize, text: &str| {
+            delegate.textView_shouldChangeTextInRange_replacementText(
+                &view,
+                NSRange::new(at, length),
+                &NSString::from_str(text),
+            )
+        };
+        assert!(ask(2, 0, "c"));
+        assert!(ask(2, 0, "C"));
+        assert!(ask(1, 1, ""));
+        assert!(ask(2, 0, "pasted"));
+        assert!(!ask(2, 0, "x"));
+        assert_eq!(area.text(), "x");
+        assert!(!ask(1, 0, "\n"));
+        assert_eq!(area.text(), "");
+        assert_eq!(
+            log.take(),
+            [
+                (Key::Character('c'), false),
+                (Key::Character('c'), true),
+                (Key::Backspace, false),
+                (Key::Character('x'), false),
+                (Key::Enter, false),
+            ]
+        );
+
+        // 変換中は、打った文字と削除だけが届き、確定は届かない。
+        use objc2_ui_kit::UITextInput as _;
+        let mark = NSString::from_str("き");
+        view.setMarkedText_selectedRange(Some(&mark), NSRange::new(1, 0));
+        assert!(view.markedTextRange().is_some());
+        assert!(ask(1, 0, "さ"));
+        assert!(ask(0, 1, ""));
+        assert!(ask(0, 1, "木"));
+        assert!(ask(0, 1, "\n"));
+        assert!(ask(1, 0, "\n"));
+        assert_eq!(
+            log.take(),
+            [(Key::Character('さ'), false), (Key::Backspace, false),]
+        );
+        view.unmarkText();
+
+        assert!(field.request_focus());
+        settle(&ui).await;
+        let native = field
+            .native_view()
+            .downcast::<UITextField>()
+            .expect("UITextField");
+        let delegate = native.delegate().expect("delegate");
+        assert!(!delegate.textFieldShouldReturn(&native));
+        assert_eq!(log.take(), [(Key::Enter, false)]);
+        window.close();
+        Ok(())
+    }
+
+    async fn an_svg_is_drawn_by_webkit(ui: Ui) -> Result<()> {
+        const SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30">
+            <rect width="40" height="30" fill="teal"/></svg>"#;
+        let root = ui.stack(Orientation::Vertical)?;
+        root.set_align(naui_core::Align::Start);
+        let image = ui.image("")?;
+        root.append(&image);
+        let window = show(&ui, &root).await;
+        assert!(!image.is_loaded());
+        image.set_bytes(SVG);
+        settle(&ui).await;
+        assert!(image.is_loaded());
+        assert_eq!((frame(&image).2, frame(&image).3), (40.0, 30.0));
+        let inside = image.native_view().subviews();
+        assert_eq!(inside.len(), 1);
+        assert_eq!(inside.objectAtIndex(0).frame().size.width, 40.0);
+        let web = inside.objectAtIndex(0);
+        // SAFETY: `WKWebView` の `isLoading` は引数の無い BOOL。
+        wait(&ui, "SVG のページ", || !unsafe {
+            objc2::msg_send![&web, isLoading]
+        })
+        .await;
+
+        image.set_pixels(2, 1, &[255; 8])?;
+        settle(&ui).await;
+        assert!(image.is_loaded());
+        assert!(image.native_view().subviews().is_empty());
+        assert_eq!((frame(&image).2, frame(&image).3), (2.0, 1.0));
+        image.set_bytes(b"<svg");
+        assert!(!image.is_loaded());
+        window.close();
+        Ok(())
+    }
+
+    async fn focus_is_reported(ui: Ui) -> Result<()> {
+        let root = ui.stack(Orientation::Vertical)?;
+        let (a, b) = (ui.text_input("")?, ui.text_input("")?);
+        root.append(&a);
+        root.append(&b);
+        let window = show(&ui, &root).await;
+        let log = Rc::new(RefCell::new(Vec::new()));
+        for (name, field) in [("a", &a), ("b", &b)] {
+            let log = log.clone();
+            field.on_focus_change(move |focused| log.borrow_mut().push((name, focused)));
+        }
+        assert!(a.request_focus());
+        settle(&ui).await;
+        assert!(b.request_focus());
+        settle(&ui).await;
+        b.set_visible(false);
+        settle(&ui).await;
+        assert_eq!(
+            *log.borrow(),
+            [("a", true), ("a", false), ("b", true), ("b", false)]
+        );
+        window.close();
+        Ok(())
+    }
+
+    async fn toasts_stay_on_screen(ui: Ui) -> Result<()> {
+        use naui_core::ToastPosition::{BottomCenter, BottomEnd, TopStart};
+        let window = show(&ui, &ui.spacer()?).await;
+        for position in [BottomCenter, BottomEnd, TopStart] {
+            let toast = ui.toast("Saved")?;
+            toast.set_position(position);
+            toast.show();
+            settle(&ui).await;
+            let view = toast.native_view().expect("出ている");
+            let screen = view.superview().expect("窓").bounds().size;
+            let (origin, size) = (view.frame().origin, view.frame().size);
+            assert!(size.width > 40.0 && size.height > 20.0, "{size:?}");
+            assert!(
+                origin.x >= 0.0 && origin.x + size.width <= screen.width,
+                "{origin:?} {size:?} {screen:?}"
+            );
+            assert!(
+                origin.y >= 0.0 && origin.y + size.height <= screen.height,
+                "{origin:?} {size:?} {screen:?}"
+            );
+            let top = origin.y < screen.height / 2.0;
+            assert_eq!(top, position.is_top(), "{origin:?} {screen:?}");
+            toast.dismiss();
+            settle(&ui).await;
+        }
+        // 長い文とボタンがあっても、折り返して画面に収まる。
+        let toast = ui.toast("The connection to the server was lost while saving the document")?;
+        toast.set_actions(&["Try again", "Discard"]);
+        toast.show();
+        settle(&ui).await;
+        let view = toast.native_view().expect("出ている");
+        let screen = view.superview().expect("窓").bounds().size;
+        let (origin, size) = (view.frame().origin, view.frame().size);
+        assert!(
+            origin.x >= 0.0 && origin.x + size.width <= screen.width,
+            "{origin:?} {size:?} {screen:?}"
+        );
+        assert!(origin.y >= 0.0 && origin.y + size.height <= screen.height);
+        toast.dismiss();
+        window.close();
+        Ok(())
+    }
+
+    async fn dialogs_fit_their_content(ui: Ui) -> Result<()> {
+        use naui_core::DialogButtons;
+        let window = show(&ui, &ui.spacer()?).await;
+        let dialog = ui.dialog("Save changes?")?;
+        dialog.set_message("Your changes will be lost if you don't save them.");
+        dialog.set_buttons(
+            DialogButtons::new()
+                .primary("Save")
+                .secondary("Don't Save")
+                .cancel("Cancel"),
+        );
+        let check = ui.checkbox("Don't ask again")?;
+        dialog.set_child(&check);
+        dialog.open();
+        settle(&ui).await;
+        ui.tasks().sleep(Duration::from_millis(900)).await;
+        let mut view = check.native_view();
+        let window_view = view.window().expect("出ている");
+        let screen = window_view.bounds().size.height;
+        // 中身を入れているシートの高さ。
+        while let Some(parent) = view.superview() {
+            if parent.bounds().size.height >= screen - 1.0 {
+                break;
+            }
+            view = parent;
+        }
+        let height = view.bounds().size.height;
+        assert!(height < 400.0, "{height}");
+        dialog.close();
+        settle(&ui).await;
+        window.close();
+        Ok(())
+    }
+
+    async fn a_row_shows_the_menu_opened_for_it(ui: Ui) -> Result<()> {
+        let list = ui.list()?;
+        list.set_items(&[
+            naui_core::ListItem::new("a"),
+            naui_core::ListItem::new("b").enabled(false),
+        ]);
+        let popup = ui.popup_menu()?;
+        popup.set_items(&[naui_core::PopupItem::new("Open")]);
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        list.on_context_menu({
+            let (asked, list) = (asked.clone(), list.downgrade());
+            move |index, at| {
+                asked.borrow_mut().push(index);
+                popup.open_at(&list.upgrade().expect("ある"), at.x, at.y);
+            }
+        });
+        let window = show(&ui, &list).await;
+        // UIKit が長押しと右クリックで訊くのと同じことを訊く。
+        let table = list.native_table();
+        let menu_of = |row: isize| -> Option<Retained<AnyObject>> {
+            let path = NSIndexPath::indexPathForRow_inSection(row, 0);
+            let delegate = table.delegate().expect("デリゲートがある");
+            unsafe {
+                msg_send![
+                    &*delegate,
+                    tableView: &*table,
+                    contextMenuConfigurationForRowAtIndexPath: &*path,
+                    point: CGPoint::new(5.0, 5.0)
+                ]
+            }
+        };
+        assert!(menu_of(0).is_some());
+        assert!(menu_of(1).is_none());
+        assert_eq!(*asked.borrow(), [0]);
+        window.close();
+        Ok(())
+    }
+}

@@ -503,7 +503,7 @@ impl MenuBar {
 
     /// Shows one heading's menu. Does nothing if out of range or disabled.
     ///
-    /// The other three platforms have no way to "open a menu from code", so this is not
+    /// The other platforms have no way to "open a menu from code", so this is not
     /// public API and is used only when a heading is clicked.
     fn open(&self, menu: usize) {
         if !self.0.enabled.get() || menu >= self.len() {

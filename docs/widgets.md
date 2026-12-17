@@ -14,93 +14,93 @@ Legend:
 
 ### Windows and layout
 
-| naui | Windows (WinUI 3) | macOS (AppKit) | Linux (GTK4) | Web (DOM) |
-| --- | --- | --- | --- | --- |
-| `Window` | ✅ `Microsoft.UI.Xaml.Window` | ✅ `NSWindow` | ✅ `AdwApplicationWindow` | 🔴 `<div>` + `document.title` |
-| `Stack` | 🟡 `Grid` (a track per child) | ✅ `NSStackView` | ✅ `GtkBox` | 🟡 `<div>` + CSS Flexbox |
-| `Grid` | ✅ `Grid` | ✅ `NSGridView` | 🔴 naui's own container, laid out like `GtkGrid` | 🟡 `<div>` + CSS Grid |
-| `Flow` | 🔴 A `Panel` derived by naui (`MeasureOverride` / `ArrangeOverride`) | 🔴 naui's own `NSView` (`NauiFlowView`) | 🔴 naui's own container (`NauiFlow`) | ✅ `<div>` + CSS Flexbox (`flex-wrap`) |
-| `Scroll` | ✅ `ScrollViewer` | ✅ `NSScrollView` | ✅ `GtkScrolledWindow` | 🟡 `<div>` + `overflow` |
-| `Spacer` | 🟡 An empty `Grid` | 🟡 An empty `NSView` | 🟡 An empty `GtkBox` | 🟡 `<div>` + `flex-grow` |
-| `Separator` | 🔴 `Border` (one edge, `DividerStrokeColorDefaultBrush`) | ✅ `NSBox` (`NSBoxSeparator`) | ✅ `GtkSeparator` | ✅ `<hr>` |
-| `Group` | 🔴 `TextBlock` (heading) + `Border` (card) in a `Grid` | ✅ `NSBox` (`NSBoxPrimary`) | ✅ `GtkFrame` | ✅ `<fieldset>` + `<legend>` |
-| `Expander` | ✅ `Expander` | 🟡 `NSButton` (disclosure) + `NSStackView` | ✅ `GtkExpander` | ✅ `<details>` + `<summary>` |
-| `SplitView` | 🔴 `Grid` + a divider `Grid` | ✅ `NSSplitView` | ✅ `GtkPaned` | 🔴 `<div>` + `<div role="separator">` |
-| `AdaptivePanes` | ✅ `TwoPaneView` + a back `Button` | 🔴 `NSView` + `NSBox` (separator) + a back `NSButton` | ✅ `AdwNavigationSplitView` + a back `GtkButton` | 🔴 `<div>` + a back `<button>` |
-| `Toolbar` | ✅ `CommandBar` + `AppBarButton` | ✅ `NSToolbar` + `NSToolbarItem` | 🟡 `AdwHeaderBar` + `GtkButton` | 🟡 `<div role="toolbar">` + `<button>` |
-| `MenuBar` | 🟡 A row of `Button` + `MenuFlyout` | ✅ `NSMenu` (`NSApplication.mainMenu`) | ✅ `GtkPopoverMenuBar` + `GMenu` | 🟡 `<div role="menubar">` + `<div role="menu">` |
-| `Sidebar` | 🟡 `NavigationView` (Auto) + a divider `Grid` | ✅ `NSSplitViewController` (sidebar item) + `NSTableView` (source list) | 🟡 `GtkPaned` + `GtkListBox` (`.navigation-sidebar`) | 🔴 `<aside>` + `<nav>` + `<div role="separator">` |
+| naui | Windows (WinUI 3) | macOS (AppKit) | iOS (UIKit) | Linux (GTK4) | Web (DOM) |
+| --- | --- | --- | --- | --- | --- |
+| `Window` | ✅ `Microsoft.UI.Xaml.Window` | ✅ `NSWindow` | ✅ A view controller in the scene's `UIWindow`; later windows are presented as sheets | ✅ `AdwApplicationWindow` | 🔴 `<div>` + `document.title` |
+| `Stack` | 🟡 `Grid` (a track per child) | ✅ `NSStackView` | 🔴 naui's own `UIView` (`layoutSubviews`) | ✅ `GtkBox` | 🟡 `<div>` + CSS Flexbox |
+| `Grid` | ✅ `Grid` | ✅ `NSGridView` | 🔴 naui's own `UIView` (`layoutSubviews`) | 🔴 naui's own container, laid out like `GtkGrid` | 🟡 `<div>` + CSS Grid |
+| `Flow` | 🔴 A `Panel` derived by naui (`MeasureOverride` / `ArrangeOverride`) | 🔴 naui's own `NSView` (`NauiFlowView`) | 🔴 naui's own `UIView` (`layoutSubviews`) | 🔴 naui's own container (`NauiFlow`) | ✅ `<div>` + CSS Flexbox (`flex-wrap`) |
+| `Scroll` | ✅ `ScrollViewer` | ✅ `NSScrollView` | ✅ `UIScrollView` | ✅ `GtkScrolledWindow` | 🟡 `<div>` + `overflow` |
+| `Spacer` | 🟡 An empty `Grid` | 🟡 An empty `NSView` | 🟡 An empty `UIView` | 🟡 An empty `GtkBox` | 🟡 `<div>` + `flex-grow` |
+| `Separator` | 🔴 `Border` (one edge, `DividerStrokeColorDefaultBrush`) | ✅ `NSBox` (`NSBoxSeparator`) | 🔴 A `UIView` in `separatorColor` | ✅ `GtkSeparator` | ✅ `<hr>` |
+| `Group` | 🔴 `TextBlock` (heading) + `Border` (card) in a `Grid` | ✅ `NSBox` (`NSBoxPrimary`) | 🔴 `UILabel` (heading) + a rounded `UIView` | ✅ `GtkFrame` | ✅ `<fieldset>` + `<legend>` |
+| `Expander` | ✅ `Expander` | 🟡 `NSButton` (disclosure) + `NSStackView` | 🟡 `UIButton` (chevron) + `UIView` | ✅ `GtkExpander` | ✅ `<details>` + `<summary>` |
+| `SplitView` | 🔴 `Grid` + a divider `Grid` | ✅ `NSSplitView` | 🔴 `UIView` + a divider with a `UIPanGestureRecognizer` | ✅ `GtkPaned` | 🔴 `<div>` + `<div role="separator">` |
+| `AdaptivePanes` | ✅ `TwoPaneView` + a back `Button` | 🔴 `NSView` + `NSBox` (separator) + a back `NSButton` | 🔴 `UIView` + a back `UIButton` | ✅ `AdwNavigationSplitView` + a back `GtkButton` | 🔴 `<div>` + a back `<button>` |
+| `Toolbar` | ✅ `CommandBar` + `AppBarButton` | ✅ `NSToolbar` + `NSToolbarItem` | ✅ `UIBarButtonItem`s in the navigation bar or the toolbar along the bottom | 🟡 `AdwHeaderBar` + `GtkButton` | 🟡 `<div role="toolbar">` + `<button>` |
+| `MenuBar` | 🟡 A row of `Button` + `MenuFlyout` | ✅ `NSMenu` (`NSApplication.mainMenu`) | ✅ A menu button in the navigation bar (`UIMenu`), and the system's menu bar on iPad | ✅ `GtkPopoverMenuBar` + `GMenu` | 🟡 `<div role="menubar">` + `<div role="menu">` |
+| `Sidebar` | 🟡 `NavigationView` (Auto) + a divider `Grid` | ✅ `NSSplitViewController` (sidebar item) + `NSTableView` (source list) | ✅ `UISplitViewController` + `UICollectionView` (sidebar list) | 🟡 `GtkPaned` + `GtkListBox` (`.navigation-sidebar`) | 🔴 `<aside>` + `<nav>` + `<div role="separator">` |
 
 ### Basics and input
 
-| naui | Windows (WinUI 3) | macOS (AppKit) | Linux (GTK4) | Web (DOM) |
-| --- | --- | --- | --- | --- |
-| `Label` | ✅ `TextBlock` (`Inlines` for rich text) | ✅ `NSTextField` (`NSAttributedString` for rich text) | ✅ `GtkLabel` (Pango markup for rich text) | ✅ `<span>` (`<b>`, `<span>`, `<a>` for rich text) |
-| `Button` | ✅ `Button` | ✅ `NSButton` | ✅ `GtkButton` | ✅ `<button>` |
-| `Checkbox` | ✅ `CheckBox` | ✅ `NSButton` | ✅ `GtkCheckButton` | 🟡 `<input type="checkbox">` + `<label>` |
-| `Toggle` | ✅ `ToggleSwitch` | 🟡 `NSSwitch` + `NSTextField` | 🟡 `GtkSwitch` + `GtkLabel` | 🟡 `<input type="checkbox" switch>` + `<label>` |
-| `TextInput` | ✅ `TextBox` | ✅ `NSTextField` | ✅ `GtkEntry` | ✅ `<input type="text">` |
-| `TextArea` | ✅ `TextBox` | 🟡 `NSTextView` + `NSScrollView` | 🟡 `GtkTextView` + `GtkScrolledWindow` | ✅ `<textarea>` |
-| `PasswordInput` | ✅ `PasswordBox` | ✅ `NSSecureTextField` | ✅ `GtkPasswordEntry` | ✅ `<input type="password">` |
-| `SearchInput` | ✅ `AutoSuggestBox` | ✅ `NSSearchField` | ✅ `GtkSearchEntry` | ✅ `<input type="search">` |
-| `NumberInput` | ✅ `NumberBox` | 🟡 `NSTextField` + `NSStepper` | ✅ `GtkSpinButton` | ✅ `<input type="number">` |
-| `Slider` | ✅ `Slider` | ✅ `NSSlider` | ✅ `GtkScale` | ✅ `<input type="range">` |
-| `ProgressBar` | 🟡 `Grid` + `Border` | ✅ `NSProgressIndicator` | ✅ `GtkProgressBar` | ✅ `<progress>` |
-| `Spinner` | ✅ `ProgressRing` | ✅ `NSProgressIndicator` (spinning) | ✅ `AdwSpinner` (`GtkSpinner` before libadwaita 1.6) | 🔴 `<progress>` (indeterminate) |
+| naui | Windows (WinUI 3) | macOS (AppKit) | iOS (UIKit) | Linux (GTK4) | Web (DOM) |
+| --- | --- | --- | --- | --- | --- |
+| `Label` | ✅ `TextBlock` (`Inlines` for rich text) | ✅ `NSTextField` (`NSAttributedString` for rich text) | ✅ `UILabel` (`UITextView` when selectable or with links) | ✅ `GtkLabel` (Pango markup for rich text) | ✅ `<span>` (`<b>`, `<span>`, `<a>` for rich text) |
+| `Button` | ✅ `Button` | ✅ `NSButton` | ✅ `UIButton` | ✅ `GtkButton` | ✅ `<button>` |
+| `Checkbox` | ✅ `CheckBox` | ✅ `NSButton` | 🔴 `UIButton` with the check box symbols | ✅ `GtkCheckButton` | 🟡 `<input type="checkbox">` + `<label>` |
+| `Toggle` | ✅ `ToggleSwitch` | 🟡 `NSSwitch` + `NSTextField` | 🟡 `UISwitch` + `UILabel` | 🟡 `GtkSwitch` + `GtkLabel` | 🟡 `<input type="checkbox" switch>` + `<label>` |
+| `TextInput` | ✅ `TextBox` | ✅ `NSTextField` | ✅ `UITextField` | ✅ `GtkEntry` | ✅ `<input type="text">` |
+| `TextArea` | ✅ `TextBox` | 🟡 `NSTextView` + `NSScrollView` | ✅ `UITextView` | 🟡 `GtkTextView` + `GtkScrolledWindow` | ✅ `<textarea>` |
+| `PasswordInput` | ✅ `PasswordBox` | ✅ `NSSecureTextField` | ✅ `UITextField` (`secureTextEntry`) | ✅ `GtkPasswordEntry` | ✅ `<input type="password">` |
+| `SearchInput` | ✅ `AutoSuggestBox` | ✅ `NSSearchField` | ✅ `UISearchTextField` | ✅ `GtkSearchEntry` | ✅ `<input type="search">` |
+| `NumberInput` | ✅ `NumberBox` | 🟡 `NSTextField` + `NSStepper` | 🟡 `UITextField` + `UIStepper` | ✅ `GtkSpinButton` | ✅ `<input type="number">` |
+| `Slider` | ✅ `Slider` | ✅ `NSSlider` | ✅ `UISlider` | ✅ `GtkScale` | ✅ `<input type="range">` |
+| `ProgressBar` | 🟡 `Grid` + `Border` | ✅ `NSProgressIndicator` | ✅ `UIProgressView` (indeterminate: `UIActivityIndicatorView`) | ✅ `GtkProgressBar` | ✅ `<progress>` |
+| `Spinner` | ✅ `ProgressRing` | ✅ `NSProgressIndicator` (spinning) | ✅ `UIActivityIndicatorView` | ✅ `AdwSpinner` (`GtkSpinner` before libadwaita 1.6) | 🔴 `<progress>` (indeterminate) |
 
 ### Choosing data
 
-| naui | Windows (WinUI 3) | macOS (AppKit) | Linux (GTK4) | Web (DOM) |
-| --- | --- | --- | --- | --- |
-| `ComboBox` | ✅ `ComboBox` | ✅ `NSPopUpButton` | ✅ `GtkDropDown` | ✅ `<select>` |
-| `EditableComboBox` | ✅ `ComboBox` (`IsEditable`) | ✅ `NSComboBox` | 🟡 `GtkEntry` + `GtkMenuButton` + `GtkListBox` | ✅ `<input list>` + `<datalist>` |
-| `RadioGroup` | 🟡 `StackPanel` + `RadioButton` | 🟡 `NSStackView` + `NSButton` (radio type) | 🟡 `GtkBox` + grouped `GtkCheckButton`s | 🟡 `<div role="radiogroup">` + `<input type="radio">` |
-| `DatePicker` | ✅ `DatePicker` / `TimePicker` | ✅ `NSDatePicker` | 🟡 `GtkMenuButton` + `GtkCalendar` + `GtkSpinButton` | ✅ `<input type="date">` / `"time"` / `"datetime-local"` |
-| `TimePicker` | ✅ `TimePicker` | ✅ `NSDatePicker` (hours and minutes only) | 🟡 `GtkSpinButton`s for hours and minutes | ✅ `<input type="time">` |
-| `Calendar` | ✅ `CalendarView` | ✅ `NSDatePicker` (calendar style) | ✅ `GtkCalendar` | 🟡 `<button>`s in a `<table>` |
-| `ColorPicker` | 🟡 `Button` + `Flyout` + `ColorPicker` | ✅ `NSColorWell` | ✅ `GtkColorDialogButton` | ✅ `<input type="color">` |
-| `List` | ✅ `ListView` | ✅ `NSTableView` + `NSScrollView` | 🟡 `GtkListBox` + `GtkScrolledWindow` | ✅ `<select size>` / 🟡 `<ul role="listbox">` |
-| `Table` | 🟡 `Grid` + `ListView` (rows are `Grid`s) | ✅ `NSTableView` + `NSTableHeaderView` | 🟡 `GtkListBox` + `GtkSizeGroup` | 🟡 `<table role="grid">` |
-| `Tree` | ✅ `TreeView` (🟡 `ListView` for multiple selection) | ✅ `NSOutlineView` + `NSScrollView` | 🟡 `GtkListBox` + disclosure buttons | 🟡 `<ul role="tree">` |
+| naui | Windows (WinUI 3) | macOS (AppKit) | iOS (UIKit) | Linux (GTK4) | Web (DOM) |
+| --- | --- | --- | --- | --- | --- |
+| `ComboBox` | ✅ `ComboBox` | ✅ `NSPopUpButton` | ✅ `UIButton` + `UIMenu` (pop-up button) | ✅ `GtkDropDown` | ✅ `<select>` |
+| `EditableComboBox` | ✅ `ComboBox` (`IsEditable`) | ✅ `NSComboBox` | 🟡 `UITextField` + `UIButton` with a `UIMenu` | 🟡 `GtkEntry` + `GtkMenuButton` + `GtkListBox` | ✅ `<input list>` + `<datalist>` |
+| `RadioGroup` | 🟡 `StackPanel` + `RadioButton` | 🟡 `NSStackView` + `NSButton` (radio type) | 🔴 `UIButton`s with the circle symbols | 🟡 `GtkBox` + grouped `GtkCheckButton`s | 🟡 `<div role="radiogroup">` + `<input type="radio">` |
+| `DatePicker` | ✅ `DatePicker` / `TimePicker` | ✅ `NSDatePicker` | ✅ `UIDatePicker` (compact) | 🟡 `GtkMenuButton` + `GtkCalendar` + `GtkSpinButton` | ✅ `<input type="date">` / `"time"` / `"datetime-local"` |
+| `TimePicker` | ✅ `TimePicker` | ✅ `NSDatePicker` (hours and minutes only) | ✅ `UIDatePicker` (hours and minutes only) | 🟡 `GtkSpinButton`s for hours and minutes | ✅ `<input type="time">` |
+| `Calendar` | ✅ `CalendarView` | ✅ `NSDatePicker` (calendar style) | ✅ `UIDatePicker` (inline) | ✅ `GtkCalendar` | 🟡 `<button>`s in a `<table>` |
+| `ColorPicker` | 🟡 `Button` + `Flyout` + `ColorPicker` | ✅ `NSColorWell` | ✅ `UIColorWell` | ✅ `GtkColorDialogButton` | ✅ `<input type="color">` |
+| `List` | ✅ `ListView` | ✅ `NSTableView` + `NSScrollView` | ✅ `UITableView` | 🟡 `GtkListBox` + `GtkScrolledWindow` | ✅ `<select size>` / 🟡 `<ul role="listbox">` |
+| `Table` | 🟡 `Grid` + `ListView` (rows are `Grid`s) | ✅ `NSTableView` + `NSTableHeaderView` | 🟡 `UITableView` + a row of heading `UIButton`s in a `UIScrollView` | 🟡 `GtkListBox` + `GtkSizeGroup` | 🟡 `<table role="grid">` |
+| `Tree` | ✅ `TreeView` (🟡 `ListView` for multiple selection) | ✅ `NSOutlineView` + `NSScrollView` | 🟡 `UITableView` + disclosure buttons | 🟡 `GtkListBox` + disclosure buttons | 🟡 `<ul role="tree">` |
 
 ### Files and media
 
-| naui | Windows (WinUI 3) | macOS (AppKit) | Linux (GTK4) | Web (DOM) |
-| --- | --- | --- | --- | --- |
-| `FilePicker` | 🟡 `Button` + `IFileOpenDialog` | 🟡 `NSButton` + `NSOpenPanel` | 🟡 `GtkButton` + `GtkFileDialog` | 🟡 `<button>` + `<input type="file">` |
-| `FileSaver` | 🟡 `Button` + `IFileSaveDialog` | 🟡 `NSButton` + `NSSavePanel` | 🟡 `GtkButton` + `GtkFileDialog` (save) | 🔴 `<button>` + `showSaveFilePicker` / `<a download>` |
-| `Image` | ✅ `Image` | ✅ `NSImageView` | ✅ `GtkPicture` | ✅ `<div>` + `<img>` |
-| `Video` | ✅ `MediaPlayerElement` | ✅ `AVPlayerView` | 🟡 `GtkPicture` + `GtkMediaControls` | ✅ `<div>` + `<video>` |
-| `Audio` | ✅ `MediaPlayerElement` | 🟡 `AVPlayerView` | 🟡 `GtkMediaControls` + `GtkMediaFile` | ✅ `<audio>` |
+| naui | Windows (WinUI 3) | macOS (AppKit) | iOS (UIKit) | Linux (GTK4) | Web (DOM) |
+| --- | --- | --- | --- | --- | --- |
+| `FilePicker` | 🟡 `Button` + `IFileOpenDialog` | 🟡 `NSButton` + `NSOpenPanel` | 🟡 `UIButton` + `UIDocumentPickerViewController` | 🟡 `GtkButton` + `GtkFileDialog` | 🟡 `<button>` + `<input type="file">` |
+| `FileSaver` | 🟡 `Button` + `IFileSaveDialog` | 🟡 `NSButton` + `NSSavePanel` | 🟡 `UIButton` + `UIDocumentPickerViewController` (exporting) | 🟡 `GtkButton` + `GtkFileDialog` (save) | 🔴 `<button>` + `showSaveFilePicker` / `<a download>` |
+| `Image` | ✅ `Image` | ✅ `NSImageView` | ✅ `UIImageView` | ✅ `GtkPicture` | ✅ `<div>` + `<img>` |
+| `Video` | ✅ `MediaPlayerElement` | ✅ `AVPlayerView` | ✅ `AVPlayerViewController` | 🟡 `GtkPicture` + `GtkMediaControls` | ✅ `<div>` + `<video>` |
+| `Audio` | ✅ `MediaPlayerElement` | 🟡 `AVPlayerView` | 🟡 `AVPlayerViewController` | 🟡 `GtkMediaControls` + `GtkMediaFile` | ✅ `<audio>` |
 
 ### Overlays
 
-| naui | Windows (WinUI 3) | macOS (AppKit) | Linux (GTK4) | Web (DOM) |
-| --- | --- | --- | --- | --- |
-| `PopupMenu` | ✅ `MenuFlyout` | ✅ `NSMenu` | ✅ `GtkPopoverMenu` + `GMenu` | 🟡 `<div role="menu">` |
-| `Popover` | ✅ `Flyout` | ✅ `NSPopover` | ✅ `GtkPopover` | ✅ `popover` attribute + CSS anchor positioning |
-| `Dialog` | ✅ `ContentDialog` | 🟡 `NSAlert` + `accessoryView` | ✅ `AdwAlertDialog` | 🟡 `<dialog>` + `showModal()` |
-| `Sheet` | ✅ `ContentDialog` | 🟡 An `NSWindow` shown as a sheet + `NSButton`s | 🟡 `AdwDialog` + `AdwHeaderBar` | 🟡 `<dialog>` + `showModal()` |
-| `Toast` | 🟡 An overlaid `InfoBar` | 🔴 An overlaid `NSVisualEffectView` | ✅ `AdwToast` + `AdwToastOverlay` | 🔴 `<div role="status">` |
+| naui | Windows (WinUI 3) | macOS (AppKit) | iOS (UIKit) | Linux (GTK4) | Web (DOM) |
+| --- | --- | --- | --- | --- | --- |
+| `PopupMenu` | ✅ `MenuFlyout` | ✅ `NSMenu` | ✅ `UIContextMenuInteraction` + `UIMenu` | ✅ `GtkPopoverMenu` + `GMenu` | 🟡 `<div role="menu">` |
+| `Popover` | ✅ `Flyout` | ✅ `NSPopover` | ✅ `UIPopoverPresentationController` | ✅ `GtkPopover` | ✅ `popover` attribute + CSS anchor positioning |
+| `Dialog` | ✅ `ContentDialog` | 🟡 `NSAlert` + `accessoryView` | ✅ `UIAlertController` (🟡 a sheet when it has a child) | ✅ `AdwAlertDialog` | 🟡 `<dialog>` + `showModal()` |
+| `Sheet` | ✅ `ContentDialog` | 🟡 An `NSWindow` shown as a sheet + `NSButton`s | ✅ A view controller presented as a sheet | 🟡 `AdwDialog` + `AdwHeaderBar` | 🟡 `<dialog>` + `showModal()` |
+| `Toast` | 🟡 An overlaid `InfoBar` | 🔴 An overlaid `NSVisualEffectView` | 🔴 An overlaid `UIVisualEffectView` | ✅ `AdwToast` + `AdwToastOverlay` | 🔴 `<div role="status">` |
 
 ### Drawing
 
-| naui | Windows (WinUI 3) | macOS (AppKit) | Linux (GTK4) | Web (DOM) |
-| --- | --- | --- | --- | --- |
-| `Canvas` | 🔴 `Grid` + `CompositionDrawingSurface` (Direct2D) | ✅ `NSView` + `drawRect:` | ✅ `GtkDrawingArea` | ✅ `<canvas>` |
-| `NativeHost` | 🟡 A one-cell `Grid` holding the hosted `UIElement` | 🟡 naui's `NSView` holding the hosted `NSView` | 🟡 naui's widget (`NauiNativeHost`) holding the hosted `GtkWidget` | 🟡 A one-cell grid `<div>` holding the hosted element |
+| naui | Windows (WinUI 3) | macOS (AppKit) | iOS (UIKit) | Linux (GTK4) | Web (DOM) |
+| --- | --- | --- | --- | --- | --- |
+| `Canvas` | 🔴 `Grid` + `CompositionDrawingSurface` (Direct2D) | ✅ `NSView` + `drawRect:` | ✅ `UIView` + `drawRect:` | ✅ `GtkDrawingArea` | ✅ `<canvas>` |
+| `NativeHost` | 🟡 A one-cell `Grid` holding the hosted `UIElement` | 🟡 naui's `NSView` holding the hosted `NSView` | 🟡 naui's `UIView` holding the hosted `UIView` | 🟡 naui's widget (`NauiNativeHost`) holding the hosted `GtkWidget` | 🟡 A one-cell grid `<div>` holding the hosted element |
 
 ### Navigation
 
-| naui | Windows (WinUI 3) | macOS (AppKit) | Linux (GTK4) | Web (DOM) |
-| --- | --- | --- | --- | --- |
-| `Tabs` | 🟡 `Grid` + `ToggleButton` | ✅ `NSTabView` | ✅ `GtkNotebook` | 🟡 `role="tablist"` + `<button>` |
-| `Navbar` | 🟡 `TextBlock` + `ToggleButton` | 🟡 `NSTextField` + `NSSegmentedControl` | 🟡 `GtkLabel` + `GtkToggleButton` | 🟡 `<nav>` + `<strong>` + `<button>` |
-| `Dock` | 🟡 A row of `ToggleButton`s | ✅ `NSSegmentedControl` | 🟡 A row of `GtkToggleButton`s | 🟡 `<nav>` + `<button>` |
-| `Menu` | 🟡 A column of `NavigationViewItem`s | 🟡 A column of `NSButton`s | 🟡 A column of `GtkToggleButton`s | 🟡 `<nav><ul><li><button>` |
-| `Breadcrumbs` | 🟡 `HyperlinkButton` + separators | ✅ `NSPathControl` | 🟡 `GtkLabel` links + separators | 🟡 `<nav><ol><li><a>` |
-| `Pagination` | 🟡 `Button` + `ToggleButton` | 🟡 `NSButton` + `NSSegmentedControl` | 🟡 `GtkButton` + `GtkToggleButton` | 🟡 `<nav>` + `<button>` |
-| `Link` | ✅ `HyperlinkButton` | 🟡 `NSButton` + `NSWorkspace` | ✅ `GtkLinkButton` | ✅ `<a>` |
+| naui | Windows (WinUI 3) | macOS (AppKit) | iOS (UIKit) | Linux (GTK4) | Web (DOM) |
+| --- | --- | --- | --- | --- | --- |
+| `Tabs` | 🟡 `Grid` + `ToggleButton` | ✅ `NSTabView` | 🟡 `UISegmentedControl` + the selected content | ✅ `GtkNotebook` | 🟡 `role="tablist"` + `<button>` |
+| `Navbar` | 🟡 `TextBlock` + `ToggleButton` | 🟡 `NSTextField` + `NSSegmentedControl` | 🟡 `UILabel` + `UISegmentedControl` | 🟡 `GtkLabel` + `GtkToggleButton` | 🟡 `<nav>` + `<strong>` + `<button>` |
+| `Dock` | 🟡 A row of `ToggleButton`s | ✅ `NSSegmentedControl` | ✅ `UITabBar` | 🟡 A row of `GtkToggleButton`s | 🟡 `<nav>` + `<button>` |
+| `Menu` | 🟡 A column of `NavigationViewItem`s | 🟡 A column of `NSButton`s | 🟡 A column of `UIButton`s | 🟡 A column of `GtkToggleButton`s | 🟡 `<nav><ul><li><button>` |
+| `Breadcrumbs` | 🟡 `HyperlinkButton` + separators | ✅ `NSPathControl` | 🟡 `UIButton`s + chevrons | 🟡 `GtkLabel` links + separators | 🟡 `<nav><ol><li><a>` |
+| `Pagination` | 🟡 `Button` + `ToggleButton` | 🟡 `NSButton` + `NSSegmentedControl` | ✅ `UIPageControl` | 🟡 `GtkButton` + `GtkToggleButton` | 🟡 `<nav>` + `<button>` |
+| `Link` | ✅ `HyperlinkButton` | 🟡 `NSButton` + `NSWorkspace` | ✅ `UIButton` (plain, link color) | ✅ `GtkLinkButton` | ✅ `<a>` |
 
 ## Construction per platform
 
@@ -163,7 +163,7 @@ collected in [Known limitations](known-limitations.md).
   changes. Icons are Segoe Fluent Icons shown with `FontIcon`, and each glyph is 40
   wide (`AppBarButton`'s default of 68 is the width for a layout with the label
   below the glyph). Labels are hidden by setting `DefaultLabelPosition` to
-  `Collapsed`, so only glyphs are lined up as on the other three platforms. The
+  `Collapsed`, so only glyphs are lined up as on the other platforms. The
   hidden labels are routed to `AutomationProperties.Name` and
   `ToolTipService.ToolTip`, so they appear in screen reader announcements and
   tooltips. When width runs out, `CommandBar` itself moves items to the overflow
@@ -337,8 +337,8 @@ collected in [Known limitations](known-limitations.md).
   only one there, so two or more go in a row in `Content`, on their own line below
   the text (where WinUI's guidance puts additional buttons). No close button (×) is
   shown (`IsClosable` is turned off). It disappears in three ways — timeout, an
-  action button and `dismiss` — because the other three platforms have no × either.
-  The queue is naui's (`ToastQueue`, shared by the four backends).
+  action button and `dismiss` — because the other platforms have no × either.
+  The queue is naui's (`ToastQueue`, shared by the backends).
   When it disappears with focus on one of its action buttons (reached with Tab),
   WinUI would move focus to the first element of the window, so naui puts it back
   on the element it came from (the one that last lost focus outside the toast,
@@ -542,6 +542,39 @@ collected in [Known limitations](known-limitations.md).
   maximized or in full screen is applied together with the position.
   `set_placement` checks the saved position against `NSScreen`'s `visibleFrame`.
 
+### iOS construction
+
+- **`Stack` / `Grid` / `Flow`**: naui's own `UIView`s that place their children in
+  `layoutSubviews`. UIKit has no grid, and `UIStackView` has neither weights, nor a
+  maximum that doubles as the preferred size, nor leftover space that stays empty.
+  Each control is asked for its size with `sizeThatFits:`, so how big it wants to be
+  is UIKit's answer; the tracks and the lines of `Flow` come from naui-core, shared
+  with the other backends.
+- **`Window`**: iOS gives an app one `UIWindow` per scene. Its root view controller
+  stays for the life of the scene, and the first naui window fills it. Later windows
+  are view controllers presented on top.
+- **`Sidebar`**: `UISplitViewController` with a `UICollectionView` in the sidebar list
+  appearance (`UICollectionLayoutListAppearance.sidebar`), the one the Files app uses.
+  Margins, selection, icon colors and headings are UIKit's.
+- **`Toolbar` / `MenuBar`**: `UIBarButtonItem`s in the window's navigation bar. A
+  toolbar with more items than fit there goes along the bottom edge. The menu bar is a
+  button that opens a `UIMenu`, and is also added to the system's menu bar on iPad
+  through `buildMenuWithBuilder:`.
+- **`List` / `Table` / `Tree`**: `UITableView`, with each row a self-sizing cell that
+  measures its content with naui's layout. `UITableView` has one column, so the cells
+  of a `Table` lay out naui's columns and the headings are a row of buttons above.
+- **`Checkbox` / `RadioGroup`**: `UIButton`s with the symbols `checkmark.square.fill`,
+  `circle` and so on, reported to VoiceOver with their state.
+- **`PopupMenu`**: attached to a widget it is a `UIContextMenuInteraction`. Opened from
+  code it is the menu of an invisible `UIButton` at that point (a
+  `UIEditMenuInteraction` before iOS 17.4), and opened while a `List` asks for a row's
+  menu it becomes that row's own menu.
+- **`Dialog`**: `UIAlertController`. With a child it is shown as a `Sheet`.
+- **`Sheet`**: a view controller in a `UINavigationController`, as tall as its content
+  (a custom detent on iPhone, `preferredContentSize` on iPad). Swiping it down cancels.
+- **`Toast`**: a `UIVisualEffectView` added to the `UIWindow`, inside the safe area and
+  above the keyboard. UIKit has no such control.
+
 ### Linux construction
 
 - **`Flow`**: Not a `GtkFlowBox` but naui's own container (`NauiFlow`).
@@ -594,8 +627,8 @@ collected in [Known limitations](known-limitations.md).
 - **`Toolbar`**: Items are placed on the left side of the header bar, following
   GNOME conventions.
 - **`MenuBar`**: A `GtkPopoverMenuBar`, placed below the header bar. GNOME
-  recommends hamburger menus over menu bars, but naui offers the same API on all
-  four platforms, so it uses the menu bar GTK4 provides as is. Items are represented
+  recommends hamburger menus over menu bars, but naui offers the same API on every
+  platform, so it uses the menu bar GTK4 provides as is. Items are represented
   by a `GMenu` model paired with `GSimpleAction`s (a check item is an action with a
   boolean state, and a submenu has a `submenu-action` that decides whether it
   opens), and shortcuts are registered as
@@ -713,9 +746,9 @@ collected in [Known limitations](known-limitations.md).
   removed while the heading is empty so the border has no gap.
 
 - **`Label`**: **`<span>` wraps by default**, so naui sets `white-space: nowrap` and
-  `text-overflow: ellipsis` to match the other three platforms' default (one line +
+  `text-overflow: ellipsis` to match the other platforms' default (one line +
   ellipsis). To wrap, use `set_wrap(true)`. Browsers have no heading levels (type
-  ramp), so only the sizes of `set_style` are matched to the other three platforms
+  ramp), so only the sizes of `set_style` are matched to the other platforms
   by naui with relative CSS values (`em`). Because they are relative, they follow
   the base font size decided by the browser and the user. `set_rich_text` builds
   `<b>`, `<span style="color">` and `<a target="_blank">` inside the `<span>`, and a
@@ -878,7 +911,7 @@ cargo doc --open -p naui
 
 When the common API is not enough, backend-specific objects can be obtained.
 `backend()` on a naui type returns the backend type it wraps, so call its
-`native_*` methods. The backend crates are exposed as `naui::macos` /
+`native_*` methods. The backend crates are exposed as `naui::macos` / `naui::ios` /
 `naui::windows` / `naui::gtk` / `naui::web`.
 
 ```rust,ignore
@@ -896,7 +929,7 @@ This code depends on the target platform, so split it with `cfg` as needed.
 The other way round, a native object made outside naui is placed among naui's
 widgets with [`NativeHost`](https://docs.rs/naui/latest/naui/struct.NativeHost.html):
 make one with `ui.native_host()` and put the object in through its backend
-(`set_hosted_view` with an `NSView` on macOS, `set_hosted_widget` with a
+(`set_hosted_view` with an `NSView` on macOS or a `UIView` on iOS, `set_hosted_widget` with a
 `GtkWidget` on Linux, `set_hosted_element` with a `UIElement` on Windows and an
 `Element` on the Web). naui places and sizes it and reports its size, the display
 scale and when it joins or leaves a window; drawing into it is left to the crate

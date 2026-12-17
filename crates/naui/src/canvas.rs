@@ -88,7 +88,7 @@ impl Canvas {
     /// # }
     /// ```
     ///
-    /// The shapes are the ones all four platforms name; see [`CursorShape`] for
+    /// The shapes are the ones all the platforms name; see [`CursorShape`] for
     /// what each becomes (Windows shows the four-way arrow for the hands).
     #[inline]
     pub fn set_cursor(&self, shape: CursorShape) {

@@ -13,6 +13,7 @@
 //!
 //! ```sh
 //! cargo test -p naui-wgpu --test ui                                  # macOS, Linux, Windows
+//! cargo test -p naui-wgpu --test ui --target aarch64-apple-ios-sim   # iOS, in the simulator
 //! cargo test -p naui-wgpu --test ui --target wasm32-unknown-unknown  # the Web, in a browser
 //! ```
 
@@ -70,7 +71,7 @@ async fn drawn(ui: &Ui, view: &GpuView, title: &str, case: &str) -> Result<bool>
 
 /// Waits until the texture drawn into has the host's size in physical pixels,
 /// and checks the same on the platform's side where it can be read: the
-/// `CAMetalLayer`'s `drawableSize` and `contentsScale` on macOS, the canvas's
+/// `CAMetalLayer`'s `drawableSize` and `contentsScale` on macOS and iOS, the canvas's
 /// drawing buffer on the Web.
 async fn sized_to_the_host(ui: &Ui, view: &GpuView) -> Result<()> {
     let waited = testing::wait_until(ui, || {
@@ -94,6 +95,23 @@ async fn sized_to_the_host(ui: &Ui, view: &GpuView) -> Result<()> {
         let (drawable, scale) = macos::layer_size(view).expect("a CAMetalLayer");
         assert_eq!(drawable, size.physical_size(), "{size:?}");
         assert_eq!(scale, size.scale, "{size:?}");
+    }
+    #[cfg(target_os = "ios")]
+    {
+        use objc2_quartz_core::CAMetalLayer;
+        let hosted = view.host().backend().hosted_view().expect("a view");
+        let layer = hosted.layer().downcast::<CAMetalLayer>();
+        let layer = layer.expect("a CAMetalLayer");
+        let drawable = layer.drawableSize();
+        assert_eq!(
+            (
+                drawable.width.round() as u32,
+                drawable.height.round() as u32
+            ),
+            size.physical_size(),
+            "{size:?}"
+        );
+        assert_eq!(layer.contentsScale(), size.scale, "{size:?}");
     }
     #[cfg(target_arch = "wasm32")]
     {

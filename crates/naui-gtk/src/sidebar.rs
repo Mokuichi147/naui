@@ -14,14 +14,13 @@
 //! | Right pane | The window's `AdwToolbarView` (header bar + child) |
 //!
 //! libadwaita's `AdwOverlaySplitView` does not let the user change the width, so it
-//! is not used. To let the width be changed with a divider as on the other three
-//! platforms, the window is split with `GtkPaned`, GTK's standard movable divider.
+//! is not used. To let the width be changed with a divider as on the other platforms, the window is split with `GtkPaned`, GTK's standard movable divider.
 //! Each pane having its own header bar follows GNOME conventions; inside a
 //! `GtkPaned`, libadwaita does not decide which window buttons to show, so naui
 //! switches them so they appear only on the side touching the window edge.
 //!
 //! It is collapsed and expanded with the sidebar button (a `GtkToggleButton` with
-//! `sidebar-show-symbolic`). As on the other three platforms, it sits at the left
+//! `sidebar-show-symbolic`). As on the other platforms, it sits at the left
 //! end of the sidebar's header bar while expanded, and at the left end of the
 //! content's header bar while collapsed.
 //!

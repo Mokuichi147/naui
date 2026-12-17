@@ -12,7 +12,7 @@ use crate::parts::{self, Disabler, Form, Notice};
 /// Label の文字づかい、クリップボード・URL・タイマー、ウィンドウの状態。
 pub(crate) fn build(ui: &Ui, window: &naui::Window, notice: &Notice) -> Result<naui::Stack> {
     let pane = parts::pane(ui)?;
-    let disabler = Disabler::new(ui, &pane)?;
+    let disabler = Disabler::new(ui, |toggle| pane.append(toggle))?;
 
     parts::section(ui, &pane, "Controls")?;
     let form = Form::new(ui, &pane)?;

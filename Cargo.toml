@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/naui-core",
     "crates/naui-macos",
+    "crates/naui-ios",
     "crates/naui-web",
     "crates/naui-windows",
     "crates/naui-winui3",
@@ -47,6 +48,7 @@ repository = "https://github.com/mokuichi147/naui"
 [workspace.dependencies]
 naui-core = { path = "crates/naui-core", version = "0.21.0" }
 naui-macos = { path = "crates/naui-macos", version = "0.21.0" }
+naui-ios = { path = "crates/naui-ios", version = "0.21.0" }
 naui-web = { path = "crates/naui-web", version = "0.21.0" }
 naui-windows = { path = "crates/naui-windows", version = "0.21.0" }
 naui-winui3 = { path = "crates/naui-winui3", version = "0.21.0" }

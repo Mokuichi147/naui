@@ -266,7 +266,7 @@ impl Window {
     /// **It is never called on the Web.** Browsers have no user action for closing a
     /// window inside the page, and a custom confirmation cannot be shown when the tab
     /// closes (`beforeunload` can only show the browser's own wording). It is accepted
-    /// anyway so that the same code can be written for all four platforms.
+    /// anyway so that the same code can be written for all the platforms.
     pub fn on_close_request(&self, f: impl FnMut() -> naui_core::CloseResponse + 'static) {
         drop(f);
     }
@@ -483,7 +483,7 @@ impl Window {
     ///
     /// Windows on the page have no edges for the user to grab, and a page cannot stop
     /// the browser window from being resized. It is accepted anyway so that the same
-    /// code can be written for all four platforms.
+    /// code can be written for all the platforms.
     pub fn set_resizable(&self, resizable: bool) {
         self.0.resizable.set(resizable);
     }

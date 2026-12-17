@@ -31,7 +31,7 @@ struct DatePickerInner {
     calendar: Retained<NSCalendar>,
     /// The current value, **including the parts that cannot be picked**.
     /// `NSDatePicker` also keeps those parts inside its `NSDate`, but naui keeps them
-    /// too so that all four backends return the same answer.
+    /// too so that all the backends return the same answer.
     value: Cell<DateTime>,
     min: Cell<Option<DateTime>>,
     max: Cell<Option<DateTime>>,

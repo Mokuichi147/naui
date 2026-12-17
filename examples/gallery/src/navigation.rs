@@ -63,7 +63,7 @@ pub(crate) fn build(
         move |value| notice.show(&format!("Sidebar width: {value:.0}"))
     });
     let sidebar_row = parts::row(ui)?;
-    sidebar_row.set_spacing(16.0);
+    sidebar_row.set_spacing(16.0, 8.0);
     sidebar_row.append(&attach);
     sidebar_row.append(&collapse);
     sidebar_row.append(&auto);

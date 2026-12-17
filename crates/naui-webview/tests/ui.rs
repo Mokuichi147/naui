@@ -4,6 +4,7 @@
 //!
 //! ```sh
 //! cargo test -p naui-webview --test ui                                  # macOS, Linux, Windows
+//! cargo test -p naui-webview --test ui --target aarch64-apple-ios-sim   # iOS, in the simulator
 //! cargo test -p naui-webview --test ui --target wasm32-unknown-unknown  # the Web, in a browser
 //! ```
 

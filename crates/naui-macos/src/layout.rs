@@ -1263,7 +1263,7 @@ impl Grid {
     ///
     /// **Children cannot be stacked in the same cell.** An `NSGridCell` can hold only
     /// one content view, so placing something into a cell that already holds one
-    /// removes the previous child (the other three platforms allow stacking). A merged
+    /// removes the previous child (the other platforms allow stacking). A merged
     /// cell is the same cell whichever position within it you point at, so this rule
     /// applies to the whole range.
     pub fn attach(&self, child: &dyn Widget, cell: GridCell) {

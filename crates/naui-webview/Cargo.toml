@@ -12,7 +12,7 @@ readme = "README.md"
 
 [package.metadata.docs.rs]
 default-target = "x86_64-unknown-linux-gnu"
-targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
+targets = ["aarch64-apple-darwin", "aarch64-apple-ios", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
 
 [dependencies]
 naui.workspace = true
@@ -39,6 +39,27 @@ objc2-web-kit = { version = "0.3", default-features = false, features = [
     "WKNavigationDelegate",
     "WKWebView",
     "WKWebViewConfiguration",
+] }
+
+# objc2-web-kit の WKWebView は macOS の形だけなので、使う分は src/ios.rs で宣言する。
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFCGTypes",
+    "objc2",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSError",
+    "NSString",
+    "NSURL",
+    "NSURLRequest",
+] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "UIResponder",
+    "UIView",
 ] }
 
 # WebKitGTK 6.0 (GTK 4 版)。naui-gtk と同じ gtk4 0.9 / glib 0.20 と組むのは 0.4 だけ。

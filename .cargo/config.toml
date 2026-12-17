@@ -15,9 +15,25 @@
 [target.wasm32-unknown-unknown]
 runner = "wasm-bindgen-test-runner"
 
+# iOS はシミュレータの中で動かす。裸の実行ファイルを .app に包んで入れるので、
+# 先にシミュレータを起動しておく (`xcrun simctl boot <端末>` か Simulator.app)。
+#
+#   cargo run -p counter --target aarch64-apple-ios-sim
+[target.aarch64-apple-ios-sim]
+runner = "tools/ios-sim-runner.sh"
+
+[target.x86_64-apple-ios]
+runner = "tools/ios-sim-runner.sh"
+
 # `gallery` は Web 版のために `cdylib` も生成する。MinGW の DLL リンカーは
 # 既定で Rust の内部シンボルまで自動 export するため、全ウィジェットを
 # 含む Gallery では PE の export ordinal (16 bit) を超えてしまう。
 # ネイティブ DLL として公開する API は無いので、自動 export を止める。
 [target.x86_64-pc-windows-gnu]
 rustflags = ["-C", "link-arg=-Wl,--exclude-all-symbols"]
+
+# naui-ios は iOS 17 以降が対象。Rust の既定 (10.0) のままリンクすると、リンカーが
+# 古い OS 向けの `@rpath/libswiftCoreMedia.dylib` を参照し、実機では起動した直後に
+# dyld が落とす (シミュレータでは起きない)。
+[env]
+IPHONEOS_DEPLOYMENT_TARGET = "17.0"

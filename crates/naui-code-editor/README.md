@@ -4,10 +4,10 @@ A code editor for [naui](https://crates.io/crates/naui): each platform's own tex
 view, placed among naui's widgets through `NativeHost`, with syntax highlighting
 where the view can show colors.
 
-| macOS | Linux | Windows | Web |
-| --- | --- | --- | --- |
-| `NSTextView` | `GtkSourceView` (GtkSourceView 5) | `TextBox` (WinUI 3) | `<textarea>` |
-| colored by this crate | colored by GtkSourceView | colored by this crate, on a `RichEditBox` laid over it | no colors |
+| macOS | iOS | Linux | Windows | Web |
+| --- | --- | --- | --- | --- |
+| `NSTextView` | `UITextView` | `GtkSourceView` (GtkSourceView 5) | `TextBox` (WinUI 3) | `<textarea>` |
+| colored by this crate | colored by this crate | colored by GtkSourceView | colored by this crate, on a `RichEditBox` laid over it | no colors |
 
 ```rust,no_run
 use naui::Settings;
@@ -27,7 +27,7 @@ fn main() -> naui::Result<()> {
 }
 ```
 
-The API is what a `<textarea>` can do as well, so it behaves the same on all four:
+The API is what a `<textarea>` can do as well, so it behaves the same on all five:
 
 - `text` and `set_text` (lines end in `\n` everywhere; `set_text` does not call
   `on_change` and starts a new undo history)
@@ -42,15 +42,15 @@ own. Line numbers, the tab width and other editor settings are not part of it ye
 
 ## Highlighting
 
-On macOS and Windows the colors are worked out in this crate by
+On macOS, iOS and Windows the colors are worked out in this crate by
 [syntect](https://crates.io/crates/syntect), with the Sublime Text grammars it
 bundles (about 75 languages) read through fancy-regex (pure Rust: no C to build,
 and it builds for wasm too). Its scopes are sorted into comments, strings,
 keywords, constants, types, functions and attributes and painted for the light or
-dark appearance: in AppKit's system colors on macOS, in Visual Studio Code's
+dark appearance: in the system colors on macOS and iOS, in Visual Studio Code's
 default palettes on Windows. The parser's state is kept for the start of every
-line, so a change colors again only the lines it reaches. On macOS nothing is
-colored while the IME composes.
+line, so a change colors again only the lines it reaches. On macOS and
+iOS nothing is colored while the IME composes.
 
 On Linux GtkSourceView colors the text with its own grammars and its `Adwaita` or
 `Adwaita-dark` style scheme, following libadwaita's light or dark style. A

@@ -99,7 +99,7 @@ and size as an ordinary cell. Only two things differ:
 
 Also, on macOS **children cannot be stacked in the same cell** (an `NSGridCell`
 can hold only one content view, so what is placed later removes what was there).
-The other three platforms allow stacking.
+The other platforms allow stacking.
 
 Removed widgets are freed once all their handles are dropped. However, **if a
 widget's notification closure (`on_change`, `on_focus_change` and so on) captures
@@ -293,6 +293,56 @@ distributing an app provides is in
 and [`examples/opener`](https://github.com/mokuichi147/naui/tree/main/examples/opener)
 carries the files for macOS and Linux.
 
+## iOS
+
+The same `main` runs on iOS and iPadOS 17 or later. Building needs a Mac with Xcode:
+
+```sh
+rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+cargo build --target aarch64-apple-ios-sim
+```
+
+Cargo makes an executable, and iOS starts only `.app` bundles: a folder with the
+executable and an `Info.plist`.
+[`tools/ios-sim-runner.sh`](https://github.com/mokuichi147/naui/blob/main/tools/ios-sim-runner.sh)
+makes one and starts it in the booted simulator, so with it as the target's `runner`,
+`cargo run --target aarch64-apple-ios-sim` works. For a device, put the executable in an
+app signed with your certificate.
+
+List the app's languages in its `Info.plist`. Without them iOS takes the app for an
+English one, and the calendar of a [`DatePicker`] or the edit menu is in English whatever
+the device's language is. `CFBundleAllowMixedLocalizations` lets those parts use a
+language the app itself does not have:
+
+```xml
+<key>CFBundleLocalizations</key>
+<array><string>en</string><string>ja</string></array>
+<key>CFBundleAllowMixedLocalizations</key>
+<true/>
+```
+
+Set the deployment target in `.cargo/config.toml`. Rust's default (iOS 10) links a
+library for older systems, and **the app ends as soon as it starts on a device**, with
+`Library not loaded: @rpath/libswiftCoreMedia.dylib`:
+
+```toml
+[env]
+IPHONEOS_DEPLOYMENT_TARGET = "17.0"
+```
+
+What differs from a desktop:
+
+- The first [`Window`] fills the screen. Windows shown after it come up as sheets. The
+  title, the toolbar and the menu bar go into a navigation bar.
+- [`run`](crate::run) does not return.
+- A widget's context menu opens on a long press, and tooltips and pointer shapes show
+  only to a trackpad or mouse.
+- Rows made for a desktop's width do not fit an iPhone. See
+  [Layout and size](#layout-and-size) for `Flow` and breakpoints.
+
+The rest is in the
+[known limitations](https://github.com/mokuichi147/naui/blob/main/docs/known-limitations.md#ios).
+
 ## Languages
 
 [`Ui::preferred_languages`] returns the OS's preferred languages as BCP 47 tags,
@@ -341,9 +391,9 @@ text. naui's own strings follow it too.
 let settings = Settings::new("notes").language("ja-JP");
 ```
 
-| Windows | macOS | Linux | Web |
-| --- | --- | --- | --- |
-| `FrameworkElement.Language` on each window's content (inherited by everything inside) | `AppleLanguages` in the arguments domain, the per-app language of System Settings | `PANGO_LANGUAGE` before GTK starts | `lang` on `<html>` |
+| Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- |
+| `FrameworkElement.Language` on each window's content (inherited by everything inside) | `AppleLanguages` in the arguments domain, the per-app language of System Settings | `AppleLanguages` in the arguments domain, the per-app language of Settings | `PANGO_LANGUAGE` before GTK starts | `lang` on `<html>` |
 
 Only the Web and Windows can take a language per element; macOS and Linux have it
 only per run of text, or for the whole app. So naui takes one language for the
@@ -368,9 +418,9 @@ let settings = Settings::new("notes").language("ar");
 let settings = Settings::new("notes").layout_direction(LayoutDirection::Rtl);
 ```
 
-| Windows | macOS | Linux | Web |
-| --- | --- | --- | --- |
-| `FlowDirection` on each window's content | `AppleTextDirection` and `NSForceRightToLeftWritingDirection` in the arguments domain | `gtk_widget_set_default_direction` | `dir` on `<html>` |
+| Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- |
+| `FlowDirection` on each window's content | `AppleTextDirection` and `NSForceRightToLeftWritingDirection` in the arguments domain | The same two entries as macOS, set before `UIApplicationMain` | `gtk_widget_set_default_direction` | `dir` on `<html>` |
 
 Each native toolkit mirrors its own controls once it knows the direction, and
 naui leaves that to it. [`Padding`] names its sides `start` and `end` rather than
@@ -520,7 +570,7 @@ stack's own orientation, and [`Stack::current_orientation`] the one in use now.
 There is no notification when it switches; the arrangement is declared, not
 rebuilt from a callback.
 
-None of the four toolkits switches a stack by its own width without changing how
+None of the toolkits switches a stack by its own width without changing how
 it is sized (`AdwBreakpointBin` and CSS container queries stop the container from
 taking its size from its content, and WinUI's `TwoPaneView` holds only two panes),
 so naui decides on every platform. It compares the width once layout is done and
@@ -563,10 +613,10 @@ A group's content fills the inside of the frame, and [`Group::set_padding`]
 changes the space around it (the default, [`DEFAULT_GROUP_PADDING`], is the same
 everywhere). An empty heading leaves only the frame.
 
-| | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Separator` | A 1 px line in the theme's divider color | `NSBox` separator | `GtkSeparator` | `<hr>` |
-| `Group` | A heading above a Fluent card | `NSBox` with a title | `GtkFrame` | `<fieldset>` + `<legend>` |
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Separator` | A 1 px line in the theme's divider color | `NSBox` separator | A line in `separatorColor` | `GtkSeparator` | `<hr>` |
+| `Group` | A heading above a Fluent card | `NSBox` with a title | A heading above a rounded, lightly filled view | `GtkFrame` | `<fieldset>` + `<legend>` |
 
 WinUI 3 has no separator or group box outside menus and command bars, so on
 Windows the group looks like the Settings app's: **the heading sits above the
@@ -598,11 +648,11 @@ scroll.on_scroll(|m: ScrollMetrics| println!("{} / {}", m.y, m.max_y()));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Position and sizes | `VerticalOffset` / `ViewportHeight` / `ExtentHeight` | The `NSClipView`'s bounds and the content's frame | `GtkAdjustment` | `scrollTop` / `clientHeight` / `scrollHeight` |
-| Scroll | `ChangeView` (no animation) | `scrollToPoint:` | `GtkAdjustment::set_value` | `scrollTo` |
-| Notification | `ViewChanged` | `NSViewBoundsDidChangeNotification` | `value-changed` | The `scroll` event |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Position and sizes | `VerticalOffset` / `ViewportHeight` / `ExtentHeight` | The `NSClipView`'s bounds and the content's frame | `contentOffset` / `bounds` / `contentSize` | `GtkAdjustment` | `scrollTop` / `clientHeight` / `scrollHeight` |
+| Scroll | `ChangeView` (no animation) | `scrollToPoint:` | `setContentOffset:animated:` | `GtkAdjustment::set_value` | `scrollTo` |
+| Notification | `ViewChanged` | `NSViewBoundsDidChangeNotification` | `layoutSubviews`, which UIKit calls as it scrolls | `value-changed` | The `scroll` event |
 
 naui does not decide things like "follow along if within N px of the end"; the
 app does that from [`ScrollMetrics`].
@@ -660,12 +710,12 @@ save.on_click({
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `set_visible` | `Visibility` (`Collapsed`) | `hidden` | `gtk_widget_set_visible` | `display: none` |
-| `request_focus` | `UIElement.Focus` | `makeFirstResponder:` | `gtk_widget_grab_focus` | `focus()` |
-| `set_tooltip` | `ToolTipService.ToolTip` | `toolTip` | `tooltip-text` | The `title` attribute |
-| `set_accessible_label` | `AutomationProperties.Name` | `accessibilityLabel` | `GTK_ACCESSIBLE_PROPERTY_LABEL` | `aria-label` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `set_visible` | `Visibility` (`Collapsed`) | `hidden` | `hidden` | `gtk_widget_set_visible` | `display: none` |
+| `request_focus` | `UIElement.Focus` | `makeFirstResponder:` | `becomeFirstResponder` | `gtk_widget_grab_focus` | `focus()` |
+| `set_tooltip` | `ToolTipService.ToolTip` | `toolTip` | `UIToolTipInteraction` (shown to a pointer) | `tooltip-text` | The `title` attribute |
+| `set_accessible_label` | `AutomationProperties.Name` | `accessibilityLabel` | `accessibilityLabel` | `GTK_ACCESSIBLE_PROPERTY_LABEL` | `aria-label` |
 
 [`set_accessible_label`](Button::set_accessible_label) is the name reported to
 screen readers; set it when there is no visible text, as with icon-only buttons.
@@ -727,7 +777,9 @@ the Enter that confirms the composition, so the example above never sends when
 the user merely confirms a conversion. (Per-platform ways of telling, such as
 `keyCode` 229, are absorbed inside naui.) The key that **starts** composition
 may itself be delivered on macOS and Linux (at that point it is not composing
-yet). Returning `Continue` for character keys lets composition start.
+yet). Returning `Continue` for character keys lets composition start. On the
+on-screen keyboard of iOS, where kana are typed while composing, characters and
+Backspace are delivered then too, but never the Enter that confirms.
 
 Keys are delivered **to the focused widget, then the window**, and keys for
 which the widget returned `Handled` do not reach the window. The window's
@@ -739,10 +791,10 @@ Modifier keys (⇧, Ctrl, Alt, ⌘ / Windows key) are not delivered when pressed
 their own. Check whether they were held together with another key through
 [`KeyEvent::modifiers`].
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Receiver | `PreviewKeyDown` on the window root | A local `NSEvent` monitor | The window's `GtkEventControllerKey` (capture) | `keydown` on the `document` (capture) |
-| Detecting composition | `VK_PROCESSKEY` and `TextCompositionStarted` / `Ended` | `hasMarkedText` | `preedit-changed` | `isComposing` and `keyCode` 229 |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Receiver | `PreviewKeyDown` on the window root | A local `NSEvent` monitor | `UIWindow`'s `sendEvent:` for a hardware keyboard, the field's delegate for the on-screen one | The window's `GtkEventControllerKey` (capture) | `keydown` on the `document` (capture) |
+| Detecting composition | `VK_PROCESSKEY` and `TextCompositionStarted` / `Ended` | `hasMarkedText` | `markedTextRange` | `preedit-changed` | `isComposing` and `keyCode` 229 |
 
 Letters in [`Key::Character`] are normalized to lowercase (the same as
 [`Shortcut`]). Check [`Modifiers::shift`] for whether ⇧ was held. Which
@@ -810,9 +862,9 @@ Windows, Linux and the Web), so a window's Escape does not keep a dialog from
 closing. The shortcuts of the widgets inside a `Sheet` do work. Keys pressed while
 an IME is composing reach no shortcut.
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Matching | naui, in the root's `PreviewKeyDown` | naui, in the `NSEvent` monitor | naui, in the window's capture-phase `GtkEventControllerKey` | naui, in the `document`'s capture-phase `keydown` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Matching | naui, in the root's `PreviewKeyDown` | naui, in the `NSEvent` monitor | naui, in `UIWindow`'s `sendEvent:` | naui, in the window's capture-phase `GtkEventControllerKey` | naui, in the `document`'s capture-phase `keydown` |
 
 naui matches shortcuts itself in the receiver above, rather than registering
 them as WinUI's `KeyboardAccelerator`, a `GtkShortcutController` or AppKit's key
@@ -872,9 +924,9 @@ first field when a window is shown is up to the platform (macOS, Linux and
 Windows may do so; the Web does not), so setting the handler before showing means
 the `true` arrives on some platforms and not on others.
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| What is watched | `GotFocus` on the window root | The `NSWindow`'s `makeFirstResponder:` | The `GtkWindow`'s `focus-widget` | `focusin` / `focusout` on `document` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| What is watched | `GotFocus` on the window root | The `NSWindow`'s `makeFirstResponder:` | The notifications that a text field or text view began and ended editing | The `GtkWindow`'s `focus-widget` | `focusin` / `focusout` on `document` |
 
 ## Busy indicators and selectable labels
 
@@ -893,16 +945,16 @@ bar.
 
 Setting [`Label::set_selectable`] to `true` lets the text be selected and copied
 (it cannot be edited). Use it for text readers will want to copy, such as chat
-messages or error details. The default is not selectable on all four platforms
+messages or error details. The default is not selectable on every platform
 (only on the Web is the browser default "selectable", so naui aligns it with
 `user-select: none`).
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Indeterminate progress | Moves the foreground band back and forth (※) | `indeterminate` of `NSProgressIndicator` | `gtk_progress_bar_pulse` at a fixed interval | `<progress>` without a `value` attribute |
-| Spinner | `ProgressRing` (`IsActive`) | `NSProgressIndicator` in the spinning style | `AdwSpinner` (`GtkSpinner` before libadwaita 1.6) | `<progress>` without a `value` attribute |
-| Stopped spinner | `IsActive` off | `stopAnimation` with `displayedWhenStopped` off | `child-visible` off (`spinning` off for `GtkSpinner`) | `visibility: hidden` |
-| Selectable labels | `IsTextSelectionEnabled` | `selectable` | `gtk_label_set_selectable` | `user-select` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Indeterminate progress | Moves the foreground band back and forth (※) | `indeterminate` of `NSProgressIndicator` | A `UIActivityIndicatorView` in place of the bar | `gtk_progress_bar_pulse` at a fixed interval | `<progress>` without a `value` attribute |
+| Spinner | `ProgressRing` (`IsActive`) | `NSProgressIndicator` in the spinning style | `UIActivityIndicatorView` | `AdwSpinner` (`GtkSpinner` before libadwaita 1.6) | `<progress>` without a `value` attribute |
+| Stopped spinner | `IsActive` off | `stopAnimation` with `displayedWhenStopped` off | `stopAnimating`, made transparent | `child-visible` off (`spinning` off for `GtkSpinner`) | `visibility: hidden` |
+| Selectable labels | `IsTextSelectionEnabled` | `selectable` | A read-only `UITextView` | `gtk_label_set_selectable` | `user-select` |
 
 ※ WinUI's `ProgressBar` crashes when its template is applied in an unpackaged
 launch, so naui uses a band built from the same theme resources.
@@ -937,7 +989,7 @@ let (_width, _height) = window.size();
 [`Window::set_min_size`] sets the minimum size the user can shrink the window to
 (on Windows it takes effect with Windows App SDK runtime 1.7 or later).
 
-On all four platforms, a window's size counts **the content size, excluding the
+On every platform, a window's size counts **the content size, excluding the
 title bar, menu bar, toolbar and window frame** (with a sidebar attached, its
 width is included). The width and height of `ui.window(title, width, height)`,
 [`Window::set_size`], [`Window::size`] and the minimum of
@@ -951,11 +1003,11 @@ platforms (on Windows and Linux it changes after layout). Receive the changed
 size through `on_resize`. Before the window is shown, `size` returns the size
 given to `ui.window` or `set_size`.
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Confirmation before closing | `AppWindow.Closing` (`Cancel`) | `windowShouldClose:` | `close-request` | (never called) |
-| Size changes | `SizeChanged` of the content layer | `windowDidResize:` | Compares the content size after painting (`after-paint`) | `ResizeObserver` |
-| Changing the size | `AppWindow.Resize` (adds the difference from the outer frame) | `setContentSize` (adds the difference from `contentLayoutRect`) | `set_default_size` (adds the header bar and menu bar heights and the window's CSS frame) | `max-width` of the window element (the height follows the browser) |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Confirmation before closing | `AppWindow.Closing` (`Cancel`) | `windowShouldClose:` | `presentationControllerShouldDismiss:` (windows after the first) | `close-request` | (never called) |
+| Size changes | `SizeChanged` of the content layer | `windowDidResize:` | `viewDidLayoutSubviews` | Compares the content size after painting (`after-paint`) | `ResizeObserver` |
+| Changing the size | `AppWindow.Resize` (adds the difference from the outer frame) | `setContentSize` (adds the difference from `contentLayoutRect`) | `preferredContentSize` (windows after the first, on iPad) | `set_default_size` (adds the header bar and menu bar heights and the window's CSS frame) | `max-width` of the window element (the height follows the browser) |
 
 On every platform the native API takes the size of the whole window (or of a
 `contentView` extending under the title bar), so naui measures the current
@@ -1053,24 +1105,24 @@ before closing (inside [`Window::on_close_request`], for example).
 
 What can be done differs by platform.
 
-| | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Position | ○ | ○ | × (always `None`) | × (always `None`) |
-| Maximize / minimize | ○ | ○ | ○ (minimization cannot be detected on Wayland) | × |
-| Fullscreen | ○ | ○ | ○ | ○ (only from inside a user action) |
-| Resizable | ○ | ○ | ○ | × (the value is just remembered) |
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Position | ○ | ○ | × (always `None`) | × (always `None`) | × (always `None`) |
+| Maximize / minimize | ○ | ○ | × | ○ (minimization cannot be detected on Wayland) | × |
+| Fullscreen | ○ | ○ | ○ (the bars are hidden) | ○ | ○ (only from inside a user action) |
+| Resizable | ○ | ○ | × (the value is just remembered) | ○ | × (the value is just remembered) |
 
 The APIs used on each platform are as follows.
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Position | `AppWindow.Position` / `Move` (physical pixels divided by `RasterizationScale`) | `frame` / `setFrameTopLeftPoint:` (flipped by subtracting from the primary screen's height) | (none; always `None`) | (none; always `None`) |
-| Maximize | `OverlappedPresenter.Maximize` | `zoom:` | `gtk_window_maximize` | (none) |
-| Minimize | `OverlappedPresenter.Minimize` | `miniaturize:` | `gtk_window_minimize` (restored with `gtk_window_unminimize` and `present`) | (none) |
-| Fullscreen | `AppWindow.SetPresenterByKind(FullScreen)` | `toggleFullScreen:` | `gtk_window_fullscreen` | `documentElement.requestFullscreen()` |
-| Reading the state | The kind of `AppWindow.Presenter` and `OverlappedPresenter.State` | `isMiniaturized` / `isZoomed` and fullscreen notifications | `GdkToplevelState` | `document.fullscreenElement` |
-| State changes | `AppWindow.Changed` | `windowDidMiniaturize:` / `windowDidEnterFullScreen:` and so on | `notify::state` of `GdkToplevel` | `fullscreenchange` |
-| Resizable | `OverlappedPresenter.IsResizable` (together with `IsMaximizable`) | `Resizable` in the styleMask | `gtk_window_set_resizable` | (none; the value is just remembered) |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Position | `AppWindow.Position` / `Move` (physical pixels divided by `RasterizationScale`) | `frame` / `setFrameTopLeftPoint:` (flipped by subtracting from the primary screen's height) | (none; always `None`) | (none; always `None`) | (none; always `None`) |
+| Maximize | `OverlappedPresenter.Maximize` | `zoom:` | (none) | `gtk_window_maximize` | (none) |
+| Minimize | `OverlappedPresenter.Minimize` | `miniaturize:` | (none) | `gtk_window_minimize` (restored with `gtk_window_unminimize` and `present`) | (none) |
+| Fullscreen | `AppWindow.SetPresenterByKind(FullScreen)` | `toggleFullScreen:` | Hides the navigation bar, the status bar and the home indicator | `gtk_window_fullscreen` | `documentElement.requestFullscreen()` |
+| Reading the state | The kind of `AppWindow.Presenter` and `OverlappedPresenter.State` | `isMiniaturized` / `isZoomed` and fullscreen notifications | Kept by naui | `GdkToplevelState` | `document.fullscreenElement` |
+| State changes | `AppWindow.Changed` | `windowDidMiniaturize:` / `windowDidEnterFullScreen:` and so on | Notified by naui | `notify::state` of `GdkToplevel` | `fullscreenchange` |
+| Resizable | `OverlappedPresenter.IsResizable` (together with `IsMaximizable`) | `Resizable` in the styleMask | (none; the value is just remembered) | `gtk_window_set_resizable` | (none; the value is just remembered) |
 
 **Linux cannot handle window positions.** GTK4 has no API to read or move a
 window's position. On Wayland there is no mechanism at all for an app to know its
@@ -1099,7 +1151,7 @@ Passing the position you read straight back to `set_position` returns it to the
 same place.
 
 Even a window that cannot be resized can still be resized with
-[`Window::set_size`]. The maximize button stops working on all three platforms
+[`Window::set_size`]. The maximize button stops working on the desktop platforms
 (macOS cannot zoom, Linux removes the button, and Windows also turns off
 `IsMaximizable`).
 
@@ -1146,12 +1198,12 @@ position is skipped if the window's top edge would not be on any screen connecte
 now (the screen it was on has been disconnected, for example), and the window is
 then placed as if no position had been saved.
 
-| | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Size | ○ | ○ | ○ | The requested size (the browser decides the actual size) |
-| Position | ○ | ○ | × (always `None`) | × (always `None`) |
-| State | ○ | ○ | ○ (minimization cannot be detected on Wayland) | Fullscreen only, refused at startup |
-| Normal frame while maximized | The content size last seen in the normal state | The frame before `zoom:` / before entering fullscreen | The window's default size (GTK4 keeps the size from before maximizing there) | (none) |
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Size | ○ | ○ | The requested size (the system decides the actual size) | ○ | The requested size (the browser decides the actual size) |
+| Position | ○ | ○ | × (always `None`) | × (always `None`) | × (always `None`) |
+| State | ○ | ○ | Fullscreen only | ○ (minimization cannot be detected on Wayland) | Fullscreen only, refused at startup |
+| Normal frame while maximized | The content size last seen in the normal state | The frame before `zoom:` / before entering fullscreen | (none) | The window's default size (GTK4 keeps the size from before maximizing there) | (none) |
 
 **Linux and the Web restore only the size and state.** On Linux the compositor
 decides where windows go, and on the Web pages have no position on the screen. On
@@ -1180,9 +1232,9 @@ details.on_toggle(|expanded| println!("expanded: {expanded}"));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Expander` | `Expander` | `NSButton` (disclosure) + `NSStackView` | `GtkExpander` | `<details>` + `<summary>` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Expander` | `Expander` | `NSButton` (disclosure) + `NSStackView` | `UIButton` (chevron) + `UIView` | `GtkExpander` | `<details>` + `<summary>` |
 
 Windows uses WinUI 3's native `Expander`. AppKit has no single Expander, so macOS
 combines a standard `NSButton` and an `NSStackView`.
@@ -1212,9 +1264,9 @@ split.set_sizing(Sizing::fill()); // not decided by the content's height
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `SplitView` | `Grid` + a divider `Grid` | `NSSplitView` | `GtkPaned` | `<div>` + `<div role="separator">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `SplitView` | `Grid` + a divider `Grid` | `NSSplitView` | `UIView` + a divider with a `UIPanGestureRecognizer` | `GtkPaned` | `<div>` + `<div role="separator">` |
 
 **The end side takes the leftover space.** When the window grows, the start side
 keeps its specified size, so it works as is for combinations like a sidebar and a
@@ -1228,7 +1280,7 @@ from theme resources and CSS system colors, and the cursor shape is left to CSS'
 `col-resize` / `row-resize`.
 
 The position right after creation is [`DEFAULT_SPLIT_POSITION`] (200 px), the
-same on all four platforms. [`set_position`](SplitView::set_position) does not
+same on every platform. [`set_position`](SplitView::set_position) does not
 notify, and [`drag_to`](SplitView::drag_to) calls
 [`on_resize`](SplitView::on_resize) as if the user had moved it (the same rule as
 `set_selected` and `select` of `ComboBox`).
@@ -1286,9 +1338,9 @@ panes.on_back({
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `AdaptivePanes` | `TwoPaneView` | `NSView` + `NSBox` | `AdwNavigationSplitView` | `<div>` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `AdaptivePanes` | `TwoPaneView` | `NSView` + `NSBox` | `UIView` + a back `UIButton` | `AdwNavigationSplitView` | `<div>` |
 
 The pane chosen with `show` is kept while both are shown, so a detail opened in a
 wide window is still the one on screen after the window narrows, and
@@ -1340,12 +1392,12 @@ new places. An index the app kept from an earlier notification (the row shown in
 detail pane, say) is mapped with [`RowMove::new_index`]. `on_select` is not called,
 since the same rows stay selected.
 
-| | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Native mechanism | `ListView`'s `CanReorderItems` | `NSTableView`'s drag and drop | `GtkDragSource` on each row, `GtkDropTarget` on the `GtkListBox` | HTML drag and drop on `draggable` rows |
-| Where the rows will land | The rows open a gap | A line between the rows | A line in the accent color, drawn by naui | A line in the `Highlight` system color, drawn by naui |
-| Scrolling near the edge while dragging | No | Yes | No | As the browser does |
-| Moving rows with the keyboard | Alt + Shift + Up / Down moves the focused row (with the selection when it is in it) one place | No | No | No |
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Native mechanism | `ListView`'s `CanReorderItems` | `NSTableView`'s drag and drop | `UITableView`'s drag and drop, started by a long press | `GtkDragSource` on each row, `GtkDropTarget` on the `GtkListBox` | HTML drag and drop on `draggable` rows |
+| Where the rows will land | The rows open a gap | A line between the rows | The rows open a gap | A line in the accent color, drawn by naui | A line in the `Highlight` system color, drawn by naui |
+| Scrolling near the edge while dragging | No | Yes | Yes | No | As the browser does |
+| Moving rows with the keyboard | Alt + Shift + Up / Down moves the focused row (with the selection when it is in it) one place | No | No | No | No |
 
 Rows that cannot be selected cannot be dragged, and only rows from the same list
 can be dropped: rows from other lists, other widgets and other apps are refused,
@@ -1382,11 +1434,12 @@ platform keeps demanding the width of one line.
 | --- | --- | --- |
 | Windows | `TextWrapping="NoWrap"` + `TextTrimming="CharacterEllipsis"` | `TextWrapping="Wrap"` |
 | macOS | `usesSingleLineMode` + `ByTruncatingTail` | `ByWordWrapping` + `preferredMaxLayoutWidth` |
+| iOS | `numberOfLines = 1` + `ByTruncatingTail` | `numberOfLines = 0` |
 | Linux | `PangoEllipsizeMode::End` | `gtk_label_set_wrap` |
 | Web | `white-space: nowrap` + `text-overflow: ellipsis` | `white-space: normal` |
 
 A `<span>` wraps by default, so **on the Web only, naui uses CSS to match the
-other three platforms** (the same treatment as the cells of `Table` and `Tree`).
+other platforms** (the same treatment as the cells of `Table` and `Tree`).
 
 ## Label typography
 
@@ -1417,12 +1470,13 @@ tabulated in that type's documentation.
 | Platform | Levels map to | Colors map to |
 | --- | --- | --- |
 | macOS | `NSFontTextStyle` (`preferredFontForTextStyle:`) | `NSColor`'s semantic colors |
+| iOS | `UIFontTextStyle` (`preferredFontForTextStyle:`, follows the text size the user chose) | `UIColor`'s semantic colors |
 | Windows | The type ramp's `Style`s | `{ThemeResource}` brushes |
 | Linux | libadwaita style classes | Style classes as well |
 | Web | Relative `em` values decided by naui | CSS system colors (naui decides only three) |
 
 **Only on the Web do browsers lack heading levels as such**, so, as with
-wrapping, naui uses CSS to match the other three platforms. For colors,
+wrapping, naui uses CSS to match the other platforms. For colors,
 `Secondary` and `Accent` can use CSS system colors (`GrayText` / `AccentColor`),
 but there are no system colors for success, warning and danger, so naui decides
 just those values with `light-dark()`. Also, **Chromium-based browsers return
@@ -1451,6 +1505,7 @@ delete.set_role(ButtonRole::Destructive);
 | Platform | `Primary` | `Destructive` |
 | --- | --- | --- |
 | macOS | Accent color (`tintProminence`, or `bezelColor` before macOS 26) | `hasDestructiveAction`, and red text on macOS 26 and later |
+| iOS | The filled button configuration | Red text |
 | Windows | `AccentButtonStyle` | **No look** (WinUI has no style for it) |
 | Linux | `.suggested-action` | `.destructive-action` |
 | Web | **No look** | **No look** |
@@ -1491,15 +1546,15 @@ memo.on_change(|text| println!("{} characters", text.chars().count()));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `TextInput` | `TextBox` | `NSTextField` | `GtkEntry` | `<input type="text">` |
-| `TextArea` | `TextBox` (`AcceptsReturn`) | `NSTextView` + `NSScrollView` | `GtkTextView` + `GtkScrolledWindow` | `<textarea>` |
-| `PasswordInput` | `PasswordBox` | `NSSecureTextField` | `GtkPasswordEntry` | `<input type="password">` |
-| `SearchInput` | `AutoSuggestBox` | `NSSearchField` | `GtkSearchEntry` | `<input type="search">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `TextInput` | `TextBox` | `NSTextField` | `UITextField` | `GtkEntry` | `<input type="text">` |
+| `TextArea` | `TextBox` (`AcceptsReturn`) | `NSTextView` + `NSScrollView` | `UITextView` | `GtkTextView` + `GtkScrolledWindow` | `<textarea>` |
+| `PasswordInput` | `PasswordBox` | `NSSecureTextField` | `UITextField` (`secureTextEntry`) | `GtkPasswordEntry` | `<input type="password">` |
+| `SearchInput` | `AutoSuggestBox` | `NSSearchField` | `UISearchTextField` | `GtkSearchEntry` | `<input type="search">` |
 
 [`TextArea`] **wraps long lines and scrolls vertically when it overflows**. A
-setting to choose whether to wrap is not part of what the three platforms share,
+setting to choose whether to wrap is not part of what the platforms share,
 so there is none. macOS's `NSTextView` has no placeholder, so a dim label is
 overlaid (clicks hit-test through to the `NSTextView` below).
 
@@ -1530,9 +1585,9 @@ the value changed, `on_change` is called first. Enter in a `TextArea` is a
 newline, so it has none (pick it up in `on_key_down` if you use it for sending).
 In `SearchInput`, the same notification is called `on_search`.
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `on_submit` | `PreviewKeyDown` for Enter | `insertNewline:` (`control:textView:doCommandBySelector:`) | `activate` | `keydown` for Enter |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `on_submit` | `PreviewKeyDown` for Enter | `insertNewline:` (`control:textView:doCommandBySelector:`) | `UIControlEventEditingDidEndOnExit` | `activate` | `keydown` for Enter |
 
 [`PasswordInput`] only masks typed characters; its API is the same as
 [`TextInput`]. **It has no button to temporarily reveal the text**
@@ -1563,8 +1618,7 @@ not a confirmation.** Becoming empty is reported through `on_change`, and
 
 [`set_text`](SearchInput::set_text) does not notify (the same as `TextInput`). It
 has no suggestion list. Windows's `AutoSuggestBox` has a mechanism for showing
-suggestions, but it is not used because the search fields of the other three
-platforms have none.
+suggestions, but it is not used because the search fields of the other platforms have none.
 
 ## Number input
 
@@ -1587,9 +1641,9 @@ rate.set_step(0.05); // how much the up/down buttons move it
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `NumberInput` | `NumberBox` | `NSTextField` + `NSStepper` | `GtkSpinButton` | `<input type="number">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `NumberInput` | `NumberBox` | `NSTextField` + `NSStepper` | `UITextField` + `UIStepper` | `GtkSpinButton` | `<input type="number">` |
 
 The value is **rounded to the decimal places first, then clamped to the range**.
 Passing an out-of-range value to [`set_value`](NumberInput::set_value) moves it to
@@ -1605,7 +1659,7 @@ on confirmation.
 to 10 significant digits before building its display, and on confirmation it
 reads that display back, so the value matches it too. Even if
 [`NumberSpec::decimals`] is given more digits than that, Windows cuts them at 10
-(the other three platforms handle the full precision of `f64`).
+(the other platforms handle the full precision of `f64`).
 
 ## On/off switches
 
@@ -1625,10 +1679,10 @@ backup.on_toggle(|on| println!("backup: {on}"));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Checkbox` | `CheckBox` | `NSButton` (check type) | `GtkCheckButton` | `<input type="checkbox">` |
-| `Toggle` | `ToggleSwitch` | `NSSwitch` + `NSTextField` | `GtkSwitch` + `GtkLabel` | `<input type="checkbox" switch>` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Checkbox` | `CheckBox` | `NSButton` (check type) | `UIButton` with the check box symbols | `GtkCheckButton` | `<input type="checkbox">` |
+| `Toggle` | `ToggleSwitch` | `NSSwitch` + `NSTextField` | `UISwitch` + `UILabel` | `GtkSwitch` + `GtkLabel` | `<input type="checkbox" switch>` |
 
 [`set_checked`](Checkbox::set_checked) and [`set_on`](Toggle::set_on) are
 operations from code, so they do not call `on_toggle`.
@@ -1690,6 +1744,7 @@ naui does not build the list itself; it leaves it to each control.
 | --- | --- |
 | Windows | Not narrowed (the selection just moves to a matching option) |
 | macOS | Not narrowed (the input field is completed instead) |
+| iOS | Not narrowed (the button shows all options) |
 | Linux | Not narrowed (pressing the arrow shows all options) |
 | Web | The browser narrows it (the rules depend on the browser and cannot be turned off) |
 
@@ -1712,10 +1767,10 @@ plan.on_select(|index| println!("item {index} was chosen"));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `ComboBox` | `ComboBox` | `NSPopUpButton` | `GtkDropDown` | `<select>` |
-| `RadioGroup` | A set of `RadioButton`s | Radio-type `NSButton`s | Grouped `GtkCheckButton`s | `<input type="radio">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `ComboBox` | `ComboBox` | `NSPopUpButton` | `UIButton` + `UIMenu` (pop-up button) | `GtkDropDown` | `<select>` |
+| `RadioGroup` | A set of `RadioButton`s | Radio-type `NSButton`s | `UIButton`s with the circle symbols | Grouped `GtkCheckButton`s | `<input type="radio">` |
 
 For both, [`set_items`](ComboBox::set_items) changes what option indices mean, so
 it clears the selection. `set_selected` / `clear_selection` do not notify, and
@@ -1743,9 +1798,9 @@ alarm.set_value(DateTime::time(7, 30));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `DatePicker` | `DatePicker` / `TimePicker` | `NSDatePicker` | `GtkCalendar` + `GtkSpinButton` | `<input type="date">` and others |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `DatePicker` | `DatePicker` / `TimePicker` | `NSDatePicker` | `UIDatePicker` (compact) | `GtkCalendar` + `GtkSpinButton` | `<input type="date">` and others |
 
 The value right after creation is **the platform's current date and time (local
 time)**, and there is no empty state (because `NSDatePicker` has no "nothing
@@ -1780,9 +1835,9 @@ alarm.on_change(|value| println!("{value} was chosen")); // 07:30
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `TimePicker` | `TimePicker` | `NSDatePicker` (hours and minutes) | A set of `GtkSpinButton`s | `<input type="time">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `TimePicker` | `TimePicker` | `NSDatePicker` (hours and minutes) | `UIDatePicker` (hours and minutes only) | A set of `GtkSpinButton`s | `<input type="time">` |
 
 The value right after creation is **the platform's current time (local time)**,
 and there is no empty state (the same as [`DatePicker`]). **It has no seconds**
@@ -1814,9 +1869,9 @@ day.on_change(|value| println!("{value} was chosen"));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Calendar` | `CalendarView` | `NSDatePicker` (calendar style) | `GtkCalendar` | `<button>`s in a `<table>` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Calendar` | `CalendarView` | `NSDatePicker` (calendar style) | `UIDatePicker` (inline) | `GtkCalendar` | `<button>`s in a `<table>` |
 
 A day is always selected, and the value right after creation is **the platform's
 current date and time (local time)**. The calendar is the Gregorian one; the month
@@ -1854,20 +1909,20 @@ accent.on_change(|value| println!("{value} was chosen")); // #3366ff
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `ColorPicker` | `Button` + `Flyout` + `ColorPicker` | `NSColorWell` | `GtkColorDialogButton` | `<input type="color">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `ColorPicker` | `Button` + `Flyout` + `ColorPicker` | `NSColorWell` | `UIColorWell` | `GtkColorDialogButton` | `<input type="color">` |
 
 The value right after creation is black ([`Color::BLACK`]). **Opacity is not
 handled** — `<input type="color">` returns only opaque colors, so naui sticks to
-the range all four platforms share.
+the range all the platforms share.
 
 [`set_value`](ColorPicker::set_value) does not notify, and
 [`pick`](ColorPicker::pick) calls `on_change` just as when the user picks (the
 same rule as [`ComboBox::set_selected`] and [`ComboBox::select`]).
 
 WinUI 3's `ColorPicker` is a **large surface** with a spectrum and sliders stacked
-vertically, which differs in shape and layout from the other three platforms'
+vertically, which differs in shape and layout from the other platforms'
 "press a color swatch to open the picking UI". So, following WinUI 3 practice, it
 is put in a `Button`'s `Flyout`, and the button shows a swatch of the chosen color.
 
@@ -1901,15 +1956,15 @@ chart.redraw();
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Canvas` | `Grid` + `CompositionDrawingSurface` (Direct2D + DirectWrite) | `NSView` + `drawRect:` (`NSBezierPath`) | `GtkDrawingArea` (cairo + Pango) | `<canvas>` + 2D context |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Canvas` | `Grid` + `CompositionDrawingSurface` (Direct2D + DirectWrite) | `NSView` + `drawRect:` (`NSBezierPath`) | `UIView` + `drawRect:` | `GtkDrawingArea` (cairo + Pango) | `<canvas>` + 2D context |
 
 The `Painter` **only records** drawing commands; turning them into pixels is the
 job of the platform's 2D API (naui has no rasterization of its own).
 Coordinates are logical pixels with the origin at the top left and right and down
 positive, and the platform applies the high-DPI scale. The vocabulary is the
-minimum shared by all four platforms — fills and strokes of rectangles, circles,
+minimum shared by all the platforms — fills and strokes of rectangles, circles,
 lines, polylines, polygons and arbitrary [`Path`]s (lines and cubic Béziers),
 single lines of text, gradients, images, transforms and clipping — while opacity
 ([`set_opacity`](Painter::set_opacity)), dashes ([`set_dash`](Painter::set_dash)),
@@ -2005,11 +2060,11 @@ chart.on_draw(|painter| {
 # }
 ```
 
-| | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Role colors | The theme brushes, through `{ThemeResource}` on the surface | The dynamic `NSColor`s in the view's appearance | The window's text color and the role's style class | `getComputedStyle` (`CanvasText`, `GrayText`, `AccentColor`, …) |
-| Light or dark | `ActualTheme` | `effectiveAppearance` | `AdwStyleManager`'s `dark` | `color-scheme`, then `prefers-color-scheme` |
-| Redrawn on | `ActualThemeChanged` | `viewDidChangeEffectiveAppearance` | `dark`, `high-contrast`, `accent-color` | The media query's `change`, and naui's theme |
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Role colors | The theme brushes, through `{ThemeResource}` on the surface | The dynamic `NSColor`s in the view's appearance | The dynamic `UIColor`s with the view's traits | The window's text color and the role's style class | `getComputedStyle` (`CanvasText`, `GrayText`, `AccentColor`, …) |
+| Light or dark | `ActualTheme` | `effectiveAppearance` | `traitCollection.userInterfaceStyle` | `AdwStyleManager`'s `dark` | `color-scheme`, then `prefers-color-scheme` |
+| Redrawn on | `ActualThemeChanged` | `viewDidChangeEffectiveAppearance` | `traitCollectionDidChange:` | `dark`, `high-contrast`, `accent-color` | The media query's `change`, and naui's theme |
 
 The surface draws itself again on a switch between light and dark. A change of
 the accent color alone redraws it only on Linux; elsewhere the new color shows at
@@ -2027,13 +2082,13 @@ when part of an image is stretched, the pixels just outside the part can blend
 into its edges (as with `<canvas>`'s `drawImage`), so leave a transparent pixel
 between the pictures of a sheet.
 
-| | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Transform | Kept by naui, `SetTransform` | `NSAffineTransform` `concat` | `cairo_transform` | `transform` |
-| Clipping | `PushAxisAlignedClip`, or `PushLayer` with the shape as mask | `NSBezierPath` `addClip` | `cairo_clip` | `clip` |
-| Gradients | `ID2D1LinearGradientBrush` / `ID2D1RadialGradientBrush` | `NSGradient` | cairo gradient patterns | `CanvasGradient` |
-| Images | WIC, then `DrawBitmap` | `NSImage` | `GdkTexture`, then a cairo image surface | `<img>` (files) or `<canvas>` (pixels), then `drawImage` |
-| Text width | DirectWrite | `sizeWithAttributes:` | Pango | `measureText` |
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Transform | Kept by naui, `SetTransform` | `NSAffineTransform` `concat` | `CGContextConcatCTM` | `cairo_transform` | `transform` |
+| Clipping | `PushAxisAlignedClip`, or `PushLayer` with the shape as mask | `NSBezierPath` `addClip` | `UIBezierPath` `addClip` | `cairo_clip` | `clip` |
+| Gradients | `ID2D1LinearGradientBrush` / `ID2D1RadialGradientBrush` | `NSGradient` | `CGGradient` | cairo gradient patterns | `CanvasGradient` |
+| Images | WIC, then `DrawBitmap` | `NSImage` | `UIImage` | `GdkTexture`, then a cairo image surface | `<img>` (files) or `<canvas>` (pixels), then `drawImage` |
+| Text width | DirectWrite | `sizeWithAttributes:` | `sizeWithAttributes:` | Pango | `measureText` |
 
 On the Web the browser decodes files in the background, so an image from a file
 is missing from draws until it has loaded, and the surface is drawn again then.
@@ -2076,8 +2131,14 @@ direction is the one after the OS "natural scrolling" setting has been applied.
 | --- | --- | --- |
 | Windows | `MouseWheelDelta` (120 per notch; vertical is positive when rolled away) | 120 converted to [`WHEEL_STEP`], vertical sign inverted |
 | macOS | `scrollingDeltaX` / `Y` (pixels for trackpads, lines for wheels; positive in the direction the content moves) | Pixels as is, lines times `WHEEL_STEP`; sign inverted |
+| iOS | The translation of a `UIPanGestureRecognizer` that takes scroll events only (pixels) | Pixels, sign inverted |
 | Linux | `GtkEventControllerScroll` (pixels if the unit is `SURFACE`, notches if `WHEEL`) | Pixels as is, notches times `WHEEL_STEP` |
 | Web | `WheelEvent` (`deltaMode` is pixels, lines or pages) | Pixels as is, lines times 1/3 of `WHEEL_STEP`, pages times the surface size |
+
+On iOS a **pinch** also arrives here, as wheel events with ⌘ (`modifiers.primary()`
+is true): scaling by 1.2 per `WHEEL_STEP` follows the fingers, so a surface that
+zooms with the wheel zooms with two fingers too. When `on_pointer` is set as well,
+dragging two fingers arrives there as a drag with the middle button.
 
 One notch of a notched wheel becomes `WHEEL_STEP` (48). However, when a browser on
 the Web passes pixels, the browser's amount is kept, so the amount per notch
@@ -2103,7 +2164,7 @@ chart.on_wheel(move |event| {
 ```
 
 **The pointer's shape** over the surface is set with
-[`set_cursor`](Canvas::set_cursor), from the shapes all four platforms name
+[`set_cursor`](Canvas::set_cursor), from the shapes all the platforms name
 ([`CursorShape`]): the arrow (the default), the I-beam, crosshairs, the pointing
 hand, "not allowed", an open and a closed hand for dragging content, and arrows
 for resizing sideways, up and down, and from either diagonal corner. The shape is
@@ -2132,15 +2193,15 @@ chart.on_pointer(move |event| {
 # }
 ```
 
-| | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Set with | `UIElement.ProtectedCursor` (an `InputSystemCursor`) | A cursor rect (`resetCursorRects`), and `NSCursor.set` when the pointer is already over it or a press is held | `gtk_widget_set_cursor` | CSS `cursor` |
-| `Grab` / `Grabbing` | The four-way arrow (`SizeAll`) | `openHandCursor` / `closedHandCursor` | `grab` / `grabbing` | `grab` / `grabbing` |
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Set with | `UIElement.ProtectedCursor` (an `InputSystemCursor`) | A cursor rect (`resetCursorRects`), and `NSCursor.set` when the pointer is already over it or a press is held | `UIPointerInteraction` (shown to a pointer) | `gtk_widget_set_cursor` | CSS `cursor` |
+| `Grab` / `Grabbing` | The four-way arrow (`SizeAll`) | `openHandCursor` / `closedHandCursor` | The round pointer (iPadOS has no hand) | `grab` / `grabbing` | `grab` / `grabbing` |
 
 Other widgets keep the cursors their controls choose.
 
 On the Web, the browser context menu that right-clicking opens is not shown over
-the surface (because the other three platforms' drawing surfaces have none
+the surface (because the other platforms' drawing surfaces have none
 either).
 
 Only on Windows, **the Windows App SDK has no surface for drawing pixels** (Win2D
@@ -2193,13 +2254,13 @@ stack.append(&host);
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `NativeHost` | A one-cell `Grid` | An `NSView` of naui's | A widget of naui's (`NauiNativeHost`) | A one-cell grid `<div>` |
-| What goes in | `UIElement` | `NSView` | `GtkWidget` | `Element` |
-| Size | `SizeChanged` | `setFrameSize:` | `size_allocate`, reported in the frame clock's layout phase | `ResizeObserver` |
-| Scale | `XamlRoot.RasterizationScale` | `backingScaleFactor` | `scale-factor` (whole numbers) | `devicePixelRatio` |
-| Joins a window | `Loaded` (once the window is shown) | `viewDidMoveToWindow` | `root` | in the page (`MutationObserver`) |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `NativeHost` | A one-cell `Grid` | An `NSView` of naui's | A `UIView` of naui's | A widget of naui's (`NauiNativeHost`) | A one-cell grid `<div>` |
+| What goes in | `UIElement` | `NSView` | `UIView` | `GtkWidget` | `Element` |
+| Size | `SizeChanged` | `setFrameSize:` | `layoutSubviews` | `size_allocate`, reported in the frame clock's layout phase | `ResizeObserver` |
+| Scale | `XamlRoot.RasterizationScale` | `backingScaleFactor` | `displayScale` | `scale-factor` (whole numbers) | `devicePixelRatio` |
+| Joins a window | `Loaded` (once the window is shown) | `viewDidMoveToWindow` | `didMoveToWindow` | `root` | in the page (`MutationObserver`) |
 
 **The hosted view fills the host.** Where the view knows its own size (a control,
 a `<canvas>` with its pixel size), the host takes that size, as other widgets take
@@ -2236,6 +2297,7 @@ closes, so closing it reports `on_attach(false)`. The first `on_resize` has a si
 Each platform has a view for GPU drawing that the host can hold:
 
 - **macOS**: any `NSView`; a GPU library makes a `CAMetalLayer` on it.
+- **iOS**: any `UIView`, usually one whose layer is a `CAMetalLayer`.
 - **Linux**: GTK4 has no native child windows, so a GPU surface cannot be placed
   as one. A drawing crate either uses a `GtkGLArea` (OpenGL, with wgpu's GL
   backend for example) or renders offscreen and shows the frames in a
@@ -2269,15 +2331,15 @@ navbar.set_selected(0); // change the selection without notifying
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Tabs` | `Grid` + `ToggleButton` | `NSTabView` | `GtkNotebook` | `role="tablist"` |
-| `Navbar` | A row of `ToggleButton`s | `NSSegmentedControl` | `GtkLabel` + a row of `GtkToggleButton`s | `<nav>` |
-| `Dock` | A row of `ToggleButton`s | `NSSegmentedControl` | A row of `GtkToggleButton`s (equal widths) | `<nav>` |
-| `Menu` | A column of `ToggleButton`s | A column of `NSButton`s | A column of `GtkToggleButton`s | `<nav><ul>` |
-| `Breadcrumbs` | `HyperlinkButton` + separators | `NSPathControl` | `GtkLabel` links + separators | `<nav><ol><a>` |
-| `Pagination` | `Button` + `ToggleButton` | `NSButton` + `NSSegmentedControl` | `GtkButton` + `GtkToggleButton` | `<nav>` |
-| `Link` | `HyperlinkButton` | `NSButton` (link color) | `GtkLinkButton` | `<a>` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Tabs` | `Grid` + `ToggleButton` | `NSTabView` | `UISegmentedControl` + the selected content | `GtkNotebook` | `role="tablist"` |
+| `Navbar` | A row of `ToggleButton`s | `NSSegmentedControl` | `UILabel` + `UISegmentedControl` | `GtkLabel` + a row of `GtkToggleButton`s | `<nav>` |
+| `Dock` | A row of `ToggleButton`s | `NSSegmentedControl` | `UITabBar` | A row of `GtkToggleButton`s (equal widths) | `<nav>` |
+| `Menu` | A column of `ToggleButton`s | A column of `NSButton`s | A column of `UIButton`s | A column of `GtkToggleButton`s | `<nav><ul>` |
+| `Breadcrumbs` | `HyperlinkButton` + separators | `NSPathControl` | `UIButton`s + chevrons | `GtkLabel` links + separators | `<nav><ol><a>` |
+| `Pagination` | `Button` + `ToggleButton` | `NSButton` + `NSSegmentedControl` | `UIPageControl` | `GtkButton` + `GtkToggleButton` | `<nav>` |
+| `Link` | `HyperlinkButton` | `NSButton` (link color) | `UIButton` (plain, link color) | `GtkLinkButton` | `<a>` |
 
 `Menu` is **a vertical navigation list**, not a pop-up menu. For the one opened by
 right-clicking, use [`PopupMenu`]. Since layout is only vertical and horizontal
@@ -2318,10 +2380,10 @@ window.set_toolbar(&toolbar);
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Toolbar` | `CommandBar` + `AppBarButton` | `NSToolbar` + `NSToolbarItem` | `AdwHeaderBar` + `GtkButton` | `<div role="toolbar">` + `<button>` |
-| Icons | Segoe Fluent Icons | SF Symbols | Icon theme | SVGs bundled with naui |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Toolbar` | `CommandBar` + `AppBarButton` | `NSToolbar` + `NSToolbarItem` | `UIBarButtonItem`s in the navigation bar or the toolbar along the bottom | `AdwHeaderBar` + `GtkButton` | `<div role="toolbar">` + `<button>` |
+| Icons | Segoe Fluent Icons | SF Symbols | SF Symbols | Icon theme | SVGs bundled with naui |
 
 On macOS and Linux it is shown **merged with the window's title bar**. Windows's
 `CommandBar` and the Web have no corresponding concept, so it is placed below the
@@ -2401,17 +2463,17 @@ window.set_menu_bar(&menu_bar);
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `MenuBar` | A row of `Button`s | `NSMenu` (`NSApplication.mainMenu`) | `GtkPopoverMenuBar` + `GMenu` | `<div role="menubar">` |
-| Menu | `MenuFlyout` | `NSMenu` | A `GMenu` submenu | `<div role="menu">` |
-| Item | `MenuFlyoutItem` | `NSMenuItem` | `GMenuItem` + `GSimpleAction` | `<button role="menuitem">` |
-| Item with a check mark | `ToggleMenuFlyoutItem` | `NSMenuItem.state` | A `GSimpleAction` with a boolean state | `<button role="menuitemcheckbox">` |
-| Submenu | `MenuFlyoutSubItem` | `NSMenuItem.submenu` | A `GMenu` submenu with `submenu-action` | A nested `<div role="menu">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `MenuBar` | A row of `Button`s | `NSMenu` (`NSApplication.mainMenu`) | A menu button in the navigation bar (`UIMenu`), and the system's menu bar on iPad | `GtkPopoverMenuBar` + `GMenu` | `<div role="menubar">` |
+| Menu | `MenuFlyout` | `NSMenu` | `UIMenu` | A `GMenu` submenu | `<div role="menu">` |
+| Item | `MenuFlyoutItem` | `NSMenuItem` | `UIAction` | `GMenuItem` + `GSimpleAction` | `<button role="menuitem">` |
+| Item with a check mark | `ToggleMenuFlyoutItem` | `NSMenuItem.state` | `UIAction.state` | A `GSimpleAction` with a boolean state | `<button role="menuitemcheckbox">` |
+| Submenu | `MenuFlyoutSubItem` | `NSMenuItem.submenu` | A nested `UIMenu` | A `GMenu` submenu with `submenu-action` | A nested `<div role="menu">` |
 
 **On macOS there is one menu bar per app**, shown at the top of the screen
 (`NSApplication.mainMenu`). [`Window::set_menu_bar`] affects the whole app no
-matter which window it is called from. On the other three platforms it is laid
+matter which window it is called from. On the other platforms it is laid
 along the top of the window (below the title bar).
 
 ### Check marks
@@ -2507,11 +2569,11 @@ sidebar.on_resize(|width| println!("the user set the width to {width}"));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Sidebar` | `NavigationView` (Left) | `NSSplitViewController`'s sidebar item | `GtkPaned` | `<aside>` + `<nav>` inside a `SplitView` |
-| Item list | `NavigationViewItem` | `NSTableView` (source list) | `GtkListBox` (`.navigation-sidebar`) | `<ul>` + `<button>` |
-| Heading | `NavigationViewItemHeader` | Group row | A row with a dim `GtkLabel` | `<div role="heading">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Sidebar` | `NavigationView` (Left) | `NSSplitViewController`'s sidebar item | `UISplitViewController` + `UICollectionView` (sidebar list) | `GtkPaned` | `<aside>` + `<nav>` inside a `SplitView` |
+| Item list | `NavigationViewItem` | `NSTableView` (source list) | `UICollectionView` (sidebar list) | `GtkListBox` (`.navigation-sidebar`) | `<ul>` + `<button>` |
+| Heading | `NavigationViewItemHeader` | Group row | The sidebar header of the list | A row with a dim `GtkLabel` | `<div role="heading">` |
 
 On macOS it **extends under the title bar** (floating glass on macOS 26, a frosted
 material before that). So while it is attached, the window gets
@@ -2522,7 +2584,7 @@ menu bar).
 
 ### Width and collapsing
 
-**On all four platforms, the user can drag the divider to change the width** (the
+**On every platform, the user can drag the divider to change the width** (the
 minimum is [`SIDEBAR_MIN_WIDTH`]). Doing so calls [`Sidebar::on_resize`] (it is not
 called by [`Sidebar::set_width`]). macOS and Linux use the standard dividers
 (`NSSplitView` / `GtkPaned`), and Windows and the Web use the same 6 px grab area
@@ -2531,8 +2593,8 @@ it is split with `GtkPaned`.
 
 The user can also collapse and expand it with **the platform's standard sidebar
 button**, which calls [`Sidebar::on_collapse`] (it is not called by
-[`Sidebar::set_collapsed`]). The button's position is aligned across the four
-platforms: **the left of the window's top edge (at the same height as the
+[`Sidebar::set_collapsed`]). The button's position is aligned across the desktop
+platforms and the Web: **the left of the window's top edge (at the same height as the
 toolbar)**. The button does not move when toggling, and the content does not shift
 up or down.
 
@@ -2551,6 +2613,7 @@ narrow lays it over the content.
 | Platform | Toggle button | When collapsed |
 | --- | --- | --- |
 | macOS | The sidebar button at the start of the toolbar (`NSToolbarToggleSidebarItemIdentifier`). Without a toolbar, a toolbar with just the button is attached | The whole pane is hidden (it also collapses when the divider is dragged left past the minimum) |
+| iOS | The button UIKit puts in the navigation bar, or a back button on a narrow screen | The whole pane is hidden; on a narrow screen the list and the content are shown one at a time |
 | Linux | `sidebar-show-symbolic` at the left end of the header bar | The whole pane is hidden |
 | Windows | `NavigationView`'s pane collapse button | A narrow strip of icons only |
 | Web | `<button aria-expanded>` at the start of the toolbar row (a row with just the button if there is no toolbar) | The whole pane is hidden |
@@ -2602,9 +2665,9 @@ popup.open_at(&label, 0.0, 0.0);     // open from code (position from the top le
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `PopupMenu` | `MenuFlyout` | `NSMenu` | `GtkPopoverMenu` + `GMenu` | `<div role="menu">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `PopupMenu` | `MenuFlyout` | `NSMenu` | `UIContextMenuInteraction` + `UIMenu` | `GtkPopoverMenu` + `GMenu` | `<div role="menu">` |
 
 Choosing a check item flips it before [`PopupMenu::on_select`] is called (read it
 with [`PopupMenu::is_item_checked`]). Popup menus show no shortcuts.
@@ -2658,9 +2721,9 @@ button.on_click({
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Popover` | `Flyout` | `NSPopover` | `GtkPopover` | `popover` attribute + CSS anchor positioning |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Popover` | `Flyout` | `NSPopover` | `UIPopoverPresentationController` | `GtkPopover` | `popover` attribute + CSS anchor positioning |
 
 Closing on a click outside or Esc, the arrow (on macOS and Linux) and **moving to
 the opposite side when there is no room on the preferred one** are all the native
@@ -2700,9 +2763,9 @@ list.set_sizing(Sizing::fill_width());
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `List` | `ListView` + `ListViewItem` | `NSTableView` (1 column) + `NSScrollView` | `GtkListBox` + `GtkScrolledWindow` | `<select size>` / `<ul role="listbox">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `List` | `ListView` + `ListViewItem` | `NSTableView` (1 column) + `NSScrollView` | `UITableView` | `GtkListBox` + `GtkScrolledWindow` | `<select size>` / `<ul role="listbox">` |
 
 To expand and collapse nested items while choosing, use [`Tree`].
 
@@ -2800,10 +2863,10 @@ list.on_context_menu({
 # }
 ```
 
-| | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Activation | `DoubleTapped` / `KeyDown` (Enter) | `doubleAction` / `keyDown:` (Return) | The row's `GtkGestureClick` (2 presses) / Enter | `dblclick` / `keydown` (Enter) |
-| Context menu | `ContextRequested` | `menuForEvent:` | The row's `GtkGestureClick` (secondary button) | `contextmenu` |
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Activation | `DoubleTapped` / `KeyDown` (Enter) | `doubleAction` / `keyDown:` (Return) | A tap, or Return (a double tap with multiple selection) | The row's `GtkGestureClick` (2 presses) / Enter | `dblclick` / `keydown` (Enter) |
+| Context menu | `ContextRequested` | `menuForEvent:` | A long press or a secondary click (`tableView:contextMenuConfigurationForRowAtIndexPath:point:`) | The row's `GtkGestureClick` (secondary button) | `contextmenu` |
 
 Neither **changes the selection**, so to select the right-clicked row before
 acting on it, call `select` inside. To open everything in a multiple selection,
@@ -2892,11 +2955,11 @@ aligned to the nearer edge. A list or table can scroll to rows it has not built 
 even when it builds only part of its rows. A tree expands the ancestors of an item
 inside a collapsed branch before scrolling (the expansion is not notified).
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| List | `ScrollViewer.ChangeView` (from the row's position) | `scrollRowToVisible:` | `GtkAdjustment` (from the row's position) | `scrollTop` (from the row's position) |
-| Table | `ScrollViewer.ChangeView` (from the row height) | `scrollRowToVisible:` | `GtkAdjustment` (from the row height) | `scrollTop` (from the row height) |
-| Tree | `TreeViewItem.StartBringIntoView` | `scrollRowToVisible:` | `GtkAdjustment` (from the row's position) | `scrollTop` (from the row's position) |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| List | `ScrollViewer.ChangeView` (from the row's position) | `scrollRowToVisible:` | `scrollToRowAtIndexPath:` | `GtkAdjustment` (from the row's position) | `scrollTop` (from the row's position) |
+| Table | `ScrollViewer.ChangeView` (from the row height) | `scrollRowToVisible:` | `scrollToRowAtIndexPath:` | `GtkAdjustment` (from the row height) | `scrollTop` (from the row height) |
+| Tree | `TreeViewItem.StartBringIntoView` | `scrollRowToVisible:` | `scrollToRowAtIndexPath:` | `GtkAdjustment` (from the row's position) | `scrollTop` (from the row's position) |
 
 On GTK, when expanding a collapsed branch of a tree to scroll to it, the scroll
 happens in the frame after the row's location has been allocated.
@@ -2928,9 +2991,9 @@ tree.set_sizing(Sizing::new().width(Length::Fill).height(Length::Fixed(220.0)));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Tree` | `TreeView` (multiple selection: `ListView` with `Extended`) | `NSOutlineView` + `NSScrollView` | `GtkListBox` + disclosure buttons | `<ul role="tree">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Tree` | `TreeView` (multiple selection: `ListView` with `Extended`) | `NSOutlineView` + `NSScrollView` | `UITableView` + disclosure buttons | `GtkListBox` + disclosure buttons | `<ul role="tree">` |
 
 `set_selected` / `set_selection` / `clear_selection` / `set_expanded` /
 `expand_all` / `collapse_all` do not notify, and `select` / `select_many` /
@@ -3029,9 +3092,9 @@ table.set_sizing(Sizing::new().width(Length::Fill).height(Length::Fixed(200.0)))
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Table` | A 2-row `Grid` + `ListView` (rows are `Grid`s) | `NSTableView` + `NSScrollView` | `GtkListBox` + `GtkSizeGroup` | `<table role="grid">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Table` | A 2-row `Grid` + `ListView` (rows are `Grid`s) | `NSTableView` + `NSScrollView` | `UITableView` + a row of heading `UIButton`s in a `UIScrollView` | `GtkListBox` + `GtkSizeGroup` | `<table role="grid">` |
 
 Selection behaves as in `List`, and [`SelectionMode`] chooses between single and
 multiple. `set_selection` / `set_selected` / `clear_selection` do not notify, and
@@ -3039,8 +3102,8 @@ multiple. `set_selection` / `set_selected` / `clear_selection` do not notify, an
 [`TableRow::enabled`] is `false` cannot be chosen.
 
 Only the columns without a [`TableColumn::width`] share the leftover width.
-**Only macOS lets the user drag to change column widths** (a feature of
-`NSTableView`; the other platforms have no corresponding standard control).
+The user can drag the edge of a heading to change the column's width, except on the
+Web.
 
 ### Placing widgets in cells
 
@@ -3223,11 +3286,11 @@ naui still decodes nothing. Where the platform's image control takes only encode
 images, naui packs the pixels into an uncompressed PNG, which costs about as much
 memory as the pixels themselves.
 
-| | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Bytes | `BitmapImage` read from an in-memory stream | `NSImage` (`initWithData:`) | `gdk_texture_new_from_bytes` | A `blob:` URL |
-| Pixels | An uncompressed PNG, as bytes | An uncompressed PNG, as bytes | `GdkMemoryTexture` | An uncompressed PNG in a `blob:` URL |
-| SVG | `SvgImageSource` | `NSImage` | librsvg's gdk-pixbuf loader | `<img>` |
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Bytes | `BitmapImage` read from an in-memory stream | `NSImage` (`initWithData:`) | `UIImage` (`initWithData:`) | `gdk_texture_new_from_bytes` | A `blob:` URL |
+| Pixels | An uncompressed PNG, as bytes | An uncompressed PNG, as bytes | An uncompressed PNG, as bytes | `GdkMemoryTexture` | An uncompressed PNG in a `blob:` URL |
+| SVG | `SvgImageSource` | `NSImage` | `WKWebView` (UIKit reads no SVG) | librsvg's gdk-pixbuf loader | `<img>` |
 
 An SVG is drawn at the size its `width` and `height` give it. On Windows, the
 natural size of an SVG loaded from a remote URL is not known (`SvgImageSource`
@@ -3281,9 +3344,9 @@ saver.on_error(|error| eprintln!("{error}"));
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `FileSaver` | `IFileSaveDialog` | `NSSavePanel` | `GtkFileDialog` (save) | `showSaveFilePicker` / `<a download>` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `FileSaver` | `IFileSaveDialog` | `NSSavePanel` | `UIButton` + `UIDocumentPickerViewController` (exporting) | `GtkFileDialog` (save) | `showSaveFilePicker` / `<a download>` |
 
 The bytes of [`FileSaver::set_contents`] are written as is to the place the user
 chose. On success the destination arrives at [`FileSaver::on_save`], and nothing
@@ -3334,9 +3397,9 @@ a drag passes over a place where nothing takes it, the pointer shows that it
 cannot be dropped there. Only files are taken; dragged text and links are left to
 the widgets that take them natively.
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `on_file_drop` | `AllowDrop` + `DragOver` / `Drop` on the window root | `registerForDraggedTypes:` on the window | `GtkDropTarget` (`GdkFileList`) | `dragover` / `drop` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `on_file_drop` | `AllowDrop` + `DragOver` / `Drop` on the window root | `registerForDraggedTypes:` on the window | `UIDropInteraction` | `GtkDropTarget` (`GdkFileList`) | `dragover` / `drop` |
 
 What arrives differs as with `FilePicker`:
 
@@ -3389,9 +3452,9 @@ dialog.open();
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Dialog` | `ContentDialog` | `NSAlert` (+ `accessoryView`) | `AdwAlertDialog` | `<dialog>` + `showModal()` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Dialog` | `ContentDialog` | `NSAlert` (+ `accessoryView`) | `UIAlertController` (🟡 a sheet when it has a child) | `AdwAlertDialog` | `<dialog>` + `showModal()` |
 
 The button order follows the platform's conventions (the primary action is at the
 right end on macOS, and at the left end on WinUI 3). If no buttons are specified,
@@ -3440,13 +3503,13 @@ sheet.open();
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Sheet` | `ContentDialog` | A window shown as a sheet | `AdwDialog` + `AdwHeaderBar` | `<dialog>` + `showModal()` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Sheet` | `ContentDialog` | A window shown as a sheet | A view controller presented as a sheet | `AdwDialog` + `AdwHeaderBar` | `<dialog>` + `showModal()` |
 
-| Buttons | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Place | The dialog's button row, primary on the left | Bottom right, primary on the right; secondary at the bottom left | Header bar: cancel at the start, primary at the end | Bottom right, primary on the right |
+| Buttons | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Place | The dialog's button row, primary on the left | Bottom right, primary on the right; secondary at the bottom left | Navigation bar: cancel at the start, primary at the end; secondary in the bottom toolbar | Header bar: cancel at the start, primary at the end | Bottom right, primary on the right |
 
 **[`Sheet::open`] returns right away on every platform** (unlike [`Dialog`] on
 macOS), and the response arrives through [`Sheet::on_response`]: the role of the
@@ -3479,13 +3542,13 @@ toast.show();
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| `Toast` | An `InfoBar` overlaid on the content | An `NSVisualEffectView` overlaid on the content | `AdwToast` + `AdwToastOverlay` | `<div role="status">` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `Toast` | An `InfoBar` overlaid on the content | An `NSVisualEffectView` overlaid on the content | An overlaid `UIVisualEffectView` | `AdwToast` + `AdwToastOverlay` | `<div role="status">` |
 
 **Only Linux has a native toast** (`AdwToast`). macOS and browsers have nothing
 corresponding at all, and Windows's `InfoBar` is a band laid inside a page, so on
-the remaining three platforms naui builds the same shape. Notifications sent to the
+the remaining platforms naui builds the same shape. Notifications sent to the
 OS notification center are a separate mechanism that leaves the app, so they are
 not covered.
 
@@ -3613,20 +3676,20 @@ button.on_click({
 Where work is posted differs by platform, but it is the same in that it is
 **always deferred**.
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Posted to | `DispatcherQueue.TryEnqueue` | main queue | `g_idle_add` | microtask queue |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Posted to | `DispatcherQueue.TryEnqueue` | main queue | main queue | `g_idle_add` | microtask queue |
 
 **The Web (wasm) has no threads.** `std::thread::spawn` cannot be used, so put the
 sending side inside a future run with [`Tasks::spawn`]. A Web Worker is a separate
 JavaScript runtime, so a [`Sender`] cannot be passed to it (bridge with
 `postMessage` and call `send` on the receiving side). The [`Tasks`] API itself is
-the same on all four platforms, so no `cfg` branching is needed, but code that
+the same on every platform, so no `cfg` branching is needed, but code that
 includes `std::thread::spawn` does not run on the Web as is.
 
 A panic inside a closure or future only stops that piece on the spot; the app does
 not unwind (unwinding across the WinRT / GLib / libdispatch boundaries is not
-possible, so all four platforms behave this way). The panic message itself goes to
+possible, so all the platforms behave this way). The panic message itself goes to
 standard error as usual.
 
 ### Timers
@@ -3663,9 +3726,9 @@ Like [`Task`], a [`Timer`] **does not stop when dropped**. To stop it, call
 [`Timer::cancel`] (calling it from inside an `every` callback is fine).
 The next call of `every` is counted from the end of the previous call.
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Waiting mechanism | `DispatcherQueueTimer` | `dispatch_after` (main queue) | `g_timeout_add` | `setTimeout` |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Waiting mechanism | `DispatcherQueueTimer` | `dispatch_after` (main queue) | `dispatch_after` (main queue) | `g_timeout_add` | `setTimeout` |
 
 ## Clipboard and URLs
 
@@ -3694,7 +3757,7 @@ ui.clipboard().read_text(|text| println!("paste: {text:?}"));
 ```
 
 Reading is asynchronous on some platforms, and writing is asynchronous in browsers,
-so **on all four platforms the results of reading and writing are returned through a
+so **on every platform the results of reading and writing are returned through a
 callback** (not called on the spot). If there is no text to read, it is `None`. If
 writing is refused, it is `Err`.
 
@@ -3733,12 +3796,12 @@ What a read image was made from depends on the platform (PNG file contents, or
 pixels on Windows when another app copied a BMP), so go through [`Bitmap::data`]
 only when you need the bytes themselves.
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Clipboard | `Windows.ApplicationModel.DataTransfer.Clipboard` | `NSPasteboard` | `GdkClipboard` | `navigator.clipboard` |
-| Images written as | PNG in the "PNG" format, and through `DataPackage.SetBitmap` (as `CF_DIB` and so on, without transparency) | PNG and TIFF | A `GdkTexture` (GDK offers PNG and other types) | `image/png` in a `ClipboardItem` |
-| Images read from | The "PNG" format, or else `GetBitmapAsync`, decoded by WIC when not PNG | PNG, or anything `NSImage` reads (TIFF, PDF and so on) turned into PNG | `read_texture_async`, turned into PNG | `image/png` from `clipboard.read()` |
-| `open_url` | `ShellExecuteW` | `NSWorkspace` | `GtkUriLauncher` | `window.open` (new tab) |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Clipboard | `Windows.ApplicationModel.DataTransfer.Clipboard` | `NSPasteboard` | `UIPasteboard` | `GdkClipboard` | `navigator.clipboard` |
+| Images written as | PNG in the "PNG" format, and through `DataPackage.SetBitmap` (as `CF_DIB` and so on, without transparency) | PNG and TIFF | PNG | A `GdkTexture` (GDK offers PNG and other types) | `image/png` in a `ClipboardItem` |
+| Images read from | The "PNG" format, or else `GetBitmapAsync`, decoded by WIC when not PNG | PNG, or anything `NSImage` reads (TIFF, PDF and so on) turned into PNG | PNG, or anything `UIImage` reads turned into PNG | `read_texture_async`, turned into PNG | `image/png` from `clipboard.read()` |
+| `open_url` | `ShellExecuteW` | `NSWorkspace` | `openURL:options:completionHandler:` | `GtkUriLauncher` | `window.open` (new tab) |
 
 The Web's Clipboard API is available only over https (or localhost), and reading
 may ask the user for permission. Browsers may allow writing and `open_url` only
@@ -3791,12 +3854,12 @@ notifications.on_activate(move |id| {
 # }
 ```
 
-| naui | Windows | macOS | Linux | Web |
-| --- | --- | --- | --- | --- |
-| Native | `AppNotificationManager` (Windows App SDK) | `UNUserNotificationCenter` | `GNotification` | `Notification` |
-| Asks the user | No (a switch in Settings) | Once, with `request_permission` | No | Once, with `request_permission`, inside a user action |
-| A click brings the app forward | No | Yes | No | Yes (naui calls `window.focus()`) |
-| `send` passes `Err` | When turned off in Settings | When macOS refuses the app (not before the user has been asked: macOS takes it, but shows notifications only once they are allowed) | Never (the service does not answer) | Unless the permission is granted |
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Native | `AppNotificationManager` (Windows App SDK) | `UNUserNotificationCenter` | `UNUserNotificationCenter` | `GNotification` | `Notification` |
+| Asks the user | No (a switch in Settings) | Once, with `request_permission` | Once, with `request_permission` | No | Once, with `request_permission`, inside a user action |
+| A click brings the app forward | No | Yes | Yes | No | Yes (naui calls `window.focus()`) |
+| `send` passes `Err` | When turned off in Settings | When macOS refuses the app (not before the user has been asked: macOS takes it, but shows notifications only once they are allowed) | When iOS refuses the app (ask for permission first) | Never (the service does not answer) | Unless the permission is granted |
 
 **Whether they appear depends on how the app is installed.** macOS shows them
 only for an app started from a `.app` bundle, so under `cargo run` every method
@@ -3813,8 +3876,8 @@ returned, as with the clipboard. Inside a test case nothing reaches the OS; see
 
 ## Testing apps
 
-An app's UI can be tested the way a user uses it, with the same test code on all
-four platforms. A test builds the app's widgets, operates them through the methods
+An app's UI can be tested the way a user uses it, with the same test code on every
+platform. A test builds the app's widgets, operates them through the methods
 that notify **like the user's own action**, and checks what the app did:
 
 | Widget | Acts like the user | Changes without notifying |
@@ -4047,6 +4110,19 @@ Each platform decides some of these itself, so test away from the boundaries:
 
 Natively, `cargo test` runs them. On Linux the tests need a display (CI runs them
 under `xvfb-run`, with `dbus-run-session` for libadwaita).
+
+On iOS they run in the iOS Simulator, which needs an `.app` rather than an executable.
+Copy [`tools/ios-sim-runner.sh`](https://github.com/mokuichi147/naui/blob/main/tools/ios-sim-runner.sh)
+and point Cargo at it in `.cargo/config.toml`:
+
+```toml
+[target.aarch64-apple-ios-sim]
+runner = "tools/ios-sim-runner.sh"
+```
+
+Boot a device, then run `cargo test --target aarch64-apple-ios-sim`. The window fills
+the screen there, so [`testing::resize`] lays the content out at the size asked for
+without changing the screen.
 
 On the Web each case becomes a `#[wasm_bindgen_test]` that runs in a browser.
 Point Cargo at the runner that comes with the wasm-bindgen CLI (the same version

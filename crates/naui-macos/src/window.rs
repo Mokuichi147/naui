@@ -1117,8 +1117,7 @@ impl Window {
     ///
     /// **macOS has one menu bar per app**, so `NSApplication.mainMenu` is replaced.
     /// Whichever window it is called from, it applies to the whole app, regardless of
-    /// whether the window is frontmost (it is a window API to match the other three
-    /// platforms).
+    /// whether the window is frontmost (it is a window API to match the other platforms).
     pub fn set_menu_bar(&self, menu_bar: &MenuBar) {
         menu_bar.install();
         *self.0.menu_bar.borrow_mut() = Some(menu_bar.clone());

@@ -49,8 +49,8 @@ A `ChartView` implements naui's `AsWidget`, so it goes into a container as it is
 A `ChartView` shows the value of the point under the pointer in a tooltip drawn
 beside it. After `set_zoomable(true)`, dragging across the plot zooms into the
 range of `x` dragged over (with ⇧ held, into the rectangle), the wheel with ⌘ on
-macOS or Ctrl elsewhere zooms around the pointer, and a sideways scroll moves
-along `x` while zoomed in. `set_zoom` sets the range shown from outside (a
+macOS or Ctrl elsewhere (a pinch on iOS) zooms around the pointer, and a sideways
+scroll moves along `x` while zoomed in. `set_zoom` sets the range shown from outside (a
 `Zoom`, or `Zoom::new()` for the whole chart), and `on_hover` and `on_zoom` tell
 the app what the user did. For a chart drawn with `Chart::draw` on a `Canvas` of
 your own, `Chart::hit_test` finds the point at a position and

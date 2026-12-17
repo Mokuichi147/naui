@@ -324,7 +324,8 @@ jobs:
           publish naui-macos --no-verify
           publish naui-winui3 --no-verify
           publish naui-windows --no-verify
-          # wasm / GTK 以外では空のクレートになるため、ここで検証できる。
+          # iOS / wasm / GTK 以外では空のクレートになるため、ここで検証できる。
+          publish naui-ios
           publish naui-web
           publish naui-gtk
           publish naui

@@ -16,7 +16,7 @@
 //! browser zoom) are not visible to `ResizeObserver`, so they are caught with the
 //! `change` of a `matchMedia("(resolution: …dppx)")` conditioned on the current
 //! ratio. Redraw requests (`redraw`) are batched into `requestAnimationFrame` and
-//! not drawn on the spot (the same rule as the other three platforms).
+//! not drawn on the spot (the same rule as the other platforms).
 //!
 //! Color roles are read with `getComputedStyle` on the `<canvas>`: body text is the
 //! color it inherits (`CanvasText` unless the page sets one), and the other roles
@@ -32,7 +32,7 @@
 //! example) through `pointermove` rather than `pointerdown` / `pointerup` (a
 //! `pointermove` whose `button` is not -1), so those are delivered as presses and
 //! releases too. The browser's context menu on right-click is not shown over the
-//! surface (the drawing surfaces of the other three platforms have none either).
+//! surface (the drawing surfaces of the other platforms have none either).
 //!
 //! The modifier keys come from `shiftKey` / `ctrlKey` / `altKey` / `metaKey`, which
 //! pointer and wheel events inherit from `MouseEvent`. Ctrl and ⌘ are delivered as

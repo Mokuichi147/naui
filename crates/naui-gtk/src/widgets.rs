@@ -779,7 +779,7 @@ struct PasswordInputInner {
 /// The API is the same as [`TextInput`]; the only difference is that **typed
 /// characters are masked**. `GtkPasswordEntry` has a button that temporarily
 /// reveals the text (the peek icon), but it is not shown because it is not part of
-/// what all four platforms share.
+/// what all the platforms share.
 #[derive(Clone)]
 pub struct PasswordInput(Rc<PasswordInputInner>);
 crate::keys::impl_key_down!(PasswordInput);

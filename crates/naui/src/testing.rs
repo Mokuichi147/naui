@@ -1,8 +1,8 @@
-//! Running an app's UI tests on all four platforms.
+//! Running an app's UI tests on every platform.
 //!
 //! A test case is an `async fn` that receives a [`Ui`], builds widgets, operates
 //! them the way a user does (`click`, `select`, `activate` and so on on the widgets)
-//! and checks the result. The same case runs on macOS, Linux, Windows and the Web:
+//! and checks the result. The same case runs on macOS, iOS, Linux, Windows and the Web:
 //!
 //! ```ignore
 //! // tests/ui.rs, with `harness = false` for this test target in Cargo.toml
@@ -292,11 +292,13 @@ pub fn run(cases: &[Case]) -> std::process::ExitCode {
 
     println!();
     println!("running {}", count(selected.len(), "test"));
-    let failures: Rc<RefCell<Vec<String>>> = Rc::default();
-    let passed = Rc::new(std::cell::Cell::new(0usize));
+    let results = Rc::new(Results {
+        failures: RefCell::default(),
+        passed: std::cell::Cell::new(0),
+        filtered_out,
+    });
     let started = {
-        let failures = failures.clone();
-        let passed = passed.clone();
+        let results = results.clone();
         crate::sys::run_until_done_for_test(move |ui| {
             let ui = Ui(ui.clone());
             async move {
@@ -318,18 +320,21 @@ pub fn run(cases: &[Case]) -> std::process::ExitCode {
                     match outcome {
                         Ok(Ok(())) => {
                             println!("ok");
-                            passed.set(passed.get() + 1);
+                            results.passed.set(results.passed.get() + 1);
                         }
                         Ok(Err(error)) => {
                             println!("FAILED");
-                            failures.borrow_mut().push(format!("{name}: {error}"));
+                            results.fail(format!("{name}: {error}"));
                         }
                         Err(()) => {
                             println!("FAILED");
-                            failures.borrow_mut().push(format!("{name}: panicked"));
+                            results.fail(format!("{name}: panicked"));
                         }
                     }
                 }
+                // UIApplicationMain から戻れないので、ここで報告して終える。
+                #[cfg(target_os = "ios")]
+                std::process::exit(if results.report() { 0 } else { 1 });
             }
         })
     };
@@ -338,27 +343,47 @@ pub fn run(cases: &[Case]) -> std::process::ExitCode {
         eprintln!("could not start the UI for testing: {error}");
         return std::process::ExitCode::FAILURE;
     }
-    let failures = failures.borrow();
-    if !failures.is_empty() {
-        println!();
-        println!("failures:");
-        for failure in failures.iter() {
-            println!("    {failure}");
-        }
-    }
-    println!();
-    println!(
-        "test result: {}. {} passed; {} failed; 0 ignored; 0 measured; {} filtered out",
-        if failures.is_empty() { "ok" } else { "FAILED" },
-        passed.get(),
-        failures.len(),
-        filtered_out,
-    );
-    println!();
-    if failures.is_empty() {
+    if results.report() {
         std::process::ExitCode::SUCCESS
     } else {
         std::process::ExitCode::FAILURE
+    }
+}
+
+/// What has come of the cases run so far.
+#[cfg(not(target_arch = "wasm32"))]
+struct Results {
+    failures: RefCell<Vec<String>>,
+    passed: std::cell::Cell<usize>,
+    filtered_out: usize,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Results {
+    fn fail(&self, failure: String) {
+        self.failures.borrow_mut().push(failure);
+    }
+
+    /// Prints the summary `cargo test` ends with. `true` if nothing failed.
+    fn report(&self) -> bool {
+        let failures = self.failures.borrow();
+        if !failures.is_empty() {
+            println!();
+            println!("failures:");
+            for failure in failures.iter() {
+                println!("    {failure}");
+            }
+        }
+        println!();
+        println!(
+            "test result: {}. {} passed; {} failed; 0 ignored; 0 measured; {} filtered out",
+            if failures.is_empty() { "ok" } else { "FAILED" },
+            self.passed.get(),
+            failures.len(),
+            self.filtered_out,
+        );
+        println!();
+        failures.is_empty()
     }
 }
 

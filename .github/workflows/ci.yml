@@ -1,4 +1,4 @@
-# 4 環境 (macOS / Windows / Linux / Web) のビルドとテスト。
+# 5 環境 (macOS / iOS / Windows / Linux / Web) のビルドとテスト。
 #
 # `cargo test --workspace` は使わない。GTK4 のテストは cfg で囲われておらず、
 # Linux 以外では依存の入らない gtk / adw を use して壊れるため、
@@ -47,6 +47,7 @@ jobs:
     outputs:
       fmt: ${{ steps.filter.outputs.fmt }}
       macos: ${{ steps.filter.outputs.macos }}
+      ios: ${{ steps.filter.outputs.ios }}
       windows: ${{ steps.filter.outputs.windows }}
       linux: ${{ steps.filter.outputs.linux }}
       web: ${{ steps.filter.outputs.web }}
@@ -145,6 +146,46 @@ jobs:
       # signup は naui::testing で UI を操作し、窓の大きさを変えて確かめる。
       - name: テスト (examples)
         run: cargo test -p i18n -p checklist -p search -p notes-core -p notes-store -p notes-l10n -p notes -p signup
+
+  # iOS はシミュレータの中で動かす。実機は署名が要るので、実機向けは型検査まで。
+  # .cargo/config.toml のランナー (tools/ios-sim-runner.sh) が、実行ファイルを .app に
+  # 包んで起動中のシミュレータへ入れる。
+  ios:
+    name: iOS (UIKit)
+    needs: changes
+    if: ${{ needs.changes.outputs.ios == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - name: 実機向けの型検査
+        run: cargo check --target aarch64-apple-ios -p naui-core -p naui-ios -p naui -p naui-app -p naui-charts -p naui-markdown -p naui-webview -p naui-code-editor -p naui-wgpu -p counter -p i18n -p todo -p checklist -p search -p notes-core -p notes-store -p notes-l10n -p notes-sidebar -p notes-list -p notes-editor -p notes -p signup -p gallery -p charts -p opener -p markdown -p webview -p code-editor -p wgpu-demo
+      - name: clippy
+        run: cargo clippy --target aarch64-apple-ios-sim -p naui-core -p naui-ios -p naui -p naui-app -p naui-charts -p naui-markdown -p naui-webview -p naui-code-editor -p naui-wgpu -p counter -p i18n -p todo -p checklist -p search -p notes-core -p notes-store -p notes-l10n -p notes-sidebar -p notes-list -p notes-editor -p notes -p signup -p gallery -p charts -p opener -p markdown -p webview -p code-editor -p wgpu-demo --all-targets -- -D warnings
+      - name: ドキュメント
+        run: cargo doc --no-deps --target aarch64-apple-ios -p naui-ios -p naui
+        env:
+          RUSTDOCFLAGS: -D warnings
+      # ランナーのイメージに入っている iPhone のうち、最も新しい iOS のものを使う。
+      - name: シミュレータを起動
+        timeout-minutes: 10
+        run: |
+          udid="$(xcrun simctl list devices available --json | jq -r '
+            [.devices | to_entries[] | select(.key | contains("iOS"))
+              | .key as $runtime | .value[] | select(.name | startswith("iPhone"))
+              | {udid, version: ($runtime | split("iOS-")[1] | split("-") | map(tonumber))}]
+            | sort_by(.version) | last.udid')"
+          [ -n "$udid" ] && [ "$udid" != null ] || { echo "iPhone のシミュレータがありません" >&2; exit 1; }
+          xcrun simctl bootstatus "$udid" -b
+          echo "NAUI_IOS_DEVICE=$udid" >>"$GITHUB_ENV"
+      - name: テスト
+        timeout-minutes: 20
+        run: cargo test --target aarch64-apple-ios-sim -p naui-ios -p naui -p naui-app -p naui-charts -p naui-markdown -p naui-webview -p naui-code-editor -p naui-wgpu -p signup
 
   windows:
     name: Windows (WinUI 3)
@@ -530,7 +571,7 @@ jobs:
   ci-ok:
     name: CI 完了
     if: always()
-    needs: [changes, fmt, macos, windows, windows-test, windows-msrv, windows-legacy, linux, web]
+    needs: [changes, fmt, macos, ios, windows, windows-test, windows-msrv, windows-legacy, linux, web]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -544,6 +585,7 @@ jobs:
             case "$1" in
               fmt) echo fmt ;;
               macos) echo macos ;;
+              ios) echo ios ;;
               windows | windows-test | windows-msrv | windows-legacy) echo windows ;;
               linux) echo linux ;;
               web) echo web ;;

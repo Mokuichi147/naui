@@ -1,6 +1,6 @@
 //! Color values (8-bit sRGB).
 //!
-//! Each of the four platforms stores the color of its color picker differently.
+//! Each platform stores the color of its color picker differently.
 //! AppKit uses `NSColor` (floats with a color space), GTK4 `GdkRGBA` (f32), WinUI 3
 //! `Windows.UI.Color` (u8 ARGB) and the DOM a `"#rrggbb"` string. naui uses this
 //! [`Color`] as the common exchange format, and each backend does only the
@@ -11,7 +11,7 @@ use std::fmt;
 /// An sRGB color. Each component is 0..=255.
 ///
 /// It has no alpha. `<input type="color">` returns only opaque colors, so this
-/// matches what all four platforms share.
+/// matches what all the platforms share.
 ///
 /// ```
 /// # use naui_core::Color;

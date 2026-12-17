@@ -45,7 +45,7 @@ pub trait MainThread: Send + Sync + 'static {
 ///
 /// `TryEnqueue` returns `Ok(false)` after shutdown, but the macOS main queue and
 /// GTK idle sources do not report failure the same way. To make the meaning the
-/// same on all four platforms, core checks `alive` first.
+/// same on every platform, core checks `alive` first.
 pub(crate) struct AppDispatch {
     alive: AtomicBool,
     main_thread: Arc<dyn MainThread>,

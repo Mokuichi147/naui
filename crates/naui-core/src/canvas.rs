@@ -12,7 +12,7 @@
 //! values going right and down. Each platform applies the scale factor for
 //! high-resolution displays.
 //!
-//! The vocabulary is kept to the minimum that all four platforms share. Every line
+//! The vocabulary is kept to the minimum that all the platforms share. Every line
 //! and fill becomes a [`Path`], and a `Path` contains only straight lines and cubic
 //! Béziers. Circles and arcs are converted to Béziers here before being handed
 //! over, so they come out the same shape on every platform. Transforms are combined
@@ -253,7 +253,7 @@ pub enum PathSegment {
 /// A shape made of straight lines and cubic Béziers.
 ///
 /// It is expressed using only the `moveTo` / `lineTo` / `curveTo` / `close` that
-/// the 2D APIs of all four platforms share. There are methods that add quadratic
+/// the 2D APIs of all the platforms share. There are methods that add quadratic
 /// Béziers, circles and arcs, but they are **converted to cubic Béziers here**
 /// before being stored, so the shape does not vary between platforms.
 ///
@@ -731,8 +731,7 @@ impl From<&Gradient> for Paint {
 /// [`into_commands`](Painter::into_commands) closes the ones left open.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawCommand {
-    /// Fills the inside of the shape. The fill rule is nonzero (the default on all four
-    /// platforms).
+    /// Fills the inside of the shape. The fill rule is nonzero (the default on every platform).
     ///
     /// A gradient here has at least two stops and covers some area (the `Painter`
     /// turns one stop into a plain color and leaves out the rest). The paint is never
@@ -1548,10 +1547,12 @@ impl PointerEvent {
 
 /// The shape of the pointer over a `Canvas` (`Canvas::set_cursor`).
 ///
-/// The shapes are the ones the four platforms name themselves: `NSCursor`, GTK's
+/// The shapes are the ones the desktop platforms name themselves: `NSCursor`, GTK's
 /// cursor names, CSS `cursor` and WinUI's `InputSystemCursorShape`. Two of them
 /// borrow another shape where a platform has none (see each variant): the hand
-/// shapes on Windows, and the diagonal arrows on macOS before 15.
+/// shapes on Windows, and the diagonal arrows on macOS before 15. iPadOS names no
+/// shapes; naui makes them of what a `UIPointerInteraction` offers (a beam, a path,
+/// arrows around a dot), and those with nothing close stay the round pointer.
 ///
 /// | Shape | macOS | Linux (GTK) and Web | Windows |
 /// | --- | --- | --- | --- |
