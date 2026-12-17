@@ -121,9 +121,9 @@ pub use shortcut::MenuShortcut;
 pub use shortcut::{deliver_key, KeyTarget};
 pub use shortcut::{Shortcut, ShortcutHandlers};
 pub use sidebar::{
-    sidebar_item, sidebar_len, sidebar_rows, SidebarAutoChange, SidebarAutoCollapse, SidebarItem,
-    SidebarRow, SidebarSection, DEFAULT_SIDEBAR_WIDTH, SIDEBAR_COLLAPSE_CONTENT_WIDTH,
-    SIDEBAR_MIN_WIDTH,
+    sidebar_item, sidebar_len, sidebar_menu_can_choose, sidebar_rows, SidebarAutoChange,
+    SidebarAutoCollapse, SidebarItem, SidebarRow, SidebarSection, DEFAULT_SIDEBAR_WIDTH,
+    SIDEBAR_COLLAPSE_CONTENT_WIDTH, SIDEBAR_MIN_WIDTH,
 };
 pub use split::{clamp_split_position, DEFAULT_SPLIT_POSITION};
 pub use table::{clamp_column_width, SortOrder, TableColumn, TableRow, MIN_COLUMN_WIDTH};

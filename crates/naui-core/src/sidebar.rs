@@ -1,6 +1,6 @@
 //! Sidebar items and sections.
 
-use crate::ToolbarIcon;
+use crate::{PopupItem, ToolbarIcon};
 
 /// The default sidebar width (logical pixels).
 ///
@@ -31,16 +31,25 @@ const SIDEBAR_EXPAND_HYSTERESIS: f64 = 8.0;
 
 /// One sidebar item.
 ///
-/// It looks like a single row of "icon + text", and the icon can be omitted. Icons
+/// It looks like a row of "icon + text", and the icon can be omitted. Icons
 /// come from the same set as [`ToolbarIcon`] and map to the platform's standard
-/// icons.
+/// icons. A [`detail`](Self::detail) adds a smaller, dimmer second line under the
+/// text, and a [`menu`](Self::menu) gives the item a context menu: a long press on
+/// a touch screen, a right-click (or Control-click) with a mouse. A choice from it
+/// arrives through `Sidebar::on_menu_select`.
 ///
 /// ```
-/// # use naui_core::{SidebarItem, ToolbarIcon};
+/// # use naui_core::{PopupItem, SidebarItem, ToolbarIcon};
 /// let item = SidebarItem::new("General").icon(ToolbarIcon::Settings);
 /// assert_eq!(item.label, "General");
 /// assert_eq!(item.icon, Some(ToolbarIcon::Settings));
 /// assert!(item.enabled);
+///
+/// let chat = SidebarItem::new("Trip plans")
+///     .detail("Yesterday")
+///     .menu(vec![PopupItem::new("Delete")]);
+/// assert_eq!(chat.detail.as_deref(), Some("Yesterday"));
+/// assert_eq!(chat.menu.len(), 1);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidebarItem {
@@ -48,6 +57,10 @@ pub struct SidebarItem {
     pub label: String,
     /// The icon shown before the text. Text only if `None`.
     pub icon: Option<ToolbarIcon>,
+    /// A second line under the text, smaller and dimmer. One line only if `None`.
+    pub detail: Option<String>,
+    /// The item's context menu. No menu if empty.
+    pub menu: Vec<PopupItem>,
     /// Whether it can be selected.
     pub enabled: bool,
 }
@@ -58,6 +71,8 @@ impl SidebarItem {
         Self {
             label: label.into(),
             icon: None,
+            detail: None,
+            menu: Vec::new(),
             enabled: true,
         }
     }
@@ -65,6 +80,19 @@ impl SidebarItem {
     /// Sets the icon shown before the text (none by default).
     pub fn icon(mut self, icon: ToolbarIcon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Sets the second line under the text (none by default).
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// Sets the context menu (none by default). Items are identified by path, as
+    /// in a `PopupMenu`.
+    pub fn menu(mut self, items: Vec<PopupItem>) -> Self {
+        self.menu = items;
         self
     }
 
@@ -231,6 +259,14 @@ pub fn sidebar_item(sections: &[SidebarSection], index: usize) -> Option<&Sideba
     sections.iter().flat_map(|s| s.items.iter()).nth(index)
 }
 
+/// Whether `path` names an entry of item `index`'s menu that can be chosen: the
+/// item is enabled, and the entry is not a separator, a submenu heading or
+/// disabled. Each backend checks `Sidebar::select_menu_item` with it.
+pub fn sidebar_menu_can_choose(sections: &[SidebarSection], index: usize, path: &[usize]) -> bool {
+    sidebar_item(sections, index)
+        .is_some_and(|item| item.enabled && PopupItem::can_choose(&item.menu, path))
+}
+
 /// A change [`SidebarAutoCollapse`] asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarAutoChange {
@@ -334,6 +370,38 @@ mod tests {
         assert_eq!(item.icon, None);
         assert!(item.enabled);
         assert!(!SidebarItem::new("x").enabled(false).enabled);
+    }
+
+    #[test]
+    fn item_takes_a_detail_and_a_menu() {
+        let item = SidebarItem::new("会話");
+        assert_eq!(item.detail, None);
+        assert!(item.menu.is_empty());
+        let item = item
+            .detail("昨日")
+            .menu(vec![PopupItem::new("削除"), PopupItem::separator()]);
+        assert_eq!(item.detail.as_deref(), Some("昨日"));
+        assert_eq!(item.menu.len(), 2);
+    }
+
+    #[test]
+    fn menu_entries_are_chosen_only_where_they_can_be() {
+        let sections = [SidebarSection::untitled([
+            SidebarItem::new("a").menu(vec![
+                PopupItem::new("削除"),
+                PopupItem::separator(),
+                PopupItem::new("無効").enabled(false),
+            ]),
+            SidebarItem::new("b")
+                .menu(vec![PopupItem::new("削除")])
+                .enabled(false),
+        ])];
+        assert!(sidebar_menu_can_choose(&sections, 0, &[0]));
+        assert!(!sidebar_menu_can_choose(&sections, 0, &[1]), "区切り");
+        assert!(!sidebar_menu_can_choose(&sections, 0, &[2]), "無効な項目");
+        assert!(!sidebar_menu_can_choose(&sections, 0, &[3]), "範囲外");
+        assert!(!sidebar_menu_can_choose(&sections, 1, &[0]), "無効な行");
+        assert!(!sidebar_menu_can_choose(&sections, 2, &[0]), "行が無い");
     }
 
     #[test]
