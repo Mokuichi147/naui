@@ -541,6 +541,10 @@ that shape are covered in
   no icon-only state, so macOS, Linux and the Web hide the whole pane. Opening it
   while narrow lays it over the content on Windows, widens the window on macOS
   (outside full screen), and keeps it beside the content on Linux and the Web.
+- A sidebar item's context menu opens on a right-click, and on a long press on
+  touch screens, except on the Web: browsers on phones (Safari on iOS) report no
+  `contextmenu` for a long press, so a touch screen cannot open it there. Offer
+  what is in it somewhere else too.
 
 ## Windows
 

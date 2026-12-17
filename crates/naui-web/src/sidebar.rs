@@ -11,6 +11,8 @@
 //! | Item list | `<nav>` + a `<ul>` per group |
 //! | Group heading | `<div role="heading">` (the `aria-labelledby` of the `<ul>`) |
 //! | Item | `<li><button>` (icons are SVGs bundled with naui) |
+//! | Item's second line | a smaller `<span>` in `GrayText` under the label |
+//! | Item's menu | naui's [`PopupMenu`](crate::PopupMenu), opened on `contextmenu` |
 //!
 //! The look stays the browser's default; CSS is used only for arrangement. The
 //! boundary with the content is the `SplitView`'s divider itself, and the width can
@@ -35,15 +37,16 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use naui_core::{
-    sidebar_item, sidebar_len, sidebar_rows, ui_strings, Result, SidebarAutoChange,
-    SidebarAutoCollapse, SidebarItem, SidebarRow, SidebarSection, DEFAULT_SIDEBAR_WIDTH,
-    SIDEBAR_MIN_WIDTH,
+    sidebar_item, sidebar_len, sidebar_menu_can_choose, sidebar_rows, ui_strings, Result,
+    SidebarAutoChange, SidebarAutoCollapse, SidebarItem, SidebarRow, SidebarSection,
+    DEFAULT_SIDEBAR_WIDTH, SIDEBAR_MIN_WIDTH,
 };
 use wasm_bindgen::JsCast;
-use web_sys::{Document, Element, HtmlElement};
+use web_sys::{Document, Element, HtmlElement, MouseEvent};
 
 use crate::layout::{apply_child_layout, fill_parent, mark_parent, ParentLayout};
 use crate::navigation::SelectHandler;
+use crate::popup::PopupMenu;
 use crate::split_view::SplitView;
 use crate::to_error;
 use crate::toolbar::{icon_svg, path_svg};
@@ -86,6 +89,9 @@ struct SidebarInner {
     buttons: RefCell<Vec<HtmlElement>>,
     listeners: RefCell<Vec<Listener>>,
     handler: SelectHandler,
+    on_menu_select: crate::widgets::ValueHandler<(usize, Vec<usize>)>,
+    /// The items' menu, made on first use and refilled for each item.
+    menu: RefCell<Option<PopupMenu>>,
     selected: Cell<Option<usize>>,
     id: usize,
     /// Whether the sidebar collapses automatically when the window narrows.
@@ -180,6 +186,8 @@ impl Sidebar {
             buttons: RefCell::new(Vec::new()),
             listeners: RefCell::new(Vec::new()),
             handler: SelectHandler::default(),
+            on_menu_select: crate::widgets::ValueHandler::default(),
+            menu: RefCell::new(None),
             selected: Cell::new(None),
             id,
             auto_collapse: Cell::new(true),
@@ -301,11 +309,11 @@ impl Sidebar {
                         }
                     };
                     let li = create(doc, "li")?;
-                    let (button, listener) = self.item_button(index, item)?;
+                    let (button, item_listeners) = self.item_button(index, item)?;
                     append(&li, &button)?;
                     append(&ul, &li)?;
                     buttons.push(button);
-                    listeners.push(listener);
+                    listeners.extend(item_listeners);
                 }
             }
         }
@@ -327,7 +335,11 @@ impl Sidebar {
         Ok(ul)
     }
 
-    fn item_button(&self, index: usize, item: &SidebarItem) -> Result<(HtmlElement, Listener)> {
+    fn item_button(
+        &self,
+        index: usize,
+        item: &SidebarItem,
+    ) -> Result<(HtmlElement, Vec<Listener>)> {
         let doc = &self.0.document;
         let button: HtmlElement = create(doc, "button")?.unchecked_into();
         let _ = button.set_attribute("type", "button");
@@ -350,7 +362,27 @@ impl Sidebar {
         style(&label, "white-space", "nowrap");
         style(&label, "overflow", "hidden");
         style(&label, "text-overflow", "ellipsis");
-        append(&button, &label)?;
+        match &item.detail {
+            None => append(&button, &label)?,
+            Some(detail) => {
+                // 2 行目は、見出しと同じく小さく淡い「補助テキスト」の扱いにする。
+                let lines: HtmlElement = create(doc, "span")?.unchecked_into();
+                style(&lines, "display", "flex");
+                style(&lines, "flex-direction", "column");
+                style(&lines, "min-width", "0");
+                let second: HtmlElement = create(doc, "span")?.unchecked_into();
+                second.set_text_content(Some(detail));
+                style(&second, "font-size", "smaller");
+                style(&second, "color", "GrayText");
+                style(&second, "min-width", "0");
+                style(&second, "white-space", "nowrap");
+                style(&second, "overflow", "hidden");
+                style(&second, "text-overflow", "ellipsis");
+                append(&lines, &label)?;
+                append(&lines, &second)?;
+                append(&button, &lines)?;
+            }
+        }
         set_disabled(&button, !item.enabled);
 
         // ハンドルを強く持つと購読との間で循環するため、弱参照にする。
@@ -362,7 +394,66 @@ impl Sidebar {
                 }
             }
         })?;
-        Ok((button, listener))
+        let mut listeners = vec![listener];
+        if item.enabled && !item.menu.is_empty() {
+            // ブラウザのメニューの代わりに、この項目のメニューを出す。
+            listeners.push(Listener::attach_event(button.as_ref(), "contextmenu", {
+                let weak = Rc::downgrade(&self.0);
+                move |event| {
+                    let Some(inner) = weak.upgrade() else {
+                        return;
+                    };
+                    event.prevent_default();
+                    let (x, y) = match event.dyn_ref::<MouseEvent>() {
+                        Some(mouse) => (mouse.client_x() as f64, mouse.client_y() as f64),
+                        None => (0.0, 0.0),
+                    };
+                    Sidebar(inner).open_menu(index, x, y);
+                }
+            })?);
+        }
+        Ok((button, listeners))
+    }
+
+    /// Opens item `index`'s menu at `(x, y)` in the viewport.
+    fn open_menu(&self, index: usize, x: f64, y: f64) {
+        let Some(items) =
+            sidebar_item(&self.0.sections.borrow(), index).map(|item| item.menu.clone())
+        else {
+            return;
+        };
+        let mut slot = self.0.menu.borrow_mut();
+        if slot.is_none() {
+            *slot = PopupMenu::new(&self.0.document).ok();
+        }
+        let Some(menu) = slot.clone() else {
+            return;
+        };
+        drop(slot);
+        menu.set_items(&items);
+        let weak = Rc::downgrade(&self.0);
+        menu.on_select(move |path| {
+            if let Some(inner) = weak.upgrade() {
+                inner.on_menu_select.emit((index, path.to_vec()));
+            }
+        });
+        menu.open_at_viewport(x, y);
+    }
+
+    /// Called with the item's running number and the entry's path when an entry of an
+    /// item's menu is chosen. The menu opens on `contextmenu` (a right-click, or a
+    /// long press where the browser reports one).
+    pub fn on_menu_select(&self, mut f: impl FnMut(usize, &[usize]) + 'static) {
+        self.0
+            .on_menu_select
+            .set(move |(index, path): (usize, Vec<usize>)| f(index, &path));
+    }
+
+    /// Chooses an entry of an item's menu as the user does (for tests and automation).
+    pub fn select_menu_item(&self, index: usize, path: &[usize]) {
+        if sidebar_menu_can_choose(&self.0.sections.borrow(), index, path) {
+            self.0.on_menu_select.emit((index, path.to_vec()));
+        }
     }
 
     /// Expresses the selected state with ARIA attributes and bold.
