@@ -27,6 +27,8 @@ normally does.
 | ![Gallery running on Windows (WinUI 3)](docs/screenshots/windows.webp) | ![Gallery running on macOS (AppKit)](docs/screenshots/macos.webp) |
 | **Ubuntu 26.04.1 LTS** | **Safari 27.0.1** |
 | ![Gallery running on Linux (GTK4 / libadwaita)](docs/screenshots/linux.webp) | ![Gallery running on the Web (DOM)](docs/screenshots/web.webp) |
+| **iPhone (iOS 26.5)** | **iPad (iPadOS 26.5)** |
+| ![Gallery running on an iPhone (UIKit)](docs/screenshots/iphone.webp) | ![Gallery running on an iPad (UIKit)](docs/screenshots/ipad.webp) |
 
 ## Features
 
