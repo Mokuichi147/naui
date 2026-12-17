@@ -12,14 +12,16 @@ use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 
 use naui_core::{
-    sidebar_item, sidebar_len, SidebarAutoChange, SidebarAutoCollapse, SidebarItem, SidebarSection,
-    DEFAULT_SIDEBAR_WIDTH, SIDEBAR_COLLAPSE_CONTENT_WIDTH, SIDEBAR_MIN_WIDTH,
+    sidebar_item, sidebar_len, sidebar_menu_can_choose, SidebarAutoChange, SidebarAutoCollapse,
+    SidebarItem, SidebarSection, DEFAULT_SIDEBAR_WIDTH, SIDEBAR_COLLAPSE_CONTENT_WIDTH,
+    SIDEBAR_MIN_WIDTH,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::{
     define_class, msg_send, sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
+use objc2_core_foundation::CGPoint;
 use objc2_foundation::{NSIndexPath, NSInteger, NSObject, NSString};
 use objc2_ui_kit::{
     NSCollectionLayoutEnvironment, NSCollectionLayoutSection, NSIndexPathUIKitAdditions,
@@ -27,12 +29,13 @@ use objc2_ui_kit::{
     UICollectionLayoutListConfiguration, UICollectionLayoutListHeaderMode,
     UICollectionReusableView, UICollectionView, UICollectionViewCell,
     UICollectionViewCompositionalLayout, UICollectionViewDataSource, UICollectionViewDelegate,
-    UICollectionViewListCell, UICollectionViewScrollPosition, UIColor, UIImage,
-    UINavigationController, UIResponder, UIScrollViewDelegate, UISplitViewController,
+    UICollectionViewListCell, UICollectionViewScrollPosition, UIColor, UIContextMenuConfiguration,
+    UIImage, UINavigationController, UIResponder, UIScrollViewDelegate, UISplitViewController,
     UISplitViewControllerColumn, UISplitViewControllerDelegate, UISplitViewControllerDisplayMode,
     UISplitViewControllerSplitBehavior, UISplitViewControllerStyle, UIView, UIViewController,
 };
 
+use crate::popup::PopupMenu;
 use crate::trampoline::ValueHandler;
 
 struct SidebarInner {
@@ -52,6 +55,9 @@ struct SidebarInner {
     on_select: ValueHandler<usize>,
     on_resize: ValueHandler<f64>,
     on_collapse: ValueHandler<bool>,
+    on_menu_select: ValueHandler<(usize, Vec<usize>)>,
+    /// The menu of the item whose menu is open, kept alive while UIKit shows it.
+    menu: RefCell<Option<PopupMenu>>,
 }
 
 type Owner = RefCell<Weak<SidebarInner>>;
@@ -193,6 +199,17 @@ define_class!(
                 sidebar.show_content();
             }
         }
+
+        // 長押し（ポインタでは副ボタンのクリック）で、行のメニューを UIKit が出す。
+        #[unsafe(method_id(collectionView:contextMenuConfigurationForItemAtIndexPath:point:))]
+        fn context_menu(
+            &self,
+            list: &UICollectionView,
+            path: &NSIndexPath,
+            _point: CGPoint,
+        ) -> Option<Retained<UIContextMenuConfiguration>> {
+            self.menu_of(list, path)
+        }
     }
 );
 
@@ -208,9 +225,14 @@ fn fill(cell: &UICollectionViewListCell, item: &SidebarItem) {
         let image = UIImage::systemImageNamed(&NSString::from_str(icon.sf_symbol()));
         content.setImage(image.as_deref());
     }
+    // 2 行目は、一覧の様式が決める小さく淡い文字で出る。
+    if let Some(detail) = &item.detail {
+        content.setSecondaryText(Some(&NSString::from_str(detail)));
+    }
     if !item.enabled {
         let dimmed = UIColor::tertiaryLabelColor();
         content.textProperties().setColor(&dimmed);
+        content.secondaryTextProperties().setColor(&dimmed);
         content.imageProperties().setTintColor(Some(&dimmed));
     }
     cell.setContentConfiguration(Some(ProtocolObject::from_ref(&*content)));
@@ -273,6 +295,31 @@ fn new_list(mtm: MainThreadMarker, controller: &SidebarController) -> Retained<U
 }
 
 impl SidebarController {
+    /// The menu of the item at `path`, for UIKit to show as the row's own.
+    fn menu_of(
+        &self,
+        list: &UICollectionView,
+        path: &NSIndexPath,
+    ) -> Option<Retained<UIContextMenuConfiguration>> {
+        let inner = self.ivars().borrow().upgrade()?;
+        let index = inner.index_at(path)?;
+        let items = sidebar_item(&inner.sections.borrow(), index)
+            .filter(|item| item.enabled && !item.menu.is_empty())?
+            .menu
+            .clone();
+        let menu = PopupMenu::new(self.mtm());
+        menu.set_items(&items);
+        let weak = Rc::downgrade(&inner);
+        menu.on_select(move |path| {
+            if let Some(inner) = weak.upgrade() {
+                inner.on_menu_select.emit((index, path.to_vec()));
+            }
+        });
+        let configuration = menu.row_configuration(list.contextMenuInteraction());
+        *inner.menu.borrow_mut() = Some(menu);
+        configuration
+    }
+
     fn read<T>(&self, default: T, f: impl FnOnce(&SidebarInner) -> T) -> T {
         self.ivars()
             .borrow()
@@ -366,6 +413,8 @@ impl Sidebar {
             on_select: ValueHandler::default(),
             on_resize: ValueHandler::default(),
             on_collapse: ValueHandler::default(),
+            on_menu_select: ValueHandler::default(),
+            menu: RefCell::new(None),
         }));
         *controller.ivars().borrow_mut() = Rc::downgrade(&this.0);
         this.apply_width();
@@ -492,6 +541,24 @@ impl Sidebar {
     /// The handler called when an item is chosen. The argument is the running number.
     pub fn on_select(&self, f: impl FnMut(usize) + 'static) {
         self.0.on_select.put(Box::new(f));
+    }
+
+    /// Called with the item's running number and the entry's path when an entry of an
+    /// item's menu is chosen. UIKit opens the menu on a long press, or on a secondary
+    /// click with a trackpad or mouse, as the row's own context menu.
+    pub fn on_menu_select(&self, mut f: impl FnMut(usize, &[usize]) + 'static) {
+        self.0
+            .on_menu_select
+            .put(Box::new(move |(index, path): (usize, Vec<usize>)| {
+                f(index, &path)
+            }));
+    }
+
+    /// Chooses an entry of an item's menu as the user does (for tests and automation).
+    pub fn select_menu_item(&self, index: usize, path: &[usize]) {
+        if sidebar_menu_can_choose(&self.0.sections.borrow(), index, path) {
+            self.0.on_menu_select.emit((index, path.to_vec()));
+        }
     }
 
     /// The sidebar width where it sits beside the content. The default is

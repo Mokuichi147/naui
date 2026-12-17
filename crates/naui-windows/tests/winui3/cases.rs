@@ -655,6 +655,10 @@ const CASES: &[Case] = &[
         sidebar_selection_round_trips,
     ),
     (
+        "サイドバーの項目の 2 行目が淡い TextBlock になり、メニューが ContextFlyout になる",
+        sidebar_item_detail_and_menu,
+    ),
+    (
         "日本語を含むパスの画像がパスでも file: URL でも読み込める",
         image_loads_from_japanese_path,
     ),
@@ -6012,6 +6016,75 @@ fn sidebar_items_map_to_native(ui: &Ui) -> Result<()> {
         2,
         "まとまり 1 つなら区切りは無い"
     );
+    Ok(())
+}
+
+fn sidebar_item_detail_and_menu(ui: &Ui) -> Result<()> {
+    use naui_core::PopupItem;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{MenuFlyout, NavigationViewItem};
+
+    let sidebar = ui.sidebar()?;
+    sidebar.set_items(&[
+        SidebarItem::new("会話")
+            .detail("昨日")
+            .menu(vec![PopupItem::new("削除"), PopupItem::separator()]),
+        SidebarItem::new("メモ"),
+        SidebarItem::new("共有")
+            .menu(vec![PopupItem::new("削除")])
+            .enabled(false),
+    ]);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    sidebar.on_menu_select({
+        let seen = seen.clone();
+        move |index, path| seen.borrow_mut().push((index, path.to_vec()))
+    });
+    let menu = sidebar.native_navigation_view().MenuItems().expect("項目");
+    let at = |i: u32| {
+        menu.GetAt(i)
+            .expect("項目")
+            .cast::<NavigationViewItem>()
+            .expect("NavigationViewItem")
+    };
+
+    let lines = at(0)
+        .Content()
+        .expect("項目の中身")
+        .cast::<StackPanel>()
+        .expect("2 行目のある項目は縦の StackPanel");
+    let children = lines.Children().expect("行");
+    assert_eq!(children.Size().expect("行数"), 2);
+    let detail = children
+        .GetAt(1)
+        .expect("2 行目")
+        .cast::<TextBlock>()
+        .expect("2 行目は TextBlock");
+    assert_eq!(detail.Text().expect("文字").to_string(), "昨日");
+    assert!(
+        at(1).Content().expect("中身").cast::<TextBlock>().is_ok(),
+        "2 行目の無い項目は今までどおり TextBlock だけ"
+    );
+
+    assert!(
+        at(0)
+            .ContextFlyout()
+            .expect("メニュー")
+            .cast::<MenuFlyout>()
+            .is_ok(),
+        "メニューのある項目は ContextFlyout に MenuFlyout を持つ"
+    );
+    assert!(
+        at(1).ContextFlyout().is_err(),
+        "メニューの無い項目には付けない"
+    );
+    assert!(at(2).ContextFlyout().is_err(), "選べない項目には付けない");
+
+    sidebar.select_menu_item(0, &[1]);
+    sidebar.select_menu_item(2, &[0]);
+    sidebar.select_menu_item(5, &[0]);
+    assert!(seen.borrow().is_empty(), "区切り・選べない行・範囲外は無視");
+    sidebar.select_menu_item(0, &[0]);
+    assert_eq!(*seen.borrow(), [(0, vec![0])]);
+    assert_eq!(sidebar.selected(), None, "メニューを選んでも選択は変えない");
     Ok(())
 }
 

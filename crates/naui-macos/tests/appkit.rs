@@ -1104,6 +1104,14 @@ fn main() {
             sidebar_selection_round_trips,
         ),
         (
+            "サイドバーの項目の 2 行目が小さい淡い文字で出て、その分だけ行が高くなる",
+            sidebar_item_detail_adds_a_second_line,
+        ),
+        (
+            "サイドバーの項目のメニューが表の NSMenu になり、選ぶと項目と経路を通知する",
+            sidebar_item_menu_notifies_the_item_and_path,
+        ),
+        (
             "サイドバーが NSSplitViewController として取り付き外れる",
             sidebar_attaches_to_a_window,
         ),
@@ -19089,6 +19097,147 @@ fn sidebar_rows_map_to_a_source_list(ui: &Ui) -> Result<()> {
     sidebar.set_items(&SidebarItem::list(["春", "夏"]));
     assert_eq!(sidebar.len(), 2);
     assert_eq!(table.numberOfRows(), 2, "まとまり 1 つなら隙間は無い");
+    Ok(())
+}
+
+/// A `detail` is a second, smaller and dimmer label under the first, and makes the
+/// row taller by that line only; items without one keep the one-line height.
+fn sidebar_item_detail_adds_a_second_line(ui: &Ui) -> Result<()> {
+    let sidebar = ui.sidebar()?;
+    sidebar.set_items(&[
+        SidebarItem::new("旅行の計画").detail("昨日 · ~/notes"),
+        SidebarItem::new("一般").icon(ToolbarIcon::Settings),
+        SidebarItem::new("共有")
+            .icon(ToolbarIcon::Share)
+            .detail("無効")
+            .enabled(false),
+    ]);
+    let table = sidebar.native_table_view();
+    let delegate = unsafe { table.delegate() }.expect("デリゲートがあること");
+    let height = |row: isize| delegate.tableView_heightOfRow(&table, row);
+    assert_eq!(
+        height(1),
+        table.rowHeight(),
+        "2 行目の無い項目は 1 行の高さ"
+    );
+    assert!(height(0) > height(1), "2 行目の分だけ高い");
+    assert_eq!(height(0), height(2));
+
+    // セルの中から文字のビューを集める。
+    fn fields(view: &NSView, out: &mut Vec<Retained<NSTextField>>) {
+        for child in view.subviews().iter() {
+            if let Ok(field) = child.clone().downcast::<NSTextField>() {
+                out.push(field);
+            } else {
+                fields(&child, out);
+            }
+        }
+    }
+    let cell = |row: isize| {
+        table
+            .viewAtColumn_row_makeIfNecessary(0, row, true)
+            .and_then(|view| view.downcast::<objc2_app_kit::NSTableCellView>().ok())
+            .expect("セルがあること")
+    };
+    let first = cell(0);
+    let mut found = Vec::new();
+    fields(&first, &mut found);
+    let texts: Vec<String> = found.iter().map(|f| f.stringValue().to_string()).collect();
+    assert_eq!(texts, ["旅行の計画", "昨日 · ~/notes"]);
+    assert_eq!(
+        unsafe { first.textField() }.map(|f| f.stringValue().to_string()),
+        Some("旅行の計画".to_string()),
+        "1 行目はセルの textField のまま (選択時の白抜きを AppKit に任せる)"
+    );
+    let label_size = found[0].font().expect("フォント").pointSize();
+    let detail_size = found[1].font().expect("フォント").pointSize();
+    assert!(detail_size < label_size, "2 行目は小さい文字");
+    assert_eq!(
+        found[1].textColor().as_deref(),
+        Some(&*NSColor::secondaryLabelColor()),
+        "2 行目は淡い文字"
+    );
+
+    let mut plain = Vec::new();
+    fields(&cell(1), &mut plain);
+    assert_eq!(plain.len(), 1, "2 行目の無い項目は文字が 1 つ");
+    Ok(())
+}
+
+/// An item's `menu` is offered through the table's own context menu, and a choice
+/// reports the item's running number and the entry's path. `select_menu_item`
+/// ignores what cannot be chosen.
+fn sidebar_item_menu_notifies_the_item_and_path(ui: &Ui) -> Result<()> {
+    let sidebar = ui.sidebar()?;
+    sidebar.set_sections(&[
+        SidebarSection::untitled([SidebarItem::new("新しい会話").icon(ToolbarIcon::Add)]),
+        SidebarSection::new(
+            "会話",
+            [
+                SidebarItem::new("旅行").menu(vec![
+                    PopupItem::new("名前を変える"),
+                    PopupItem::separator(),
+                    PopupItem::new("削除"),
+                ]),
+                SidebarItem::new("止めた会話")
+                    .menu(vec![PopupItem::new("削除")])
+                    .enabled(false),
+            ],
+        ),
+    ]);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    sidebar.on_menu_select({
+        let seen = seen.clone();
+        move |index, path| seen.borrow_mut().push((index, path.to_vec()))
+    });
+    let selected = Rc::new(Cell::new(0));
+    sidebar.on_select({
+        let selected = selected.clone();
+        move |_| selected.set(selected.get() + 1)
+    });
+
+    let table = sidebar.native_table_view();
+    let menu = table.menu().expect("表にメニューが付いていること");
+
+    sidebar.select_menu_item(1, &[2]);
+    assert_eq!(*seen.borrow(), [(1, vec![2])]);
+    let titles: Vec<String> = menu
+        .itemArray()
+        .iter()
+        .map(|item| item.title().to_string())
+        .collect();
+    assert_eq!(
+        titles,
+        ["名前を変える", "", "削除"],
+        "表のメニューにその項目の中身が入る"
+    );
+    assert!(menu.itemAtIndex(1).expect("区切り").isSeparatorItem());
+
+    sidebar.select_menu_item(1, &[1]);
+    sidebar.select_menu_item(1, &[9]);
+    sidebar.select_menu_item(0, &[0]);
+    sidebar.select_menu_item(2, &[0]);
+    sidebar.select_menu_item(7, &[0]);
+    assert_eq!(
+        seen.borrow().len(),
+        1,
+        "区切り・範囲外・メニューの無い項目・無効な項目・無い項目は通知しない"
+    );
+    assert_eq!(selected.get(), 0, "メニューは選択を変えない");
+    assert_eq!(sidebar.selected(), None);
+
+    // 通知の中から項目を差し替えられる。
+    sidebar.on_menu_select({
+        let sidebar = sidebar.clone();
+        let seen = seen.clone();
+        move |index, path| {
+            sidebar.set_items(&SidebarItem::list(["残り"]));
+            seen.borrow_mut().push((index, path.to_vec()));
+        }
+    });
+    sidebar.select_menu_item(1, &[0]);
+    assert_eq!(seen.borrow().last(), Some(&(1, vec![0])));
+    assert_eq!(sidebar.len(), 1);
     Ok(())
 }
 

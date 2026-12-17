@@ -52,8 +52,7 @@ pub(crate) fn menu_opened_by(
     ASKED.with(|asked| *asked.borrow_mut() = Some(None));
     ask();
     let popup = ASKED.with(|asked| asked.borrow_mut().take())??;
-    *popup.0.shown.borrow_mut() = interaction.map(Shown::Row);
-    popup.delegate().make_configuration()
+    popup.row_configuration(interaction)
 }
 
 struct PopupInner {
@@ -348,6 +347,16 @@ impl PopupMenu {
         let delegate: Retained<MenuDelegate> = unsafe { msg_send![super(delegate), init] };
         *inner.delegate.borrow_mut() = Some(delegate);
         Self(inner)
+    }
+
+    /// The configuration for the table or collection view behind `interaction` to show
+    /// this menu as a row's own. Keep the menu alive while it is open.
+    pub(crate) fn row_configuration(
+        &self,
+        interaction: Option<Retained<UIContextMenuInteraction>>,
+    ) -> Option<Retained<UIContextMenuConfiguration>> {
+        *self.0.shown.borrow_mut() = interaction.map(Shown::Row);
+        self.delegate().make_configuration()
     }
 
     fn delegate(&self) -> Retained<MenuDelegate> {
