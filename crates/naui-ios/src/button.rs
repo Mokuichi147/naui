@@ -99,7 +99,9 @@ impl Button {
         if self.0.icon.replace(icon) == icon {
             return;
         }
-        configure(&self.0.native, |configuration| set_image(configuration, icon));
+        configure(&self.0.native, |configuration| {
+            set_image(configuration, icon)
+        });
     }
 
     /// The button's role. The default is [`ButtonRole::Normal`].
@@ -129,7 +131,8 @@ impl Button {
 
 /// Puts the SF Symbol of `icon` before the title, or removes the image.
 fn set_image(configuration: &UIButtonConfiguration, icon: Option<ToolbarIcon>) {
-    let image = icon.and_then(|icon| UIImage::systemImageNamed(&NSString::from_str(icon.sf_symbol())));
+    let image =
+        icon.and_then(|icon| UIImage::systemImageNamed(&NSString::from_str(icon.sf_symbol())));
     configuration.setImage(image.as_deref());
     configuration.setImagePadding(6.0);
 }

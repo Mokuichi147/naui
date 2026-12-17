@@ -631,7 +631,12 @@ impl Button {
     /// The label takes no room when it is empty beside an icon.
     fn show_label(&self) {
         use naui_winui3::Microsoft::UI::Xaml::Visibility;
-        let empty = self.0.label.Text().map(|text| text.is_empty()).unwrap_or(false);
+        let empty = self
+            .0
+            .label
+            .Text()
+            .map(|text| text.is_empty())
+            .unwrap_or(false);
         let hidden = empty && self.0.row.borrow().is_some();
         let _ = self.0.label.SetVisibility(if hidden {
             Visibility::Collapsed

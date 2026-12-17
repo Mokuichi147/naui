@@ -19,12 +19,11 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBorderType, NSButton, NSButtonType, NSCellImagePosition, NSColor,
-    NSControl, NSImage,
-    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontAttributeName,
+    NSControl, NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontAttributeName,
     NSFontDescriptorSymbolicTraits, NSFontTextStyle, NSFontTextStyleBody, NSFontTextStyleHeadline,
     NSFontTextStyleLargeTitle, NSFontTextStyleSubheadline, NSFontTextStyleTitle1,
-    NSFontTextStyleTitle3, NSForegroundColorAttributeName, NSLayoutAttribute, NSLayoutConstraint,
-    NSLayoutGuide, NSLineBreakMode, NSLinkAttributeName, NSProgressIndicator,
+    NSFontTextStyleTitle3, NSForegroundColorAttributeName, NSImage, NSLayoutAttribute,
+    NSLayoutConstraint, NSLayoutGuide, NSLineBreakMode, NSLinkAttributeName, NSProgressIndicator,
     NSProgressIndicatorStyle, NSResponder, NSScrollView, NSSearchField, NSSecureTextField,
     NSSlider, NSStackView, NSStackViewDistribution, NSTextAlignment, NSTextField, NSTextView,
     NSTintProminence, NSUnderlineStyle, NSUnderlineStyleAttributeName,
