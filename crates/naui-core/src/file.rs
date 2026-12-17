@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// What to let the user pick.
 ///
-/// Only options that mean the same on all four platforms. "Multiple folders" and
+/// Only options that mean the same on every platform. "Multiple folders" and
 /// "files and folders mixed" are available in neither the Windows dialog nor
 /// `<input type="file">`, so they are not included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

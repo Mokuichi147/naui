@@ -7,13 +7,13 @@ use crate::ToolbarIcon;
 /// Leaving it to each platform's default (about 200 on macOS, 320 for WinUI 3's
 /// `OpenPaneLength`, 25% of the width clamped to 180–280 in libadwaita) would make
 /// the same app appear at different widths per platform, so naui unifies it across
-/// all four.
+/// all of them.
 pub const DEFAULT_SIDEBAR_WIDTH: f64 = 220.0;
 
 /// The minimum width the user can shrink the sidebar to with the divider (logical
 /// pixels).
 ///
-/// On all four platforms the width can be changed with the divider, and naui
+/// On every platform the width can be changed with the divider, and naui
 /// uniformly sets a minimum so it cannot be shrunk until the item text becomes
 /// unreadable.
 pub const SIDEBAR_MIN_WIDTH: f64 = 140.0;

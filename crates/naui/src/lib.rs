@@ -29,6 +29,8 @@ pub use naui_core::{
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 ))]
 use naui_gtk as sys;
+#[cfg(all(not(target_arch = "wasm32"), target_os = "ios"))]
+use naui_ios as sys;
 #[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
 use naui_macos as sys;
 #[cfg(target_arch = "wasm32")]
@@ -44,6 +46,10 @@ use naui_windows as sys;
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 ))]
 pub use naui_gtk as gtk;
+/// The iOS backend (`naui-ios`). The types returned by `backend()` on naui's types,
+/// and the `native_*` functions that take out the native parts, are here.
+#[cfg(all(not(target_arch = "wasm32"), target_os = "ios"))]
+pub use naui_ios as ios;
 /// The macOS backend (`naui-macos`). The types returned by `backend()` on naui's
 /// types, and the `native_*` functions that take out the native parts, are here.
 #[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]

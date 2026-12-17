@@ -1,0 +1,55 @@
+[package]
+name = "naui-ios"
+description = "iOS backend for naui, using real UIKit controls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# クレート全体が UIKit に依存するので、docs.rs でも iOS 向けの文書を作らせる。
+[package.metadata.docs.rs]
+default-target = "aarch64-apple-ios"
+targets = []
+
+[dependencies]
+naui-core.workspace = true
+
+# 依存は iOS のときだけ入れる。ほかの環境では中身の無いクレートになり、
+# ワークスペース全体のビルドを妨げない。
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
+objc2-foundation = "0.3"
+objc2-ui-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-quartz-core = "0.3"
+objc2-uniform-type-identifiers = "0.3"
+objc2-user-notifications = "0.3"
+# 動画 / 音声。再生は AVFoundation が行い、再生バーは AVKit の
+# AVPlayerViewController が出す (objc2-av-kit は macOS の型しか持たないので、
+# media.rs で自前で宣言する)。
+objc2-av-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "AVAnimation",
+    "AVAsset",
+    "AVAudioSession",
+    "AVPlayer",
+    "AVPlayerItem",
+    "objc2-core-media",
+    "block2",
+    "dispatch2",
+] }
+objc2-core-media = { version = "0.3", default-features = false, features = [
+    "std",
+    "CMTime",
+    "objc2",
+] }
+
+[[test]]
+name = "uikit"
+path = "tests/uikit.rs"
+# UIKit はメインスレッドと UIApplicationMain を要求するので、標準ハーネスは使えない。
+harness = false

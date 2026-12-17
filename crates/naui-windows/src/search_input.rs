@@ -6,7 +6,7 @@
 //!
 //! No suggestion list (`ItemsSource`) is given, so typing shows no suggestions.
 //! naui's search field has only "keystroke notifications" and "confirmation
-//! notifications", matching what all four platforms share.
+//! notifications", matching what all the platforms share.
 
 use std::rc::Rc;
 use std::sync::Arc;

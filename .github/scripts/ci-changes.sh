@@ -3,7 +3,7 @@
 #
 # 標準入力に 1 行 1 パス (リポジトリの根からの相対パス) を受け取り、
 # GITHUB_OUTPUT へそのまま足せる `キー=true|false` の行を出す。キーは
-# fmt / macos / windows / linux / web の 5 つで、ci.yml の各ジョブの if と
+# fmt / macos / ios / windows / linux / web の 6 つで、ci.yml の各ジョブの if と
 # CI 完了 (ci-ok) の突き合わせがこの名前を読む。
 #
 #   git diff --name-only --no-renames HEAD^1 HEAD | .github/scripts/ci-changes.sh
@@ -15,6 +15,7 @@ set -euo pipefail
 
 fmt=false
 macos=false
+ios=false
 windows=false
 linux=false
 web=false
@@ -22,6 +23,7 @@ web=false
 all() {
     fmt=true
     macos=true
+    ios=true
     windows=true
     linux=true
     web=true
@@ -40,6 +42,9 @@ else
         fi
 
         case "$path" in
+            # シミュレータでテストを動かすランナー。下の tools/* より先に見る。
+            tools/ios-sim-runner.sh) ios=true ;;
+
             # どのジョブも読まないもの。tools/ はワークスペースから外してあり
             # (Cargo.toml の exclude)、CI ではビルドしない。release.yml は
             # タグの push でだけ動き、このワークフローでは確かめられない。
@@ -50,6 +55,10 @@ else
             # cargo fmt --all は全クレートを見るので、Rust のコードが変われば fmt も走らせる。
             crates/naui-macos/*)
                 macos=true
+                fmt=true
+                ;;
+            crates/naui-ios/*)
+                ios=true
                 fmt=true
                 ;;
             crates/naui-windows/* | crates/naui-winui3/*)
@@ -79,6 +88,6 @@ else
     done
 fi
 
-for key in fmt macos windows linux web; do
+for key in fmt macos ios windows linux web; do
     echo "$key=${!key}"
 done

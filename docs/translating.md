@@ -388,6 +388,7 @@ The OS language can be changed for a single run:
 | Platform | How |
 | --- | --- |
 | macOS | `cargo run -p i18n -- -AppleLanguages '(fr)'` (sets `NSLocale.preferredLanguages` for that process) |
+| iOS | Settings → Apps → the app → Language, for an app whose `Info.plist` lists two languages or more (`CFBundleLocalizations`) |
 | Linux | `LANG=fr_FR.UTF-8 cargo run -p i18n` |
 | Windows | Move the language to the top in Settings → Time & language → Language & region (told to a running app right away) |
 | Web | The browser's language settings |

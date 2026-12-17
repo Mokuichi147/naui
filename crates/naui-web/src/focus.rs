@@ -9,8 +9,7 @@
 //! document. **When the tab or the browser window itself loses focus, it is not
 //! counted** (the element's `blur` fires, but `document.hasFocus()` becomes false,
 //! and the `focus` on returning is for the same owner, so nothing is notified).
-//! This is the same treatment as when a window becomes inactive on the other three
-//! platforms.
+//! This is the same treatment as when a window becomes inactive on the other platforms.
 //!
 //! The registry holds elements and weak references to the handlers. The handler
 //! itself is held by the widget ([`Focus`]), and the table entry is removed when

@@ -2,7 +2,7 @@
 
 ## Verification
 
-naui has been verified on all four platforms.
+naui has been verified on every platform.
 
 | Platform | Environment and method |
 | --- | --- |
@@ -28,6 +28,7 @@ For platform-specific caveats, see [Known limitations](known-limitations.md).
 crates/
   naui-core      Shared value types, channels and tasks
   naui-macos     AppKit backend
+  naui-ios       UIKit backend
   naui-web       DOM backend
   naui-windows   WinUI 3 backend
   naui-winui3    WinRT projection of WinUI 3 (used only by naui-windows)
@@ -46,7 +47,7 @@ examples/
   checklist      An app split into naui-app components
   search         An app running asynchronous work as naui-app effects
   notes          A notes app split into crates: app, core, screens and a service
-  signup         An app whose UI is tested on all four platforms with naui::testing
+  signup         An app whose UI is tested on every platform with naui::testing
   gallery        Demo of every widget, by kind
   charts         Line, bar and scatter charts with naui-charts
   markdown       A Markdown editor with a live preview, with naui-markdown
@@ -55,6 +56,7 @@ examples/
   wgpu           2D and 3D drawing with naui-wgpu (package wgpu-demo)
   opener         Files and URLs opened with a single-instance app, with a .app and a .desktop file
 tools/
+  ios-sim-runner.sh  Cargo runner that starts executables in the iOS Simulator
   winui3-bindgen Tool that regenerates naui-winui3's projection from .winmd files
 ```
 
@@ -74,6 +76,20 @@ example, on macOS:
 
 ```sh
 cargo test -p naui-core -p naui-macos -p naui
+```
+
+iOS tests run **in the iOS Simulator** on a Mac with Xcode. Boot a device first;
+`.cargo/config.toml` points Cargo at `tools/ios-sim-runner.sh`, which wraps the
+test executable in an `.app`, installs it and starts it. `NAUI_IOS_DEVICE` picks a
+device by its UDID when more than one is booted. An iOS app shows its UI only after
+`UIApplicationMain`, which never returns, so the cases run inside one app and the
+process ends after the last; `simctl` does not pass the exit code on, and the runner
+reads the summary line instead.
+
+```sh
+rustup target add aarch64-apple-ios-sim
+xcrun simctl boot "iPhone 17"
+cargo test --target aarch64-apple-ios-sim -p naui-ios -p naui
 ```
 
 Linux needs a display (Wayland or X11).
@@ -196,6 +212,7 @@ API compatibility with other targets can be checked with `cargo check`.
 
 ```sh
 cargo check --target wasm32-unknown-unknown -p naui
+cargo check --target aarch64-apple-ios -p naui
 cargo check --target x86_64-pc-windows-msvc -p naui
 cargo check --target x86_64-unknown-linux-gnu -p naui
 ```
@@ -207,13 +224,14 @@ target fails.
 
 ## CI
 
-`.github/workflows/ci.yml` checks the four platforms in parallel on pushes and
+`.github/workflows/ci.yml` checks the five platforms in parallel on pushes and
 pull requests.
 
 | Job | Runner | What it does |
 | --- | --- | --- |
 | Format and lint | ubuntu-latest | `cargo fmt --all --check` and clippy for `naui-core` |
 | macOS | macos-latest | Build and AppKit integration tests |
+| iOS | macos-latest | Type checks for devices (`aarch64-apple-ios`), clippy, documentation, and the tests in the iOS Simulator |
 | Windows | windows-latest | Build, clippy, WinUI 3 integration tests with the Windows App SDK runtime installed, and the same tests with the runtime bundled (`self-contained`) |
 | Windows (minimum supported Rust) | windows-latest | Builds both the framework-dependent and runtime-bundled variants with `--locked`, using the Rust from `rust-version` in `Cargo.toml` |
 | Windows Server 2022 | windows-2022 | Without installing the runtime, launches the bundled Gallery (with and without an embedded manifest) and visits every page (the path for versions before Windows 11 24H2; `.github/scripts/gallery-smoke.ps1`) |
@@ -224,12 +242,12 @@ On pull requests, the `changes` job first looks at the changed files and skips
 the jobs they cannot affect. The rules live in `.github/scripts/ci-changes.sh`:
 
 - A change only under a backend crate runs that platform's jobs (and the format
-  job): `naui-macos` → macOS, `naui-windows` / `naui-winui3` → all Windows jobs,
+  job): `naui-macos` → macOS, `naui-ios` → iOS, `naui-windows` / `naui-winui3` → all Windows jobs,
   `naui-gtk` → Linux, `naui-web` → Web. Helpers used by a single job map the
   same way: `.github/actions/apt-install/` → Linux,
   `.github/scripts/gallery-smoke.ps1` → Windows, `examples/gallery/web/` → Web.
-- A change only to `docs/`, Markdown files at the root, `LICENSE-*`, `tools/` or
-  `release.yml` runs nothing.
+- A change only to `docs/`, Markdown files at the root, `LICENSE-*`, `tools/` (except
+  `tools/ios-sim-runner.sh`, which runs the iOS job) or `release.yml` runs nothing.
 - Anything else (`naui-core`, `naui`, `naui-app`, `naui-charts`, `naui-wgpu`, `examples/`,
   `Cargo.toml`, `Cargo.lock`, `ci.yml`, and any path the script does not know)
   runs every job.
@@ -293,6 +311,9 @@ and the packages contain only the Gallery.
 | Windows (Windows App SDK runtime bundled) | `naui-gallery-<tag>-windows-x86_64.zip` | `naui-gallery-<tag>-windows-x86_64.msi`, `naui-gallery-<tag>-windows-x86_64-setup.exe` |
 | Linux (built on Ubuntu 24.04) | `naui-gallery-<tag>-linux-x86_64.tar.gz` | `naui-gallery-<tag>-linux-x86_64.deb` |
 | Web (serve over HTTP and open) | `naui-gallery-<tag>-web-wasm.tar.gz` | |
+
+There is no iOS asset: an app can be installed on a device only when it is signed
+with the developer's own certificate.
 
 How the packages are built is in `examples/gallery/packaging/`. The `.dmg` is
 built by `build-dmg.sh`, the `.msi` (WiX v5) and `-setup.exe` (Inno Setup 6) by

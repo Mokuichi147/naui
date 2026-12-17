@@ -2,14 +2,14 @@
 //!
 //! A toast is a notification that "shows a short string and optional action buttons
 //! for a while, then goes away by itself". Only libadwaita has a native one,
-//! `AdwToast`. naui builds the same shape on the other three platforms, so **what
+//! `AdwToast`. naui builds the same shape on the other platforms, so **what
 //! to show, for how long and where** lives here, like
-//! [`NumberSpec`](crate::NumberSpec), and is shared by all four backends.
+//! [`NumberSpec`](crate::NumberSpec), and is shared by all the backends.
 //!
 //! One toast is on screen at a time and the rest wait their turn, the way
 //! `AdwToastOverlay` queues them. That overlay keeps one queue per window and has no
 //! signal for "a waiting toast came up", so the order is kept here, in
-//! [`ToastQueue`], and all four backends, GTK included, put one toast at a time on
+//! [`ToastQueue`], and all the backends, GTK included, put one toast at a time on
 //! screen from it.
 
 use std::cell::RefCell;

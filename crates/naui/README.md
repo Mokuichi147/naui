@@ -9,6 +9,7 @@ based on the build target.
 | --- | --- | --- |
 | Windows | `naui-windows` (WinUI 3) | `Microsoft.UI.Xaml.Controls.Button` |
 | macOS | `naui-macos` (AppKit) | `NSButton` |
+| iOS / iPadOS | `naui-ios` (UIKit) | `UIButton` |
 | Linux | `naui-gtk` (GTK4 / libadwaita) | `GtkButton` |
 | Web (wasm32) | `naui-web` (DOM) | `<button>` |
 
@@ -19,7 +20,7 @@ cargo add naui
 ```
 
 You build the UI inside the callback passed to `run`. WinUI 3 does not allow
-creating controls before `Application::Start`, so all four backends share this
+creating controls before `Application::Start`, so all the backends share this
 same shape.
 
 ```rust,no_run

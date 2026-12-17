@@ -1,6 +1,6 @@
 [package]
 name = "naui-code-editor"
-description = "A code editor for naui: NSTextView, GtkSourceView, a WinUI 3 TextBox and a textarea placed among naui's widgets through NativeHost, with syntax highlighting on macOS, Linux and Windows"
+description = "A code editor for naui: NSTextView, UITextView, GtkSourceView, a WinUI 3 TextBox and a textarea placed among naui's widgets through NativeHost, with syntax highlighting on macOS, iOS, Linux and Windows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ readme = "README.md"
 
 [package.metadata.docs.rs]
 default-target = "x86_64-unknown-linux-gnu"
-targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
+targets = ["aarch64-apple-darwin", "aarch64-apple-ios", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
 
 [dependencies]
 naui.workspace = true
@@ -21,8 +21,8 @@ naui.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
 
-[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-# 色分けを自前で決めるのは macOS と Windows。fancy-regex (純 Rust) で動かすので
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))'.dependencies]
+# 色分けを自前で決めるのは macOS と iOS と Windows。fancy-regex (純 Rust) で動かすので
 # C のビルドは要らない。
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
 
@@ -53,6 +53,22 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSTextView",
     "NSView",
 ] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFCGTypes",
+    "objc2",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSAttributedString",
+    "NSRange",
+    "NSString",
+    "NSUndoManager",
+] }
+objc2-ui-kit = "0.3"
 
 # GtkSourceView 5。naui-gtk と同じ gtk4 0.9 / glib 0.20 と組むのは 0.9。
 # 配色を暗い外観に合わせるため、naui-gtk と同じ libadwaita の StyleManager を見る。

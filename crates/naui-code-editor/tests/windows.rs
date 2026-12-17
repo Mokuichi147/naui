@@ -8,9 +8,12 @@
 #[cfg(target_os = "windows")]
 naui::test_cases!(lines_in_other_fonts_keep_their_place);
 
-/// Elsewhere there is nothing to run.
+/// Elsewhere there is nothing to run. The summary is what the iOS runner
+/// (`tools/ios-sim-runner.sh`) tells success by.
 #[cfg(not(target_os = "windows"))]
-fn main() {}
+fn main() {
+    println!("test result: ok. 0 passed; 0 failed");
+}
 
 /// Lines with characters from fonts taller than the editor's (Japanese, emoji)
 /// leave the lines below them where they are: the colors drawn over the text box's

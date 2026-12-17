@@ -1,4 +1,4 @@
-//! The sign-up form's UI, tested the way a user uses it, on all four platforms.
+//! The sign-up form's UI, tested the way a user uses it, on every platform.
 //!
 //! ```sh
 //! cargo test -p signup                                     # macOS, Linux, Windows
@@ -139,7 +139,7 @@ async fn form_lines_up_when_wide(ui: Ui) -> Result<()> {
     testing::resize(
         &ui,
         &app.window,
-        beside_sidebar(FORM_BREAKPOINT - 60.0),
+        beside_sidebar(FORM_BREAKPOINT - 20.0),
         420.0,
     )
     .await?;

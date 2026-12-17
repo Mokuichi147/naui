@@ -2504,7 +2504,7 @@ fn button_role_only_marks_the_button() {
 
 /// `set_style` / `set_color` change the size and color of the text actually drawn.
 ///
-/// Only the Web has no heading levels, so naui matches the other three platforms
+/// Only the Web has no heading levels, so naui matches the other platforms
 /// with CSS. This looks at the values after the browser has resolved them, not at
 /// the specified values.
 #[wasm_bindgen_test]

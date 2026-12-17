@@ -580,7 +580,7 @@ fn text_width(layout: &pango::Layout) -> f64 {
 }
 
 /// A cairo gradient carrying the end colors on past its ends (`EXTEND_PAD`, as on
-/// the other three platforms), with `opacity` applied to every stop.
+/// the other platforms), with `opacity` applied to every stop.
 fn gradient_pattern(gradient: &Gradient, opacity: f64) -> cairo::Gradient {
     let pattern: cairo::Gradient = match gradient.shape() {
         GradientShape::Linear { start, end } => {

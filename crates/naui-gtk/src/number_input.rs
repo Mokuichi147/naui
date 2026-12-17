@@ -5,7 +5,7 @@
 //!
 //! Rounding and range are also kept on naui's side. `GtkSpinButton` rounds only the
 //! display to the digits and does not round the value itself, so to return the same
-//! answer on all four backends, the value passed through [`NumberSpec`] must be
+//! answer on all the backends, the value passed through [`NumberSpec`] must be
 //! kept.
 
 use std::cell::{Cell, RefCell};

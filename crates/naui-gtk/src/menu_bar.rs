@@ -17,8 +17,8 @@
 //! flips the state before notifying, the same as the other platforms.
 //!
 //! The headings go in the top row of the `AdwToolbarView` (below the header bar).
-//! GNOME prefers hamburger menus to menu bars, but naui offers the same API on all
-//! four platforms, so it uses GTK4's real menu bar as is.
+//! GNOME prefers hamburger menus to menu bars, but naui offers the same API on every
+//! platform, so it uses GTK4's real menu bar as is.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

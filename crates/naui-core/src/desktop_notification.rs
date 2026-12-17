@@ -48,7 +48,7 @@ impl DesktopNotification {
     ///
     /// Windows keeps a notification's identifier in its `Tag`, which holds at most
     /// 64 characters. The other platforms take any length, but the same identifier
-    /// has to work on all four.
+    /// has to work everywhere.
     pub const MAX_ID_LEN: usize = 64;
 
     /// Creates one with its identifier and its title, the line shown in bold.
@@ -95,7 +95,7 @@ impl DesktopNotification {
     /// without one).
     ///
     /// Every backend checks this before sending, so the same notification is
-    /// refused on all four.
+    /// refused everywhere.
     ///
     /// ```
     /// # use naui_core::DesktopNotification;

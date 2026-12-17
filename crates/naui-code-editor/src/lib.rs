@@ -2,10 +2,10 @@
 //! text view, placed among naui's widgets through [`NativeHost`], with syntax
 //! highlighting where the view can show colors.
 //!
-//! | macOS | Linux | Windows | Web |
-//! | --- | --- | --- | --- |
-//! | `NSTextView` | `GtkSourceView` (GtkSourceView 5) | `TextBox` (WinUI 3) | `<textarea>` |
-//! | colored by this crate | colored by GtkSourceView | colored by this crate, on a `RichEditBox` laid over it | no colors |
+//! | macOS | iOS | Linux | Windows | Web |
+//! | --- | --- | --- | --- | --- |
+//! | `NSTextView` | `UITextView` | `GtkSourceView` (GtkSourceView 5) | `TextBox` (WinUI 3) | `<textarea>` |
+//! | colored by this crate | colored by this crate | colored by GtkSourceView | colored by this crate, on a `RichEditBox` laid over it | no colors |
 //!
 //! ```no_run
 //! use naui::Settings;
@@ -25,7 +25,7 @@
 //! }
 //! ```
 //!
-//! # What all four share
+//! # What all five share
 //!
 //! The API is what a `<textarea>` can do as well: read and replace the text
 //! ([`CodeEditor::text`], [`CodeEditor::set_text`]), be told when the user changes it
@@ -38,11 +38,11 @@
 //!
 //! # Highlighting
 //!
-//! On macOS and Windows the colors are worked out in this crate by
+//! On macOS, iOS and Windows the colors are worked out in this crate by
 //! [syntect](https://crates.io/crates/syntect) with the Sublime Text grammars it
 //! bundles (about 75 languages), sorted into comments, strings, keywords, constants,
 //! types, functions and attributes, and painted for the light or dark appearance
-//! (in the system's colors on macOS, in Visual Studio Code's palettes on Windows).
+//! (in the system's colors on macOS and iOS, in Visual Studio Code's palettes on Windows).
 //! Only the lines a change reaches are colored again. On
 //! Linux GtkSourceView colors the text with its own grammars and its style scheme
 //! for the light or dark appearance. A `<textarea>` cannot show colors, so the Web
@@ -67,9 +67,10 @@ use std::rc::Rc;
 
 use naui::{AsWidget, NativeHost, Result, Sizing, Ui, Widget};
 
-// 色を自前で決めるのは macOS と Windows。単体テストはどこでも走らせる。
+// 色を自前で決めるのは macOS と iOS と Windows。単体テストはどこでも走らせる。
 #[cfg(any(
     target_os = "macos",
+    target_os = "ios",
     target_os = "windows",
     all(test, not(target_arch = "wasm32"))
 ))]
@@ -77,6 +78,10 @@ mod highlight;
 
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
+mod platform;
+
+#[cfg(target_os = "ios")]
+#[path = "ios.rs"]
 mod platform;
 
 #[cfg(all(
@@ -144,9 +149,9 @@ impl CodeEditor {
     /// undoing. Not called for [`set_text`](Self::set_text). Calling it again replaces
     /// the previous closure.
     ///
-    /// | macOS | Linux | Windows | Web |
-    /// | --- | --- | --- | --- |
-    /// | `textDidChange:` | the buffer's `changed`, outside `set_text` | `TextChanged`, outside `set_text` | the `input` event |
+    /// | macOS | iOS | Linux | Windows | Web |
+    /// | --- | --- | --- | --- | --- |
+    /// | `textDidChange:` | `textViewDidChange:` | the buffer's `changed`, outside `set_text` | `TextChanged`, outside `set_text` | the `input` event |
     pub fn on_change(&self, f: impl FnMut(&str) + 'static) {
         *self.inner.events().on_change.borrow_mut() = Some(Box::new(f));
     }

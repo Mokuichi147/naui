@@ -441,7 +441,7 @@ impl Label {
     /// details. Unlike a text field, the text cannot be edited.
     ///
     /// All text in a browser is selectable by default, so when it should not be, naui
-    /// adds `user-select: none` to match the other three platforms.
+    /// adds `user-select: none` to match the other platforms.
     pub fn set_selectable(&self, selectable: bool) {
         let style = self.0.element.style();
         if selectable {
@@ -465,8 +465,7 @@ impl Label {
     ///
     /// When not wrapping, it stays on one line and whatever does not fit is cut off
     /// with a trailing ellipsis (…) (`text-overflow: ellipsis`). **A `<span>` wraps by
-    /// default**, so this is one place where naui uses CSS to match the other three
-    /// platforms.
+    /// default**, so this is one place where naui uses CSS to match the other platforms.
     pub fn set_wrap(&self, wrap: bool) {
         let style = self.0.element.style();
         if wrap {
@@ -483,7 +482,7 @@ impl Label {
     /// The level of text size and weight. The default is [`TextStyle::Body`].
     ///
     /// **Browsers have no heading levels as such**, so this is one place where naui uses
-    /// CSS to match the other three platforms (the same treatment as label wrapping).
+    /// CSS to match the other platforms (the same treatment as label wrapping).
     /// Sizes are relative `em` values, so they follow the base font size set by the
     /// browser and the user.
     pub fn set_style(&self, style: TextStyle) {
@@ -855,7 +854,7 @@ struct PasswordInputInner {
 ///
 /// The API is the same as [`TextInput`]; the only difference is that **typed
 /// characters are masked**. A mechanism to temporarily reveal the text is not part
-/// of what all four platforms share, so there is none.
+/// of what all the platforms share, so there is none.
 #[derive(Clone)]
 pub struct PasswordInput(Rc<PasswordInputInner>);
 impl_key_down!(PasswordInput);

@@ -1,10 +1,10 @@
 //! Value rules for number input (minimum, maximum, step, decimal places).
 //!
-//! On all four platforms a number field is "a text field + up/down buttons", and
+//! On every platform a number field is "a text field + up/down buttons", and
 //! how values are rounded and how ranges are applied differ per control. Writing
 //! that in each backend would make the answers drift, so, as with
 //! [`DatePickerMode`](crate::DatePickerMode), only the value handling lives here
-//! and is shared by all four backends.
+//! and is shared by all the backends.
 
 /// The rules for values a number input accepts.
 ///

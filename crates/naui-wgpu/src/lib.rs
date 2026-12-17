@@ -48,6 +48,7 @@
 //! | Platform | View | wgpu backend |
 //! | --- | --- | --- |
 //! | macOS | An `NSView` backed by a `CAMetalLayer` | Metal |
+//! | iOS | A `UIView` whose layer is a `CAMetalLayer` | Metal |
 //! | Windows | A XAML `SwapChainPanel` | DirectX 12 |
 //! | Web | A `<canvas>` | WebGPU, or WebGL2 where the browser has no WebGPU |
 //! | Linux | A GTK widget showing frames rendered offscreen, as `GdkTexture`s | Vulkan, or OpenGL |
@@ -83,6 +84,10 @@ pub use wgpu;
 
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
+mod platform;
+
+#[cfg(target_os = "ios")]
+#[path = "ios.rs"]
 mod platform;
 
 #[cfg(all(
@@ -150,7 +155,7 @@ impl Options {
     }
 
     /// Limits the backends to try. Without it the view uses the backends that can
-    /// show its surface: Metal on macOS, DirectX 12 on Windows, WebGPU or WebGL2 on
+    /// show its surface: Metal on macOS and iOS, DirectX 12 on Windows, WebGPU or WebGL2 on
     /// the Web, and Vulkan or OpenGL on Linux. A backend that cannot show the
     /// surface finds no adapter.
     pub fn backends(mut self, backends: wgpu::Backends) -> Self {
@@ -303,7 +308,7 @@ type ResizeCallback = dyn FnMut(HostSize);
 
 /// Where the frames go.
 enum Output {
-    /// A wgpu surface on the native view (macOS, Windows, the Web).
+    /// A wgpu surface on the native view (macOS, iOS, Windows, the Web).
     Surface {
         surface: wgpu::Surface<'static>,
         config: wgpu::SurfaceConfiguration,
@@ -582,7 +587,13 @@ async fn start(inner: &Rc<Inner>, options: Options) -> Result<Ready, Error> {
                 } else {
                     wgpu::Limits::default()
                 };
-                defaults.using_resolution(adapter.limits())
+                let supported = adapter.limits();
+                let mut limits = defaults.using_resolution(supported.clone());
+                // iOS シミュレータの Metal は既定の 16 に 1 つ足りない。
+                limits.max_inter_stage_shader_variables = limits
+                    .max_inter_stage_shader_variables
+                    .min(supported.max_inter_stage_shader_variables);
+                limits
             });
             let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
@@ -742,6 +753,12 @@ impl Inner {
         }
         self.call_ready();
         if !self.host.is_attached() {
+            return;
+        }
+        #[cfg(target_os = "ios")]
+        if !self.target.may_draw() {
+            // 裏へ回っている間は描けない。戻ったときに描けるよう、少し待って試し直す。
+            self.schedule_after(RETRY);
             return;
         }
         let (width, height) = self.host.size();

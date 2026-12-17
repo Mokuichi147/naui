@@ -7,7 +7,7 @@
 //! | Separator | `AppBarSeparator` |
 //!
 //! Labels are hidden by setting `DefaultLabelPosition` to `Collapsed`, laying out
-//! only the icons (to match the other three platforms' toolbars). For the same
+//! only the icons (to match the other platforms' toolbars). For the same
 //! reason items are left-aligned (`CommandBar` defaults to right alignment, with the
 //! left being the place for `Content`). The hidden labels go to
 //! `AutomationProperties.Name` and `ToolTipService.ToolTip`, so they appear for

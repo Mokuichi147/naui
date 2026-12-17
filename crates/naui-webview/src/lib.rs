@@ -2,9 +2,9 @@
 //! browser engine placed among naui's widgets through
 //! [`NativeHost`].
 //!
-//! | macOS | Linux | Windows | Web |
-//! | --- | --- | --- | --- |
-//! | `WKWebView` (WebKit) | `WebKitWebView` (WebKitGTK 6.0) | `WebView2` (WinUI 3, Microsoft Edge WebView2) | `<iframe>` |
+//! | macOS | iOS | Linux | Windows | Web |
+//! | --- | --- | --- | --- | --- |
+//! | `WKWebView` (WebKit) | `WKWebView` (WebKit) | `WebKitWebView` (WebKitGTK 6.0) | `WebView2` (WinUI 3, Microsoft Edge WebView2) | `<iframe>` |
 //!
 //! ```no_run
 //! use naui::Settings;
@@ -26,10 +26,10 @@
 //! }
 //! ```
 //!
-//! # What all four share
+//! # What all five share
 //!
 //! The API is what an `<iframe>` can do as well, so it behaves the same on all
-//! four: load a URL ([`WebView::load_url`]) or a string of HTML
+//! five: load a URL ([`WebView::load_url`]) or a string of HTML
 //! ([`WebView::load_html`]), [`reload`](WebView::reload), be told when a page has
 //! loaded ([`WebView::on_load`]) and read the URL shown ([`WebView::url`]).
 //!
@@ -39,6 +39,8 @@
 //!
 //! # Requirements
 //!
+//! - **iOS** applies App Transport Security to the pages, so an `http:` page needs an
+//!   exception in the app's `Info.plist` (`NSAppTransportSecurity`).
 //! - **Linux** needs WebKitGTK 6.0 (`libwebkitgtk-6.0-dev` on Debian and Ubuntu,
 //!   `webkitgtk6.0-devel` on Fedora) to build and run.
 //! - **Windows** needs the Microsoft Edge WebView2 Runtime, which Windows 11 has
@@ -61,6 +63,10 @@ use naui::{AsWidget, NativeHost, Result, Sizing, Ui, Widget};
 
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
+mod platform;
+
+#[cfg(target_os = "ios")]
+#[path = "ios.rs"]
 mod platform;
 
 #[cfg(all(
@@ -116,7 +122,7 @@ impl WebView {
     /// # Errors
     ///
     /// When the platform cannot take `url` as a URL: on Windows one that is not
-    /// absolute (such as `example.com`), on macOS one `NSURL` cannot read. Nothing is
+    /// absolute (such as `example.com`), on macOS and iOS one `NSURL` cannot read. Nothing is
     /// loaded then. Linux and the Web hand any string to the engine, which shows its
     /// error page for one it cannot load.
     pub fn load_url(&self, url: &str) -> Result<()> {
@@ -150,9 +156,9 @@ impl WebView {
     /// to load too (the engine then shows its error page, or nothing). Calling it
     /// again replaces the previous closure.
     ///
-    /// | macOS | Linux | Windows | Web |
-    /// | --- | --- | --- | --- |
-    /// | `webView:didFinishNavigation:` and the two failures | `load-changed` with `WEBKIT_LOAD_FINISHED` | `NavigationCompleted` | the `load` event |
+    /// | macOS | iOS | Linux | Windows | Web |
+    /// | --- | --- | --- | --- | --- |
+    /// | `webView:didFinishNavigation:` and the two failures | the same as macOS | `load-changed` with `WEBKIT_LOAD_FINISHED` | `NavigationCompleted` | the `load` event |
     pub fn on_load(&self, f: impl FnMut() + 'static) {
         *self.inner.events().on_load.borrow_mut() = Some(Box::new(f));
     }

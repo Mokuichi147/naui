@@ -1,6 +1,6 @@
 //! Toasts (`AdwToast`).
 //!
-//! **This is the only one of the four platforms with a native toast.** naui's shape
+//! **This is the only platform with a native toast.** naui's shape
 //! for toasts (text, action buttons, time until it disappears) maps onto
 //! `AdwToast`. Where it appears (bottom center), how they animate in and out, and
 //! screen reader announcements are all done by `AdwToastOverlay`.

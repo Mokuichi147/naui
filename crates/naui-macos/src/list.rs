@@ -194,7 +194,7 @@ impl ListRow {
 
     /// A row that can be neither selected nor operated (`ListItem::enabled(false)`).
     ///
-    /// The other three platforms disable the row itself, so neither activation nor the
+    /// The other platforms disable the row itself, so neither activation nor the
     /// context menu reaches it. `NSTableView` has no disabled rows, so this checks it
     /// here to match.
     fn is_disabled_item(&self) -> bool {
@@ -774,7 +774,7 @@ fn row_label(mtm: MainThreadMarker, text: &str) -> Label {
 /// The text color of rows that cannot be selected.
 ///
 /// `NSTableView` has no notion of disabled rows, so the color AppKit uses for
-/// disabled controls is applied to the text (the other three platforms can disable
+/// disabled controls is applied to the text (the other platforms can disable
 /// the row itself, so this treatment is macOS only).
 fn dim_disabled(label: &Label) {
     native_field(label).setTextColor(Some(&NSColor::disabledControlTextColor()));

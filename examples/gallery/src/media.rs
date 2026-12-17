@@ -412,7 +412,7 @@ fn build_video_pane(ui: &Ui, notice: &Notice) -> Result<(naui::Stack, naui::Vide
     });
 
     let toggles = parts::row(ui)?;
-    toggles.set_spacing(12.0);
+    toggles.set_spacing(12.0, 8.0);
     let muted = ui.checkbox("Mute")?;
     muted.on_toggle({
         let video = video.clone();

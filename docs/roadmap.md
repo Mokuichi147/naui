@@ -4,13 +4,13 @@ This lists features commonly expected of a GUI toolkit that naui (as of v0.20.1)
 does not have yet, with priorities.
 
 The native counterparts written for each item are estimates. When work starts,
-they are checked again on all four platforms (including OS and toolkit versions).
+they are checked again on every platform (including OS and toolkit versions).
 
 ## How versions are decided
 
 Items are placed in versions by these points, the first weighing the most:
 
-1. **Whether all four platforms have a native counterpart.** This decides whether
+1. **Whether all the platforms have a native counterpart.** This decides whether
    it fits naui's approach, so it weighs the most. For something missing on one
    platform, the decision is whether documenting the difference in
    [Known limitations](known-limitations.md) is enough.
@@ -66,13 +66,13 @@ one or two panes.
   to the next run loop iteration, and thresholds get some hysteresis.
   `Window::on_resize` and the `on_resize` of `Sidebar` and `SplitView` stay as they
   are, for saving sizes and similar uses.
-- **Mobile-only patterns are on hold.** Bottom navigation bars, safe areas, folds
-  and hinges matter mainly on phones, and naui has no mobile backend. Only the Web
-  could provide the information, and it cannot be checked in CI.
+- **Mobile-only patterns are on hold.** Bottom navigation bars, folds and hinges
+  matter mainly on phones. The iOS backend keeps the content inside the safe area by
+  itself, without telling the app.
 
 ### Order
 
-What remains is the display shape (v0.24.0), which comes with the first mobile
+What remains is the display shape (v0.24.0), now that there is a mobile
 target. `Stack::set_breakpoint`, `AdaptivePanes`, `Sidebar` collapsing and `Flow`
 are released, and the narrow navigation rail turned out to need nothing beyond
 `Sidebar` collapsing (v0.19.0). The composition swap and the bottom bar were
@@ -373,15 +373,14 @@ each says what is checked before it is built.
 
 ## v0.24.0
 
-A first backend beyond the four platforms.
+Backends beyond the desktop and the Web.
 
-- [ ] **iOS, Android, or an embedded device.** naui has no mobile backend, so
-      each would need a new one, and the native-control approach would have to
-      fit touch and phone navigation. The obstacle is checking: the iOS Simulator
-      runs only on macOS, and these targets cannot be checked in CI at present.
-      Which target comes first, and how it is verified, is decided first.
-- [ ] *(adaptive)* **Display shape: safe areas, folds and hinges**, with the
-      first mobile target. Only the Web exposes it today, through the Viewport
+- [x] **iOS and iPadOS.** `naui-ios`, on UIKit, with every widget. CI runs its
+      tests in the iOS Simulator. It has been tried on an iPhone 13 Pro.
+- [ ] **Android, or an embedded device.** Each would need a new backend, and a way
+      to check it in CI is decided first.
+- [ ] *(adaptive)* **Display shape: safe areas, folds and hinges**, through
+      the common API. Only the Web exposes it today, through the Viewport
       Segments API, available only in Chrome and Edge from version 138, marked
       experimental by MDN, and not checkable in CI.
 
@@ -408,7 +407,7 @@ planned, and the versions above may change to meet them.
   `#[non_exhaustive]`, or private fields with constructors, as `PointerEvent`
   and `ToastSpec` have.
 - **Decided before v1.0.0: what the promise covers.** `backend()` and the
-  `native_*` functions in `naui::macos`, `naui::gtk`, `naui::windows` and
+  `native_*` functions in `naui::macos`, `naui::ios`, `naui::gtk`, `naui::windows` and
   `naui::web` return the native toolkits' types (`gtk::Entry` and the like), so
   they change when naui moves to a new version of those crates. Whether they
   fall under the promise, or are documented as outside it, is decided.
@@ -419,7 +418,7 @@ planned, and the versions above may change to meet them.
   `naui-core`'s types, so the two move together. Whether `naui-app`, in the
   repository since v0.15.0 but first published to crates.io in v0.20.1, goes to
   1.0 at the same time or stays at 0.x for a while is decided.
-- **The four platforms stay checked.** CI builds and tests all four, and every
+- **The platforms stay checked.** CI builds and tests all of them, and every
   difference found between them is in [Known limitations](known-limitations.md)
   or fixed.
 
@@ -441,8 +440,8 @@ Things that do not fit naui's approach.
   class). It would rebuild the tree from a size callback, which the adaptive
   approach rules out. The cases it would cover are handled by `Stack::set_breakpoint`
   and `AdaptivePanes`.
-- **A bottom navigation bar.** It is a phone pattern, and naui has no mobile
-  backend (see the mobile entry in v0.24.0).
+- **A bottom navigation bar.** It is a phone pattern, and the other platforms have no
+  counterpart. `Dock` is a `UITabBar` on iOS, placed where the app puts it.
 - **Font choosers.** WinUI has no font picker (only Win32's `ChooseFont`), and the
   Web can list fonts only through Local Font Access, which is available in Chrome
   and Edge from version 103 and not in Firefox or Safari. There is no common

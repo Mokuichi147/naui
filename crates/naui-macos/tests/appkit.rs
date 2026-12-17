@@ -6899,7 +6899,7 @@ fn expander_collapsed_child_leaves_the_layout(ui: &Ui) -> Result<()> {
 /// (the same as `Scroll`).
 ///
 /// If the content's width were decided by its own content, aligning it left or right
-/// inside would look shifted (it would not look the same on the four platforms).
+/// inside would look shifted (it would not look the same on every platform).
 fn expander_child_fills_the_width(ui: &Ui) -> Result<()> {
     let window = ui.window("折りたたみ", 400.0, 300.0)?;
     let root = ui.stack(Orientation::Vertical)?;

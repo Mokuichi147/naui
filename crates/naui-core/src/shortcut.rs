@@ -368,7 +368,7 @@ impl Shortcut {
     ///
     /// ```
     /// # use naui_core::{Key, KeyEvent, Modifiers, Shortcut};
-    /// let primary = if cfg!(target_os = "macos") {
+    /// let primary = if cfg!(target_vendor = "apple") {
     ///     Modifiers { meta: true, ..Modifiers::default() }
     /// } else {
     ///     Modifiers { control: true, ..Modifiers::default() }
@@ -413,7 +413,7 @@ impl Shortcut {
 fn other_platform_modifier(modifiers: &Modifiers) -> bool {
     if cfg!(target_arch = "wasm32") {
         false
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(target_vendor = "apple") {
         modifiers.control
     } else {
         modifiers.meta
@@ -544,7 +544,7 @@ mod tests {
     use super::*;
 
     fn primary() -> Modifiers {
-        if cfg!(target_os = "macos") {
+        if cfg!(target_vendor = "apple") {
             Modifiers {
                 meta: true,
                 ..Modifiers::default()

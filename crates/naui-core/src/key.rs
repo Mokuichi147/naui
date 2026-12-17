@@ -112,14 +112,14 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
-    /// Whether the primary modifier (⌘ on macOS, Ctrl on Windows and Linux) was held.
+    /// Whether the primary modifier (⌘ on macOS and iOS, Ctrl on Windows and Linux) was held.
     ///
     /// On the Web either Ctrl or ⌘ counts, without checking the OS (the same treatment
     /// as menu bar shortcuts).
     pub fn primary(&self) -> bool {
         if cfg!(target_arch = "wasm32") {
             self.control || self.meta
-        } else if cfg!(target_os = "macos") {
+        } else if cfg!(target_vendor = "apple") {
             self.meta
         } else {
             self.control

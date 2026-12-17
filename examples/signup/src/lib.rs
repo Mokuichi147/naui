@@ -1,4 +1,4 @@
-//! A sign-up form whose UI is tested on all four platforms (`tests/ui.rs`).
+//! A sign-up form whose UI is tested on every platform (`tests/ui.rs`).
 //!
 //! The UI is built in a library function, [`build`], that returns the widgets the
 //! tests operate. `main.rs` only shows the window it builds. The tests type and click

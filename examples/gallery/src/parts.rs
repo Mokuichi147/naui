@@ -24,7 +24,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use naui::{
-    Align, Grid, GridCell, Label, Orientation, Padding, RadioGroup, Result, Sizing, Stack,
+    Align, Flow, Grid, GridCell, Label, Orientation, Padding, RadioGroup, Result, Sizing, Stack,
     TextColor, TextStyle, Toast, ToastPriority, Toggle, Track, Ui, Widget,
 };
 
@@ -36,9 +36,21 @@ use naui::{
 pub(crate) fn pane(ui: &Ui) -> Result<Stack> {
     let pane = ui.stack(Orientation::Vertical)?;
     pane.set_spacing(12.0);
-    pane.set_padding(Padding::all(12.0));
+    pane.set_padding(pane_padding(false));
     pane.set_align(Align::Start);
     Ok(pane)
+}
+
+/// 画面の中身の余白。狭い窓 (スマートフォンなど) では、外側の `Grid` は余白を
+/// 持たず、OS の標準と同じ 16 をここだけで空ける。
+pub(crate) fn pane_padding(narrow: bool) -> Padding {
+    let side = if narrow { 16.0 } else { 12.0 };
+    Padding {
+        top: 12.0,
+        bottom: 12.0,
+        start: side,
+        end: side,
+    }
 }
 
 /// 節の見出しを置く。ウィジェットの種別ごとの区切りに使う。
@@ -76,11 +88,12 @@ fn heading(ui: &Ui, pane: &Stack, style: TextStyle, title: &str) -> Result<()> {
     Ok(())
 }
 
-/// ボタンなどを横 1 行に並べる。並べた先のウィジェットを操作するものを
-/// まとめるのに使う。
-pub(crate) fn row(ui: &Ui) -> Result<Stack> {
-    let row = ui.stack(Orientation::Horizontal)?;
-    row.set_spacing(8.0);
+/// ボタンなどを横に並べる。並べた先のウィジェットを操作するものをまとめるのに
+/// 使う。スマートフォンの幅で文字が省略されないよう、入りきらなければ折り返す。
+pub(crate) fn row(ui: &Ui) -> Result<Flow> {
+    let row = ui.flow()?;
+    row.set_spacing(8.0, 8.0);
+    row.set_sizing(Sizing::fill_width());
     Ok(row)
 }
 
@@ -212,9 +225,9 @@ pub(crate) struct Disabler {
 type Targets = Rc<RefCell<Vec<Box<dyn Fn(bool)>>>>;
 
 impl Disabler {
-    /// スイッチを `parent` へ置く。画面の先頭 (画面の `Stack` か、その先頭の行)
-    /// に置いて、画面全体に効くことを位置で見せる。
-    pub(crate) fn new(ui: &Ui, parent: &Stack) -> Result<Self> {
+    /// スイッチを `place` に渡して置かせる。画面の先頭 (画面の `Stack` か、その
+    /// 先頭の行) に置いて、画面全体に効くことを位置で見せる。
+    pub(crate) fn new(ui: &Ui, place: impl FnOnce(&Toggle)) -> Result<Self> {
         let toggle = ui.toggle("Disable controls on this page")?;
         let targets: Targets = Rc::default();
         toggle.on_toggle({
@@ -225,7 +238,7 @@ impl Disabler {
                 }
             }
         });
-        parent.append(&toggle);
+        place(&toggle);
         Ok(Self { toggle, targets })
     }
 

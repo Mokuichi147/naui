@@ -1,7 +1,7 @@
 //! Color picking (WinUI 3's native `ColorPicker` placed in a button's flyout).
 //!
 //! WinUI 3's `ColorPicker` is **a large panel** stacking a spectrum, sliders and hex
-//! input vertically, arranged differently from the other three platforms' "click a
+//! input vertically, arranged differently from the other platforms' "click a
 //! color swatch to open the picking UI". So, following WinUI 3 conventions, naui
 //! puts the `ColorPicker` in a `Button`'s `Flyout` and shows a swatch of the chosen
 //! color (`Border` + `SolidColorBrush`) on the button. The color picking UI itself

@@ -14,6 +14,7 @@ use naui_core::HostSize;
 /// | Platform | Call | Takes |
 /// | --- | --- | --- |
 /// | macOS | `host.backend().set_hosted_view(Some(&view))` | `&NSView` |
+/// | iOS | `host.backend().set_hosted_view(Some(&view))` | `&UIView` |
 /// | Linux | `host.backend().set_hosted_widget(Some(&widget))` | `&impl IsA<gtk::Widget>` |
 /// | Windows | `host.backend().set_hosted_element(Some(&element))` | `&UIElement` (`naui-winui3`) |
 /// | Web | `host.backend().set_hosted_element(Some(&element))` | `&web_sys::Element` |
@@ -55,7 +56,7 @@ impl NativeHost {
     /// Physical pixels per logical pixel on the display the host is shown on (2.0
     /// on a typical Retina or 200% display).
     ///
-    /// Before the host is in a window it is a guess: the main display's on macOS,
+    /// Before the host is in a window it is a guess: the main display's on macOS and iOS,
     /// the display's on Linux, `devicePixelRatio` on the Web and 1.0 on Windows.
     /// On Linux it is GTK's whole-number scale factor (a fractional scale of 125%
     /// reads 2).

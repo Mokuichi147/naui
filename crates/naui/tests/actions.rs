@@ -8,7 +8,7 @@
 //! ```
 //!
 //! Each backend's own integration tests check the native side in more detail. These
-//! check what an app's tests rely on, the same way on all four platforms. Windows
+//! check what an app's tests rely on, the same way on every platform. Windows
 //! needs this event loop: its integration tests run before the window is on screen,
 //! where a `TextBox` raises no `TextChanged` and a `ContentDialog` cannot be shown.
 
@@ -643,10 +643,10 @@ async fn desktop_notifications_are_kept_instead_of_sent(ui: Ui) -> Result<()> {
     Ok(())
 }
 
-/// The primary modifier as a platform's keys carry it: ⌘ on macOS, Ctrl elsewhere
+/// The primary modifier as a platform's keys carry it: ⌘ on macOS and iOS, Ctrl elsewhere
 /// (the Web takes either).
 fn primary() -> Modifiers {
-    if cfg!(all(target_os = "macos", not(target_arch = "wasm32"))) {
+    if cfg!(all(target_vendor = "apple", not(target_arch = "wasm32"))) {
         Modifiers {
             meta: true,
             ..Modifiers::default()

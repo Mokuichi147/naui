@@ -1,7 +1,7 @@
 //! Reading and writing text and images on the clipboard.
 //!
 //! Reading is asynchronous on some platforms (GTK4, WinRT, browsers), and writing
-//! is asynchronous in browsers too, so on all four platforms the result of reading
+//! is asynchronous in browsers too, so on every platform the result of reading
 //! and writing is returned through a callback. The callback is called on the UI
 //! thread after `read_text` / `set_text` has returned (it is not called on the spot
 //! even on platforms where it could be synchronous).

@@ -176,7 +176,8 @@ macro_rules! impl_backend {
             /// (`native_*`) are called through this.
             ///
             /// The type differs per backend being built (the type of the same name in
-            /// `naui::macos` / `naui::windows` / `naui::gtk` / `naui::web`).
+            /// `naui::macos` / `naui::windows` / `naui::gtk` / `naui::ios` /
+            /// `naui::web`).
             #[inline]
             pub fn backend(&self) -> &crate::sys::$t {
                 &self.0

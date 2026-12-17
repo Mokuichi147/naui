@@ -7,7 +7,7 @@
 //! `CompositionGraphicsDevice` backed by a Direct2D device, painted with a
 //! `CompositionSurfaceBrush` on a `SpriteVisual` that
 //! `ElementCompositionPreview::SetElementChildVisual` places over the `Grid`.
-//! Like the other three platforms (Core Graphics, cairo, `<canvas>`), the commands
+//! Like the other platforms (Core Graphics, cairo, `<canvas>`), the commands
 //! are rasterized by a 2D API (Direct2D, with DirectWrite for text; see
 //! `render.rs`).
 //!
@@ -45,7 +45,7 @@
 //!
 //! The wheel amount is 120 per notch (`WHEEL_DELTA`), so 120 is converted to
 //! [`WHEEL_STEP`]. The vertical amount is "positive when turned away", the opposite
-//! of the other three platforms, so the sign is flipped; horizontal is positive to
+//! of the other platforms, so the sign is flipped; horizontal is positive to
 //! the right and delivered as is.
 //!
 //! The wheel arrives by two routes. A real mouse wheel sometimes never reaches

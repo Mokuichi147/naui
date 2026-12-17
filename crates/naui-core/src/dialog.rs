@@ -1,6 +1,6 @@
 //! Value types for general-purpose (modal) dialogs.
 //!
-//! The shape of a dialog follows the narrowest of the four platforms, WinUI 3's
+//! The shape of a dialog follows the narrowest of the platforms, WinUI 3's
 //! `ContentDialog`: **a title + body text + an optional widget + up to three
 //! buttons with roles**, and the reason it closed is returned as a role.
 //!

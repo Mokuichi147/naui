@@ -3,9 +3,9 @@
 A web view for [naui](https://crates.io/crates/naui): each platform's own browser
 engine, placed among naui's widgets through `NativeHost`.
 
-| macOS | Linux | Windows | Web |
-| --- | --- | --- | --- |
-| `WKWebView` (WebKit) | `WebKitWebView` (WebKitGTK 6.0) | `WebView2` (WinUI 3, Microsoft Edge WebView2) | `<iframe>` |
+| macOS | iOS | Linux | Windows | Web |
+| --- | --- | --- | --- | --- |
+| `WKWebView` (WebKit) | `WKWebView` (WebKit) | `WebKitWebView` (WebKitGTK 6.0) | `WebView2` (WinUI 3, Microsoft Edge WebView2) | `<iframe>` |
 
 ```rust,no_run
 use naui::Settings;
@@ -27,7 +27,7 @@ fn main() -> naui::Result<()> {
 }
 ```
 
-The API is what an `<iframe>` can do as well, so it behaves the same on all four:
+The API is what an `<iframe>` can do as well, so it behaves the same on all five:
 
 - `load_url` and `load_html` (a whole page as a string)
 - `reload`
@@ -45,6 +45,8 @@ parent.
 
 ## Requirements
 
+- **iOS**: App Transport Security applies to pages loaded, so an `http:` page needs
+  an exception in the app's `Info.plist` (`NSAppTransportSecurity`).
 - **Linux**: WebKitGTK 6.0 to build and run (`libwebkitgtk-6.0-dev` on Debian and
   Ubuntu, `webkitgtk6.0-devel` on Fedora).
 - **Windows**: the Microsoft Edge WebView2 Runtime, which Windows 11 has and

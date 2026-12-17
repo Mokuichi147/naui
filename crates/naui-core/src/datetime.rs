@@ -11,7 +11,7 @@ use std::fmt;
 
 /// Year, month, day, hour and minute. **No seconds.**
 ///
-/// The part common to all four platforms has no control that lets you pick seconds
+/// The part common to all the platforms has no control that lets you pick seconds
 /// (`<input type="time">` stops at minutes by default, and WinUI 3's `TimePicker`
 /// has no seconds either), so naui handles values down to the minute.
 ///

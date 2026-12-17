@@ -20,7 +20,8 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
     // ので、「中央」を隠すと右が詰まる。向きはあとから変えられ、子はそのまま
     // 縦に並び直す。
     parts::section(ui, &pane, "Stack")?;
-    let horizontal = parts::row(ui)?;
+    let horizontal = ui.stack(Orientation::Horizontal)?;
+    horizontal.set_spacing(8.0);
     let middle = ui.button("Middle")?;
     horizontal.append(&ui.button("Left")?);
     horizontal.append(&middle);

@@ -372,7 +372,7 @@ impl MenuBar {
 
     /// Closes the menu being shown. Does nothing if none is shown.
     ///
-    /// The other three platforms have no way to "close a menu from code", so this is not
+    /// The other platforms have no way to "close a menu from code", so this is not
     /// public API.
     pub(crate) fn close(&self) {
         for parts in self.0.parts.borrow().iter() {

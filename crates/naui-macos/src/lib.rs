@@ -734,7 +734,7 @@ pub(crate) fn is_rtl() -> bool {
 ///
 /// `build` is called after the app has finished initializing. Widgets can be
 /// created only here because WinUI 3 does not allow creating controls before
-/// `Application::Start`, and all four backends follow the same shape.
+/// `Application::Start`, and all the backends follow the same shape.
 ///
 /// This function does not return until every window has been closed.
 pub fn run<F>(settings: Settings, build: F) -> Result<()>

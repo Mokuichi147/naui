@@ -8,7 +8,7 @@
 //! text drawing are all done by AppKit (Core Graphics / Core Text).
 //!
 //! Coordinates are made **top-left origin, pointing down** by setting `isFlipped`
-//! to `true` (the same as the other three platforms). The font is the system font
+//! to `true` (the same as the other platforms). The font is the system font
 //! (`systemFontOfSize:`).
 //!
 //! Color roles are resolved inside `drawRect:`, where AppKit has made the view's
@@ -40,7 +40,7 @@
 //! logical pixels for finely measuring devices such as trackpads
 //! (`hasPreciseScrollingDeltas`) and lines for notched wheels (about 1 per notch),
 //! so the latter are multiplied by [`WHEEL_STEP`]. AppKit's amounts are signed by
-//! "the direction the content moves", the opposite of the other three platforms, so
+//! "the direction the content moves", the opposite of the other platforms, so
 //! the sign is flipped. When the app returns `Continue`, it is passed to `super`,
 //! and the outer `NSScrollView` scrolls as usual.
 
@@ -105,8 +105,7 @@ define_class!(
     unsafe impl NSObjectProtocol for CanvasView {}
 
     impl CanvasView {
-        /// Top-left origin, pointing down. The same coordinates as the other three
-        /// platforms.
+        /// Top-left origin, pointing down. The same coordinates as the other platforms.
         #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
             true
@@ -608,7 +607,7 @@ fn replay(commands: &[DrawCommand]) {
 
 /// Fills `bezier` with a gradient: clips to it, then draws the gradient over the
 /// clip. `NSGradient` stops at its ends unless told to carry the end colors on,
-/// which the other three platforms do.
+/// which the other platforms do.
 fn fill_gradient(bezier: &NSBezierPath, gradient: &Gradient, opacity: f64) {
     let stops = gradient.stops();
     let colors: Vec<Retained<NSColor>> = stops

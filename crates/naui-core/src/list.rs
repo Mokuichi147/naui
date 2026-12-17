@@ -120,7 +120,7 @@ impl SelectionMode {
     /// - Keeps only the first one for [`SelectionMode::Single`]
     ///
     /// Every backend passes the selection through this before handing it to the
-    /// native side, so `set_selection` means the same on all three platforms.
+    /// native side, so `set_selection` means the same on every platform.
     ///
     /// ```
     /// # use naui_core::{ListItem, SelectionMode};

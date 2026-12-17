@@ -2,8 +2,8 @@
 
 A [wgpu](https://wgpu.rs) drawing surface for [naui](https://crates.io/crates/naui).
 `GpuView` is a widget that wgpu draws into, placed among naui's native widgets
-through `NativeHost` on macOS, Linux, Windows and the Web. naui itself has no GPU
-dependency; this crate adds it.
+through `NativeHost` on macOS, iOS, Linux, Windows and the Web. naui itself has
+no GPU dependency; this crate adds it.
 
 ```rust,no_run
 use naui::{AsWidget, Settings, Sizing};
@@ -69,6 +69,7 @@ fn main() -> naui::Result<()> {
 | Platform | Native view | wgpu backend | How a frame is shown |
 | --- | --- | --- | --- |
 | macOS | An `NSView` backed by a `CAMetalLayer` | Metal | Presented on the layer |
+| iOS | A `UIView` whose layer is a `CAMetalLayer` | Metal | Presented on the layer |
 | Windows | A XAML `SwapChainPanel` | DirectX 12 | Presented on the panel's swap chain |
 | Web | A `<canvas>` | WebGPU, or WebGL2 where the browser has no WebGPU | Presented on the canvas |
 | Linux | A GTK widget that shows a `GdkTexture` | Vulkan, or OpenGL ES | Drawn offscreen, copied back and handed to GTK |

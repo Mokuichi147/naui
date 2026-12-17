@@ -1,6 +1,6 @@
 [package]
 name = "naui-wgpu"
-description = "A wgpu drawing surface for naui, placed among native widgets through NativeHost on macOS, Linux, Windows and the Web"
+description = "A wgpu drawing surface for naui, placed among native widgets through NativeHost on macOS, iOS, Linux, Windows and the Web"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,10 +10,10 @@ keywords = ["gui", "wgpu", "gpu", "naui", "graphics"]
 categories = ["gui", "graphics", "rendering"]
 readme = "README.md"
 
-# 描画面の作りかたが環境ごとに違うので、他の 3 環境の文書も作らせる。
+# 描画面の作りかたが環境ごとに違うので、他の環境の文書も作らせる。
 [package.metadata.docs.rs]
 default-target = "x86_64-unknown-linux-gnu"
-targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
+targets = ["aarch64-apple-darwin", "aarch64-apple-ios", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
 
 [dependencies]
 naui.workspace = true
@@ -26,6 +26,13 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
 objc2-app-kit = { version = "0.3", features = ["NSResponder", "NSView", "objc2-quartz-core"] }
 objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer"] }
+
+# iOS: CAMetalLayer を自分の層に持つ UIView。naui-ios と同じ objc2 の系列に揃える。
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSObject"] }
+objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer", "objc2-core-foundation"] }
+objc2-ui-kit = { version = "0.3", features = ["UIApplication", "UIResponder", "UIView", "objc2-quartz-core"] }
 
 # Linux: 画面の外で描いた絵を GTK のテクスチャにして見せる (README の「Linux」)。
 # naui-gtk と同じ gtk4 の系列に揃える。
