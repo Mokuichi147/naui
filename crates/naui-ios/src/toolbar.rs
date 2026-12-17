@@ -19,8 +19,9 @@ use objc2_ui_kit::{
 use crate::trampoline::{ActionTarget, ValueHandler};
 use crate::window::WeakWindow;
 
-/// How many items the navigation bar takes on a narrow screen.
-const NAVIGATION_BAR_ITEMS: usize = 3;
+/// How many items the navigation bar takes on a narrow screen. Four still
+/// leave the title room on an iPhone; more go into the bar at the bottom.
+const NAVIGATION_BAR_ITEMS: usize = 4;
 /// How many buttons the bar at the bottom takes before the rest go into a menu.
 const BOTTOM_BAR_ITEMS: usize = 6;
 

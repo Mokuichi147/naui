@@ -54,11 +54,16 @@ pub enum ToolbarIcon {
     Print,
     /// Info.
     Info,
+    /// Sound on (a speaker with waves), such as reading aloud. Pair it with
+    /// [`SpeakerOff`](Self::SpeakerOff) to show a setting that is on or off.
+    Speaker,
+    /// Sound off (a speaker crossed out).
+    SpeakerOff,
 }
 
 impl ToolbarIcon {
     /// Every kind. Used to check that the mapping tables are exhaustive.
-    pub const ALL: [ToolbarIcon; 20] = [
+    pub const ALL: [ToolbarIcon; 22] = [
         ToolbarIcon::New,
         ToolbarIcon::Open,
         ToolbarIcon::Save,
@@ -79,6 +84,8 @@ impl ToolbarIcon {
         ToolbarIcon::Forward,
         ToolbarIcon::Print,
         ToolbarIcon::Info,
+        ToolbarIcon::Speaker,
+        ToolbarIcon::SpeakerOff,
     ];
 
     /// The SF Symbols name used on macOS (AppKit).
@@ -104,6 +111,8 @@ impl ToolbarIcon {
             ToolbarIcon::Forward => "chevron.forward",
             ToolbarIcon::Print => "printer",
             ToolbarIcon::Info => "info.circle",
+            ToolbarIcon::Speaker => "speaker.wave.2",
+            ToolbarIcon::SpeakerOff => "speaker.slash",
         }
     }
 
@@ -131,6 +140,8 @@ impl ToolbarIcon {
             ToolbarIcon::Forward => "go-next-symbolic",
             ToolbarIcon::Print => "document-print-symbolic",
             ToolbarIcon::Info => "dialog-information-symbolic",
+            ToolbarIcon::Speaker => "audio-volume-high-symbolic",
+            ToolbarIcon::SpeakerOff => "audio-volume-muted-symbolic",
         }
     }
 
@@ -157,6 +168,8 @@ impl ToolbarIcon {
             ToolbarIcon::Forward => '\u{E72A}',
             ToolbarIcon::Print => '\u{E749}',
             ToolbarIcon::Info => '\u{E946}',
+            ToolbarIcon::Speaker => '\u{E767}',
+            ToolbarIcon::SpeakerOff => '\u{E74F}',
         }
     }
 
@@ -191,6 +204,8 @@ impl ToolbarIcon {
             ToolbarIcon::Forward => "M9 5l7 7-7 7",
             ToolbarIcon::Print => "M7 9V3h10v6M7 19H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 15h10v6H7z",
             ToolbarIcon::Info => "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 11v6M12 7.5v.5",
+            ToolbarIcon::Speaker => "M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12",
+            ToolbarIcon::SpeakerOff => "M4 9h4l5-4v14l-5-4H4zM16 9l6 6M22 9l-6 6",
         }
     }
 }

@@ -154,7 +154,7 @@ that shape are covered in
   besides the back button (Escape, Alt+←, the mouse's back button, a swipe).
 - `Toolbar` is attached to a window and cannot be placed anywhere in the layout
   (because `NSToolbar` attaches to an `NSWindow`). Icons can only be chosen from
-  the 20 kinds of `ToolbarIcon`; arbitrary images cannot be used.
+  the 22 kinds of `ToolbarIcon`; arbitrary images cannot be used.
 - Like `Toolbar`, `MenuBar` is attached to a window and cannot be placed anywhere
   in the layout. Items can open submenus and show check marks, but **there are no
   radio items** (use check items and turn the others off with
