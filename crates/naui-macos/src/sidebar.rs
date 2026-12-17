@@ -801,6 +801,9 @@ impl Sidebar {
     /// The selected item stays selected (without notifying) if the same running number
     /// can still be selected.
     pub fn set_sections(&self, sections: &[SidebarSection]) {
+        // 開いているメニューは前の項目のもの。番号がずれないよう閉じて、選んだ行も忘れる。
+        self.0.popup.close();
+        self.0.menu_clicked.set(None);
         *self.0.sections.borrow_mut() = sections.to_vec();
         *self.0.rows.borrow_mut() = rows_of(sections);
         let keep = self

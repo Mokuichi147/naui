@@ -404,7 +404,11 @@ impl Sidebar {
         menu.Clear()
             .map_err(|e| to_error("clear the NavigationView items", e))?;
         self.0.items.borrow_mut().clear();
-        self.0.menus.borrow_mut().clear();
+        // 開いたままのフライアウトは、消えた項目のものなので閉じる。
+        let menus = std::mem::take(&mut *self.0.menus.borrow_mut());
+        for menu in menus.into_iter().flatten() {
+            menu.close();
+        }
         self.0.details.borrow_mut().clear();
 
         let mut items = Vec::new();

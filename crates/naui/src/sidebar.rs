@@ -79,6 +79,11 @@ impl Sidebar {
     /// selection does not change. Paths count separators, as in a
     /// [`PopupMenu`](crate::PopupMenu). Calling it again removes the previous one.
     ///
+    /// [`set_sections`](Self::set_sections) and [`set_items`](Self::set_items)
+    /// close a menu that is open, so a choice never arrives with the number of an
+    /// item that has moved. The menu is built from the item each time it opens, so
+    /// check marks show as the item has them.
+    ///
     /// Browsers on phones (Safari on iOS) do not report a long press, so on the Web
     /// a touch screen cannot open the menu: offer what is in it somewhere else too.
     #[inline]

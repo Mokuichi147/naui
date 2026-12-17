@@ -269,6 +269,12 @@ impl Sidebar {
     }
 
     fn rebuild(&self, sections: &[SidebarSection]) -> Result<()> {
+        // 開いているメニューは前の項目の番号を持つので、閉じて知らせも外す。
+        let open = self.0.menu.borrow().clone();
+        if let Some(menu) = open {
+            menu.close();
+            menu.on_select(|_| {});
+        }
         let doc = &self.0.document;
         self.0.nav.set_inner_html("");
         self.0.buttons.borrow_mut().clear();
