@@ -577,6 +577,9 @@ fn set_or_clear(element: &HtmlElement, property: &str, value: Option<&str>) {
 
 struct ButtonInner {
     element: HtmlElement,
+    /// The text and the icon before it, drawn again when either changes.
+    text: RefCell<String>,
+    icon: Cell<Option<naui_core::ToolbarIcon>>,
     listener: RefCell<Option<Listener>>,
     /// `on_file_drop`.
     file_drop: crate::file_drop::FileDrop,
@@ -596,17 +599,49 @@ impl Button {
         element.set_text_content(Some(text));
         Ok(Self(Rc::new(ButtonInner {
             element,
+            text: RefCell::new(text.to_string()),
+            icon: Cell::new(None),
             listener: RefCell::new(None),
             file_drop: Default::default(),
         })))
     }
 
     pub fn set_text(&self, text: &str) {
-        self.0.element.set_text_content(Some(text));
+        *self.0.text.borrow_mut() = text.to_string();
+        self.draw();
     }
 
     pub fn set_enabled(&self, enabled: bool) {
         set_disabled(&self.0.element, !enabled);
+    }
+
+    /// An icon before the text (naui's line drawing, the toolbar's), or `None`.
+    /// With an empty text only the icon shows.
+    pub fn set_icon(&self, icon: Option<naui_core::ToolbarIcon>) {
+        self.0.icon.set(icon);
+        self.draw();
+    }
+
+    /// Writes the text, with the icon's inline SVG before it.
+    fn draw(&self) {
+        let element = &self.0.element;
+        let text = self.0.text.borrow();
+        element.set_text_content(Some(&text));
+        let (Some(icon), Some(doc)) = (self.0.icon.get(), element.owner_document()) else {
+            return;
+        };
+        let Ok(svg) = crate::toolbar::icon_svg(&doc, icon) else {
+            return;
+        };
+        let _ = svg.set_attribute(
+            "style",
+            if text.is_empty() {
+                "vertical-align: middle"
+            } else {
+                "vertical-align: middle; margin-inline-end: 0.4em"
+            },
+        );
+        let _ = element.insert_before(&svg, element.first_child().as_ref());
     }
 
     /// The button's role. The default is [`ButtonRole::Normal`].

@@ -517,6 +517,9 @@ struct ButtonInner {
     native: gtk::Button,
     bin: SizeBin,
     on_click: Notifier<()>,
+    /// The text and the icon before it, laid out again when either changes.
+    text: RefCell<String>,
+    icon: Cell<Option<naui_core::ToolbarIcon>>,
 }
 
 /// A push button (`GtkButton`).
@@ -532,6 +535,8 @@ impl Button {
             native,
             bin,
             on_click: Notifier::default(),
+            text: RefCell::new(text.to_string()),
+            icon: Cell::new(None),
         });
         let weak = Rc::downgrade(&inner);
         inner.native.connect_clicked(move |_| {
@@ -543,11 +548,36 @@ impl Button {
     }
 
     pub fn set_text(&self, text: &str) {
-        self.0.native.set_label(text);
+        *self.0.text.borrow_mut() = text.to_string();
+        self.lay_out();
     }
 
     pub fn set_enabled(&self, enabled: bool) {
         self.0.native.set_sensitive(enabled);
+    }
+
+    /// An icon from the icon theme before the text, or `None`. With an empty
+    /// text only the icon shows.
+    pub fn set_icon(&self, icon: Option<naui_core::ToolbarIcon>) {
+        self.0.icon.set(icon);
+        self.lay_out();
+    }
+
+    /// The label alone, the icon alone, or both in a row.
+    fn lay_out(&self) {
+        let native = &self.0.native;
+        let text = self.0.text.borrow();
+        match self.0.icon.get() {
+            None => native.set_label(&text),
+            Some(icon) if text.is_empty() => native.set_icon_name(icon.icon_name()),
+            Some(icon) => {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                row.set_halign(gtk::Align::Center);
+                row.append(&gtk::Image::from_icon_name(icon.icon_name()));
+                row.append(&gtk::Label::new(Some(&text)));
+                native.set_child(Some(&row));
+            }
+        }
     }
 
     /// The button's role. The default is [`ButtonRole::Normal`].

@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use naui_core::ButtonRole;
+use naui_core::{ButtonRole, ToolbarIcon};
 use objc2::rc::Retained;
 use objc2::MainThreadMarker;
 use objc2_foundation::NSString;
@@ -54,6 +54,7 @@ struct ButtonInner {
     handler: Rc<EventHandler>,
     _target: Retained<ActionTarget>,
     text: std::cell::RefCell<String>,
+    icon: Cell<Option<ToolbarIcon>>,
 }
 
 /// A push button (`UIButton`).
@@ -76,6 +77,7 @@ impl Button {
             handler,
             _target: target,
             text: std::cell::RefCell::new(text.to_string()),
+            icon: Cell::new(None),
         }))
     }
 
@@ -92,6 +94,14 @@ impl Button {
         self.0.native.setEnabled(enabled);
     }
 
+    /// An SF Symbol before the title (the configuration's image), or `None`.
+    pub fn set_icon(&self, icon: Option<ToolbarIcon>) {
+        if self.0.icon.replace(icon) == icon {
+            return;
+        }
+        configure(&self.0.native, |configuration| set_image(configuration, icon));
+    }
+
     /// The button's role. The default is [`ButtonRole::Normal`].
     ///
     /// - `Normal`: the gray button configuration.
@@ -100,6 +110,7 @@ impl Button {
     pub fn set_role(&self, role: ButtonRole) {
         let configuration = configuration_for(role, MainThreadMarker::from(&*self.0.native));
         configuration.setTitle(Some(&NSString::from_str(&self.0.text.borrow())));
+        set_image(&configuration, self.0.icon.get());
         self.0.native.setConfiguration(Some(&configuration));
         layout::invalidate(&self.0.native);
     }
@@ -114,6 +125,13 @@ impl Button {
     pub fn click(&self) {
         press(&self.0.native);
     }
+}
+
+/// Puts the SF Symbol of `icon` before the title, or removes the image.
+fn set_image(configuration: &UIButtonConfiguration, icon: Option<ToolbarIcon>) {
+    let image = icon.and_then(|icon| UIImage::systemImageNamed(&NSString::from_str(icon.sf_symbol())));
+    configuration.setImage(image.as_deref());
+    configuration.setImagePadding(6.0);
 }
 
 fn configuration_for(role: ButtonRole, mtm: MainThreadMarker) -> Retained<UIButtonConfiguration> {

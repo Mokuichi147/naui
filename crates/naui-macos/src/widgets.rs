@@ -18,7 +18,8 @@ use objc2::{
     define_class, msg_send, sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message,
 };
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBorderType, NSButton, NSButtonType, NSColor, NSControl,
+    NSAutoresizingMaskOptions, NSBorderType, NSButton, NSButtonType, NSCellImagePosition, NSColor,
+    NSControl, NSImage,
     NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontAttributeName,
     NSFontDescriptorSymbolicTraits, NSFontTextStyle, NSFontTextStyleBody, NSFontTextStyleHeadline,
     NSFontTextStyleLargeTitle, NSFontTextStyleSubheadline, NSFontTextStyleTitle1,
@@ -595,6 +596,8 @@ struct ButtonInner {
     native: Retained<NSButton>,
     /// The object holding the closure for clicks.
     target: RefCell<Option<Retained<ActionTarget>>>,
+    /// Whether an icon is set, which with an empty title is shown alone.
+    has_icon: Cell<bool>,
 }
 
 /// A push button (NSButton).
@@ -610,11 +613,38 @@ impl Button {
         Self(Rc::new(ButtonInner {
             native,
             target: RefCell::new(None),
+            has_icon: Cell::new(false),
         }))
     }
 
     pub fn set_text(&self, text: &str) {
         self.0.native.setTitle(&NSString::from_str(text));
+        self.place_image();
+    }
+
+    /// An SF Symbol before the title, or `None`. With an empty title only the
+    /// image shows.
+    pub fn set_icon(&self, icon: Option<naui_core::ToolbarIcon>) {
+        let image = icon.and_then(|icon| {
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str(icon.sf_symbol()),
+                None,
+            )
+        });
+        self.0.has_icon.set(image.is_some());
+        self.0.native.setImage(image.as_deref());
+        self.place_image();
+    }
+
+    fn place_image(&self) {
+        let native = &self.0.native;
+        native.setImagePosition(if !self.0.has_icon.get() {
+            NSCellImagePosition::NoImage
+        } else if native.title().length() == 0 {
+            NSCellImagePosition::ImageOnly
+        } else {
+            NSCellImagePosition::ImageLeading
+        });
     }
 
     pub fn set_enabled(&self, enabled: bool) {

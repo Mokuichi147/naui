@@ -859,6 +859,10 @@ fn main() {
             button_role_maps_to_appkit,
         ),
         (
+            "ボタンのアイコンが SF Symbols の画像になり、文字が空ならアイコンだけになる",
+            button_icon_maps_to_appkit,
+        ),
+        (
             "分割ビューがネイティブの NSSplitView に 2 区画を並べる",
             split_view_arranges_two_panes_in_a_native_split_view,
         ),
@@ -7058,6 +7062,34 @@ fn button_role_maps_to_appkit(ui: &Ui) -> Result<()> {
 
     button.set_role(ButtonRole::Normal);
     assert_normal("既定へ戻した後");
+    Ok(())
+}
+
+/// `set_icon` puts the SF Symbol before the title, alone when the title is
+/// empty, and `None` takes it away.
+fn button_icon_maps_to_appkit(ui: &Ui) -> Result<()> {
+    use objc2_app_kit::NSCellImagePosition;
+    let button = ui.button("コピー")?;
+    let native: Retained<NSButton> = button
+        .native_view()
+        .downcast()
+        .expect("ボタンは NSButton であること");
+    assert!(native.image().is_none(), "既定では画像が無いこと");
+
+    button.set_icon(Some(ToolbarIcon::Copy));
+    assert!(native.image().is_some(), "SF Symbols の画像が付くこと");
+    assert_eq!(native.imagePosition(), NSCellImagePosition::ImageLeading);
+
+    button.set_text("");
+    assert_eq!(
+        native.imagePosition(),
+        NSCellImagePosition::ImageOnly,
+        "文字が空ならアイコンだけにすること"
+    );
+
+    button.set_icon(None);
+    assert!(native.image().is_none(), "None で画像を外すこと");
+    assert_eq!(native.imagePosition(), NSCellImagePosition::NoImage);
     Ok(())
 }
 

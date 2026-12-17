@@ -22,6 +22,20 @@ impl Button {
         self.0.set_enabled(enabled)
     }
 
+    /// An icon before the text, or `None` (the default) for text alone. With an
+    /// empty text the button shows only the icon; then give it a name with
+    /// [`set_accessible_label`](Self::set_accessible_label), and a
+    /// tooltip for the mouse.
+    ///
+    /// The icon is the platform's own for the kind of action, the same as on a
+    /// toolbar (see [`ToolbarIcon`](naui_core::ToolbarIcon)): an SF Symbol on
+    /// macOS and iOS, an icon theme name on Linux, a Segoe Fluent Icons glyph on
+    /// Windows, and naui's line drawing on the Web.
+    #[inline]
+    pub fn set_icon(&self, icon: Option<naui_core::ToolbarIcon>) {
+        self.0.set_icon(icon)
+    }
+
     /// The button's role. The default is [`ButtonRole::Normal`].
     ///
     /// Only applies libadwaita's style classes (`.suggested-action` /
