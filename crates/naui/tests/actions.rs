@@ -35,7 +35,6 @@ naui::test_cases!(
     open_url_is_recorded_instead_of_opened,
     desktop_notifications_are_kept_instead_of_sent,
     shortcuts_go_from_the_focus_outward,
-    a_page_goes_over_the_root_and_back,
 );
 
 /// Records every value a notification passes.
@@ -763,37 +762,6 @@ async fn shortcuts_go_from_the_focus_outward(ui: Ui) -> Result<()> {
         EventResponse::Continue
     );
     assert_eq!(take(), ["window key_down", "window key_down"]);
-    window.close();
-    Ok(())
-}
-
-/// Pages go over the root and come off again: `on_back` once for each time the
-/// user goes back, never for `pop`.
-async fn a_page_goes_over_the_root_and_back(ui: Ui) -> Result<()> {
-    let window = shown_window(&ui, "pages")?;
-    let pages = ui.page_stack()?;
-    let root = ui.label("root")?;
-    pages.set_root(&root);
-    window.set_child(&pages);
-    let backs = Rc::new(Cell::new(0));
-    pages.on_back({
-        let backs = Rc::clone(&backs);
-        move || backs.set(backs.get() + 1)
-    });
-
-    let settings = ui.label("settings")?;
-    pages.push("Settings", &settings)?;
-    assert_eq!(pages.len(), 1);
-    let detail = ui.label("detail")?;
-    pages.push("Detail", &detail)?;
-    assert_eq!(pages.len(), 2);
-
-    pages.go_back();
-    assert_eq!((pages.len(), backs.get()), (1, 1));
-    pages.pop();
-    assert_eq!((pages.len(), backs.get()), (0, 1));
-    pages.go_back();
-    assert_eq!(backs.get(), 1, "nothing to go back from");
     window.close();
     Ok(())
 }

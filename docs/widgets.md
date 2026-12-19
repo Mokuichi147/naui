@@ -101,7 +101,6 @@ Legend:
 | `Breadcrumbs` | 🟡 `HyperlinkButton` + separators | ✅ `NSPathControl` | 🟡 `UIButton`s + chevrons | 🟡 `GtkLabel` links + separators | 🟡 `<nav><ol><li><a>` |
 | `Pagination` | 🟡 `Button` + `ToggleButton` | 🟡 `NSButton` + `NSSegmentedControl` | ✅ `UIPageControl` | 🟡 `GtkButton` + `GtkToggleButton` | 🟡 `<nav>` + `<button>` |
 | `Link` | ✅ `HyperlinkButton` | 🟡 `NSButton` + `NSWorkspace` | ✅ `UIButton` (plain, link color) | ✅ `GtkLinkButton` | ✅ `<a>` |
-| `PageStack` | 🟡 `Stack` + a back `Button` | 🟡 `Stack` + a back `Button` | ✅ `UINavigationController` | 🟡 `Stack` + a back `Button` | 🟡 `Stack` + a back `Button` |
 
 ## Construction per platform
 
@@ -575,13 +574,6 @@ collected in [Known limitations](known-limitations.md).
   (a custom detent on iPhone, `preferredContentSize` on iPad). Swiping it down cancels.
 - **`Toast`**: a `UIVisualEffectView` added to the `UIWindow`, inside the safe area and
   above the keyboard. UIKit has no such control.
-- **`PageStack`**: each page is a view controller of its own, pushed on the
-  `UINavigationController` the stack is in, so the title and the back button are in
-  the navigation bar and swiping from the leading edge goes back. On an iPhone the
-  `Sidebar`'s content is in that navigation controller, so going back from a page
-  shows the content, and swiping across the sidebar list shows the content again.
-  Elsewhere, and on iOS before the stack is in a window, the page takes the root's
-  place under a row with a back button and the title.
 
 ### Linux construction
 

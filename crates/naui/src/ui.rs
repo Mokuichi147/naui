@@ -80,11 +80,6 @@ impl Ui {
         self.0.adaptive_panes().map(AdaptivePanes)
     }
 
-    /// Pages shown over a root, each going back to the one under it.
-    pub fn page_stack(&self) -> Result<crate::PageStack> {
-        crate::PageStack::new(self)
-    }
-
     /// A widget that is just empty space. It absorbs a stack's leftover space and
     /// pushes the others away.
     #[inline]
