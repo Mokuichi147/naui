@@ -68,7 +68,12 @@ fn style(element: &HtmlElement, property: &str, value: &str) {
 
 /// Creates the inline SVG for one icon. Sidebar items use it too.
 pub(crate) fn icon_svg(doc: &Document, icon: ToolbarIcon) -> Result<Element> {
-    path_svg(doc, icon.svg_path())
+    let svg = path_svg(doc, icon.svg_path())?;
+    if icon.svg_filled() {
+        // 線の色で中も塗る。線は残すので、角は線画と同じく丸くなる。
+        let _ = svg.set_attribute("fill", "currentColor");
+    }
+    Ok(svg)
 }
 
 /// Creates the inline SVG for one line-drawn shape (24x24 coordinate space).
