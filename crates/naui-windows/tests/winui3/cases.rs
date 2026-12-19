@@ -858,6 +858,10 @@ const CASES: &[Case] = &[
         "Canvas の set_cursor が ProtectedCursor に InputSystemCursor を置き、Arrow で外す",
         canvas_cursor_sets_the_protected_cursor,
     ),
+    (
+        "ページが Frame の Page に積まれ、戻るボタンで on_back が呼ばれ、pop では呼ばれず中身を放す",
+        pages_go_over_the_root_and_back,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -15556,5 +15560,135 @@ fn canvas_cursor_sets_the_protected_cursor(ui: &Ui) -> Result<()> {
     canvas.set_cursor(CursorShape::Arrow);
     assert_eq!(canvas.cursor(), CursorShape::Arrow);
     assert_eq!(shown(), None, "Arrow は外して親の矢印に任せる");
+    Ok(())
+}
+
+/// `PageView` puts each page into a `Page` its `Frame` goes to, under a row with a
+/// back button (with an accessible name) and the title. The back button calls the
+/// page's `on_back` and shows the page under it again; `PushedPage::pop` takes the
+/// page and those over it off the back stack without calling it. A page taken off
+/// gives its content back, so it can be pushed again.
+fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{Button as XamlButton, Page, Panel};
+    use naui_winui3::Microsoft::UI::Xaml::DependencyObject;
+
+    let window = ui.window("ページ", 600.0, 400.0)?;
+    let view = ui.page_view()?;
+    let root = ui.label("根")?;
+    view.set_root(&root);
+    window.set_child(&view);
+    window.show();
+    let frame = view.native_frame();
+    let current = || {
+        frame
+            .Content()
+            .expect("Content")
+            .cast::<Page>()
+            .expect("Page")
+    };
+    let root_page = current();
+    assert!(
+        !frame.CanGoBack().expect("CanGoBack"),
+        "根からは戻れないこと"
+    );
+
+    let backs = Rc::new(RefCell::new(Vec::<&'static str>::new()));
+    let counter = |name: &'static str| -> Box<dyn FnMut()> {
+        let backs = backs.clone();
+        Box::new(move || backs.borrow_mut().push(name))
+    };
+    let settings = ui.label("設定の中身")?;
+    let first = view
+        .push("設定", &settings, counter("設定"))
+        .expect("積めること");
+    let page = current();
+    assert_ne!(page, root_page, "新しい Page へ移ること");
+    assert_eq!(frame.BackStackDepth().expect("BackStackDepth"), 1);
+
+    // ページの中身: 戻るボタンと見出しの行、その下に中身。
+    let side = page
+        .Content()
+        .expect("Content")
+        .cast::<Panel>()
+        .expect("Panel");
+    let header = side
+        .Children()
+        .and_then(|children| children.GetAt(0))
+        .and_then(|element| element.cast::<Panel>())
+        .expect("見出しの行");
+    let parts = header.Children().expect("Children");
+    let back = parts
+        .GetAt(0)
+        .and_then(|element| element.cast::<XamlButton>())
+        .expect("戻るボタン");
+    let title = parts
+        .GetAt(1)
+        .and_then(|element| element.cast::<TextBlock>())
+        .expect("見出し");
+    assert_eq!(title.Text().expect("Text").to_string(), "設定");
+    assert_eq!(
+        AutomationProperties::GetName(&back.cast::<DependencyObject>().expect("DependencyObject"))
+            .expect("Name")
+            .to_string(),
+        naui_core::ui_strings().back,
+        "戻るボタンは読み上げられる名前を持つこと"
+    );
+
+    automation::invoke(&back.cast::<UIElement>().expect("UIElement"));
+    pump_until(Duration::from_millis(500), || backs.borrow().len() == 1);
+    assert_eq!(
+        *backs.borrow(),
+        ["設定"],
+        "戻るボタンで on_back が呼ばれること"
+    );
+    assert!(!first.is_shown());
+    assert_eq!(current(), root_page, "根のページへ戻ること");
+    assert!(!frame.CanGoBack().expect("CanGoBack"));
+    assert_eq!(
+        frame
+            .ForwardStack()
+            .and_then(|stack| stack.Size())
+            .expect("ForwardStack"),
+        0,
+        "進む先は残さないこと"
+    );
+
+    // 外したページの中身は放されるので、もう一度積める。
+    let mut again = None;
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        again = view.push("設定", &settings, counter("もう一度"));
+        again.is_some()
+    });
+    let again = again.expect("外したページの中身をもう一度積めること");
+
+    let a = ui.label("一枚目")?;
+    let b = ui.label("二枚目")?;
+    let lower = view
+        .push("一枚目", &a, counter("一枚目"))
+        .expect("積めること");
+    let upper = view
+        .push("二枚目", &b, counter("二枚目"))
+        .expect("積めること");
+    assert_eq!(frame.BackStackDepth().expect("BackStackDepth"), 3);
+    lower.pop();
+    assert!(
+        !lower.is_shown() && !upper.is_shown(),
+        "上のページも一緒に外れること"
+    );
+    assert!(again.is_shown(), "下のページは残ること");
+    assert_eq!(frame.BackStackDepth().expect("BackStackDepth"), 1);
+    again.pop();
+    assert_eq!(current(), root_page);
+    assert_eq!(backs.borrow().len(), 1, "pop では on_back を呼ばないこと");
+
+    let held = ui.label("別の場所")?;
+    let other = ui.stack(Orientation::Vertical)?;
+    other.append(&held);
+    assert!(
+        view.push("断る", &held, counter("断る")).is_none(),
+        "別のコンテナにある子は断ること"
+    );
+    window.close();
     Ok(())
 }

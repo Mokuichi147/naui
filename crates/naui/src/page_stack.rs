@@ -33,6 +33,9 @@ use naui_core::{ui_strings, Align, Orientation, Padding, Result, Sizing, TextSty
 ///   and Escape, Alt+←, the mouse's back button and a swipe go back. A row with a
 ///   back button and the title sits above each page, as libadwaita leaves the back
 ///   button to the page.
+/// - **Windows**: a `Frame`. A page comes in with the drill-in transition, and goes
+///   out with it played backward. A row with a back button (Alt+← presses it) and
+///   the title sits above each page, as the `Frame` draws no back button.
 /// - **Elsewhere**: the page takes the root's place inside the stack, under a row
 ///   with a back button and its title. The window's toolbar and sidebar stay.
 ///
@@ -41,18 +44,25 @@ use naui_core::{ui_strings, Align, Orientation, Padding, Result, Sizing, TextSty
 #[derive(Clone)]
 pub struct PageStack(Rc<PageStackInner>);
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    unix,
-    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+#[cfg(any(
+    all(
+        not(target_arch = "wasm32"),
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ),
+    all(not(target_arch = "wasm32"), target_os = "windows")
 ))]
 use view::PageView;
 
-/// The `AdwNavigationView` the root and the pages go into on Linux.
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    unix,
-    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+/// The native view the root and the pages go into: an `AdwNavigationView` on
+/// Linux, a `Frame` on Windows.
+#[cfg(any(
+    all(
+        not(target_arch = "wasm32"),
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ),
+    all(not(target_arch = "wasm32"), target_os = "windows")
 ))]
 // `impl_widget!` が作る公開の操作のうち、ここで使わないものがある。
 #[allow(dead_code)]
@@ -71,10 +81,13 @@ struct PageStackInner {
     /// Holds the root.
     root: Stack,
     /// Holds `root` and the pages, inside `outer`.
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        unix,
-        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    #[cfg(any(
+        all(
+            not(target_arch = "wasm32"),
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ),
+        all(not(target_arch = "wasm32"), target_os = "windows")
     ))]
     view: PageView,
     pages: RefCell<Vec<Page>>,
@@ -90,20 +103,26 @@ struct Page {
 enum Shown {
     /// In `outer`, after the root and the pages under it.
     #[cfg_attr(
-        all(
-            not(target_arch = "wasm32"),
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        any(
+            all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            ),
+            all(not(target_arch = "wasm32"), target_os = "windows")
         ),
         allow(dead_code)
     )]
     InPlace(Stack),
     #[cfg(any(
         target_os = "ios",
-        all(
-            not(target_arch = "wasm32"),
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        any(
+            all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            ),
+            all(not(target_arch = "wasm32"), target_os = "windows")
         )
     ))]
     Pushed(crate::sys::PushedPage),
@@ -115,10 +134,13 @@ impl Shown {
             Shown::InPlace(holder) => Some(holder),
             #[cfg(any(
                 target_os = "ios",
-                all(
-                    not(target_arch = "wasm32"),
-                    unix,
-                    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+                any(
+                    all(
+                        not(target_arch = "wasm32"),
+                        unix,
+                        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+                    ),
+                    all(not(target_arch = "wasm32"), target_os = "windows")
                 )
             ))]
             Shown::Pushed(_) => None,
@@ -136,16 +158,22 @@ impl PageStack {
     pub(crate) fn new(ui: &Ui) -> Result<Self> {
         let outer = filling(ui)?;
         let root = filling(ui)?;
-        #[cfg(not(all(
-            not(target_arch = "wasm32"),
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        #[cfg(not(any(
+            all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            ),
+            all(not(target_arch = "wasm32"), target_os = "windows")
         )))]
         outer.append(&root);
-        #[cfg(all(
-            not(target_arch = "wasm32"),
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        #[cfg(any(
+            all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            ),
+            all(not(target_arch = "wasm32"), target_os = "windows")
         ))]
         let view = {
             let view = PageView(ui.0.page_view()?);
@@ -159,10 +187,13 @@ impl PageStack {
             ui: ui.clone(),
             outer,
             root,
-            #[cfg(all(
-                not(target_arch = "wasm32"),
-                unix,
-                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            #[cfg(any(
+                all(
+                    not(target_arch = "wasm32"),
+                    unix,
+                    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+                ),
+                all(not(target_arch = "wasm32"), target_os = "windows")
             ))]
             view,
             pages: RefCell::new(Vec::new()),
@@ -205,10 +236,13 @@ impl PageStack {
                 return Ok(());
             }
         }
-        #[cfg(all(
-            not(target_arch = "wasm32"),
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        #[cfg(any(
+            all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            ),
+            all(not(target_arch = "wasm32"), target_os = "windows")
         ))]
         {
             let this = inner.this.clone();
@@ -221,7 +255,7 @@ impl PageStack {
                     }
                 }),
             );
-            // GTK が断った (ページがまだ別のコンテナにある) ときは何も積まない。
+            // バックエンドが断った (ページがまだ別のコンテナにある) ときは何も積まない。
             if let Some(pushed) = pushed {
                 inner.pages.borrow_mut().push(Page {
                     id,
@@ -230,10 +264,13 @@ impl PageStack {
             }
             Ok(())
         }
-        #[cfg(not(all(
-            not(target_arch = "wasm32"),
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        #[cfg(not(any(
+            all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            ),
+            all(not(target_arch = "wasm32"), target_os = "windows")
         )))]
         {
             let holder = inner.page_in_place(title, page, id)?;
@@ -295,10 +332,13 @@ impl PageStack {
     #[cfg_attr(
         not(any(
             target_os = "ios",
-            all(
-                not(target_arch = "wasm32"),
-                unix,
-                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            any(
+                all(
+                    not(target_arch = "wasm32"),
+                    unix,
+                    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+                ),
+                all(not(target_arch = "wasm32"), target_os = "windows")
             )
         )),
         allow(dead_code)
@@ -319,10 +359,13 @@ impl PageStack {
 impl PageStackInner {
     /// A page shown in place: a row with the back button and the title, then `page`.
     #[cfg_attr(
-        all(
-            not(target_arch = "wasm32"),
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        any(
+            all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            ),
+            all(not(target_arch = "wasm32"), target_os = "windows")
         ),
         allow(dead_code)
     )]
@@ -369,10 +412,13 @@ impl PageStackInner {
         // The topmost pushed one takes the others over it with it.
         #[cfg(any(
             target_os = "ios",
-            all(
-                not(target_arch = "wasm32"),
-                unix,
-                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            any(
+                all(
+                    not(target_arch = "wasm32"),
+                    unix,
+                    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+                ),
+                all(not(target_arch = "wasm32"), target_os = "windows")
             )
         ))]
         if let Some(Shown::Pushed(pushed)) = taken

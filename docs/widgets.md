@@ -101,7 +101,7 @@ Legend:
 | `Breadcrumbs` | 🟡 `HyperlinkButton` + separators | ✅ `NSPathControl` | 🟡 `UIButton`s + chevrons | 🟡 `GtkLabel` links + separators | 🟡 `<nav><ol><li><a>` |
 | `Pagination` | 🟡 `Button` + `ToggleButton` | 🟡 `NSButton` + `NSSegmentedControl` | ✅ `UIPageControl` | 🟡 `GtkButton` + `GtkToggleButton` | 🟡 `<nav>` + `<button>` |
 | `Link` | ✅ `HyperlinkButton` | 🟡 `NSButton` + `NSWorkspace` | ✅ `UIButton` (plain, link color) | ✅ `GtkLinkButton` | ✅ `<a>` |
-| `PageStack` | 🟡 `Stack` + a back `Button` | 🟡 `Stack` + a back `Button` | ✅ `UINavigationController` | ✅ `AdwNavigationView` + a back `GtkButton` | 🟡 `Stack` + a back `Button` |
+| `PageStack` | ✅ `Frame` + a back `Button` | 🟡 `Stack` + a back `Button` | ✅ `UINavigationController` | ✅ `AdwNavigationView` + a back `GtkButton` | 🟡 `Stack` + a back `Button` |
 
 ## Construction per platform
 
@@ -189,6 +189,14 @@ collected in [Known limitations](known-limitations.md).
   other platforms. When the width hides a pane, WinUI has already moved focus to
   the next tab stop by `ModeChanged`, so naui remembers the pane that last raised
   `GotFocus` and moves focus into the pane shown.
+- **`PageStack`**: A `Frame`. A `Frame` goes to a page type and makes the page, so
+  naui goes to `Page` itself and puts the content into the `Page` made. Each page
+  keeps its instance (`NavigationCacheMode::Required`), so going back shows the same
+  content; going deeper plays `DrillInNavigationTransitionInfo`, and going back plays
+  it backward. Pages taken off from code leave the back stack, and nothing is kept
+  to go forward to. The `Frame` draws no back button, so a `Button` with the `Back`
+  symbol (Alt+← presses it) and the title sit above each page. The content of a page
+  taken off is taken out once the page leaves the visual tree (`Unloaded`).
 - **`Label`**: The `TextBlock` is created from XAML with
   `TextTrimming="CharacterEllipsis"` (wrapping is switched with `TextWrapping`).
   `set_rich_text` fills `TextBlock.Inlines` with a `Run` per run, inside a
