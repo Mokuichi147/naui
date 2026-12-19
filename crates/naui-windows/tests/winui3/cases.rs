@@ -15588,6 +15588,23 @@ fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
             .expect("Page")
     };
     let root_page = current();
+    // 戻ると Frame は下のページを作り直すので、同じ Page かではなく、中身がどの
+    // Page に入っているかで見る。
+    let page_of = |widget: &dyn Widget| -> Option<Page> {
+        let mut element = widget.native_element().cast::<FrameworkElement>().ok()?;
+        loop {
+            let parent = element.Parent().ok()?;
+            if let Ok(page) = parent.cast::<Page>() {
+                return Some(page);
+            }
+            element = parent.cast::<FrameworkElement>().ok()?;
+        }
+    };
+    assert_eq!(
+        page_of(&root),
+        Some(root_page.clone()),
+        "根の中身が出ること"
+    );
     assert!(
         !frame.CanGoBack().expect("CanGoBack"),
         "根からは戻れないこと"
@@ -15643,7 +15660,11 @@ fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
         "戻るボタンで on_back が呼ばれること"
     );
     assert!(!first.is_shown());
-    assert_eq!(current(), root_page, "根のページへ戻ること");
+    assert_eq!(
+        page_of(&root),
+        Some(current()),
+        "根の中身が出るページへ戻ること"
+    );
     assert!(!frame.CanGoBack().expect("CanGoBack"));
     assert_eq!(
         frame
@@ -15679,7 +15700,7 @@ fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
     assert!(again.is_shown(), "下のページは残ること");
     assert_eq!(frame.BackStackDepth().expect("BackStackDepth"), 1);
     again.pop();
-    assert_eq!(current(), root_page);
+    assert_eq!(page_of(&root), Some(current()), "根の中身が出ること");
     assert_eq!(backs.borrow().len(), 1, "pop では on_back を呼ばないこと");
 
     let held = ui.label("別の場所")?;

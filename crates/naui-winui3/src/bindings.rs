@@ -184846,13 +184846,6 @@ pub mod Microsoft {
                 }
                 pub trait IPage_Impl: windows_core::IUnknownImpl {
                     fn Frame(&self) -> windows_core::Result<Frame>;
-                    fn NavigationCacheMode(
-                        &self,
-                    ) -> windows_core::Result<super::Navigation::NavigationCacheMode>;
-                    fn SetNavigationCacheMode(
-                        &self,
-                        value: super::Navigation::NavigationCacheMode,
-                    ) -> windows_core::Result<()>;
                     fn TopAppBar(&self) -> windows_core::Result<AppBar>;
                     fn SetTopAppBar(
                         &self,
@@ -184884,38 +184877,6 @@ pub mod Microsoft {
                                     }
                                     Err(err) => err.into(),
                                 }
-                            }
-                        }
-                        unsafe extern "system" fn NavigationCacheMode<
-                            Identity: IPage_Impl,
-                            const OFFSET: isize,
-                        >(
-                            this: *mut core::ffi::c_void,
-                            result__: *mut super::Navigation::NavigationCacheMode,
-                        ) -> windows_core::HRESULT {
-                            unsafe {
-                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
-                                    as *const Identity);
-                                match IPage_Impl::NavigationCacheMode(this) {
-                                    Ok(ok__) => {
-                                        result__.write(core::mem::transmute_copy(&ok__));
-                                        windows_core::HRESULT(0)
-                                    }
-                                    Err(err) => err.into(),
-                                }
-                            }
-                        }
-                        unsafe extern "system" fn SetNavigationCacheMode<
-                            Identity: IPage_Impl,
-                            const OFFSET: isize,
-                        >(
-                            this: *mut core::ffi::c_void,
-                            value: super::Navigation::NavigationCacheMode,
-                        ) -> windows_core::HRESULT {
-                            unsafe {
-                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
-                                    as *const Identity);
-                                IPage_Impl::SetNavigationCacheMode(this, value).into()
                             }
                         }
                         unsafe extern "system" fn TopAppBar<
@@ -184990,8 +184951,8 @@ pub mod Microsoft {
                             base__: windows_core::IInspectable_Vtbl::new::<Identity, IPage, OFFSET>(
                             ),
                             Frame: Frame::<Identity, OFFSET>,
-                            NavigationCacheMode: NavigationCacheMode::<Identity, OFFSET>,
-                            SetNavigationCacheMode: SetNavigationCacheMode::<Identity, OFFSET>,
+                            NavigationCacheMode: 0,
+                            SetNavigationCacheMode: 0,
                             TopAppBar: TopAppBar::<Identity, OFFSET>,
                             SetTopAppBar: SetTopAppBar::<Identity, OFFSET>,
                             BottomAppBar: BottomAppBar::<Identity, OFFSET>,
@@ -185011,16 +184972,8 @@ pub mod Microsoft {
                         *mut *mut core::ffi::c_void,
                     )
                         -> windows_core::HRESULT,
-                    pub NavigationCacheMode: unsafe extern "system" fn(
-                        *mut core::ffi::c_void,
-                        *mut super::Navigation::NavigationCacheMode,
-                    )
-                        -> windows_core::HRESULT,
-                    pub SetNavigationCacheMode: unsafe extern "system" fn(
-                        *mut core::ffi::c_void,
-                        super::Navigation::NavigationCacheMode,
-                    )
-                        -> windows_core::HRESULT,
+                    NavigationCacheMode: usize,
+                    SetNavigationCacheMode: usize,
                     pub TopAppBar: unsafe extern "system" fn(
                         *mut core::ffi::c_void,
                         *mut *mut core::ffi::c_void,
@@ -292525,33 +292478,6 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .and_then(|| windows_core::Type::from_abi(result__))
-                        }
-                    }
-                    pub fn NavigationCacheMode(
-                        &self,
-                    ) -> windows_core::Result<super::Navigation::NavigationCacheMode>
-                    {
-                        let this = self;
-                        unsafe {
-                            let mut result__ = core::mem::zeroed();
-                            (windows_core::Interface::vtable(this).NavigationCacheMode)(
-                                windows_core::Interface::as_raw(this),
-                                &mut result__,
-                            )
-                            .map(|| result__)
-                        }
-                    }
-                    pub fn SetNavigationCacheMode(
-                        &self,
-                        value: super::Navigation::NavigationCacheMode,
-                    ) -> windows_core::Result<()> {
-                        let this = self;
-                        unsafe {
-                            (windows_core::Interface::vtable(this).SetNavigationCacheMode)(
-                                windows_core::Interface::as_raw(this),
-                                value,
-                            )
-                            .ok()
                         }
                     }
                     pub fn TopAppBar(&self) -> windows_core::Result<AppBar> {
@@ -418118,23 +418044,6 @@ pub mod Microsoft {
                         *mut *mut core::ffi::c_void,
                     )
                         -> windows_core::HRESULT,
-                }
-                #[repr(transparent)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct NavigationCacheMode(pub i32);
-                impl NavigationCacheMode {
-                    pub const Disabled: Self = Self(0i32);
-                    pub const Required: Self = Self(1i32);
-                    pub const Enabled: Self = Self(2i32);
-                }
-                impl windows_core::TypeKind for NavigationCacheMode {
-                    type TypeKind = windows_core::CopyType;
-                }
-                impl windows_core::RuntimeType for NavigationCacheMode {
-                    const SIGNATURE: windows_core::imp::ConstBuffer =
-                        windows_core::imp::ConstBuffer::from_slice(
-                            b"enum(Microsoft.UI.Xaml.Navigation.NavigationCacheMode;i4)",
-                        );
                 }
                 #[repr(transparent)]
                 #[derive(Clone, Debug, Eq, PartialEq)]

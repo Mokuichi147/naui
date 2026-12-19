@@ -190,10 +190,10 @@ collected in [Known limitations](known-limitations.md).
   the next tab stop by `ModeChanged`, so naui remembers the pane that last raised
   `GotFocus` and moves focus into the pane shown.
 - **`PageStack`**: A `Frame`. A `Frame` goes to a page type and makes the page, so
-  naui goes to `Page` itself and puts the content into the `Page` made. Each page
-  keeps its instance (`NavigationCacheMode::Required`), so going back shows the same
-  content; going deeper plays `DrillInNavigationTransitionInfo`, and going back plays
-  it backward. Pages taken off from code leave the back stack, and nothing is kept
+  naui goes to `Page` itself and puts the content into the `Page` made. Going back,
+  the `Frame` makes the page under it again, and naui moves that page's content into
+  it. Going deeper plays `DrillInNavigationTransitionInfo`, and going back plays it
+  backward. Pages taken off from code leave the back stack, and nothing is kept
   to go forward to. The `Frame` draws no back button, so a `Button` with the `Back`
   symbol (Alt+← presses it) and the title sit above each page. The content of a page
   taken off is taken out once the page leaves the visual tree (`Unloaded`).

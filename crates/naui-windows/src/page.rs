@@ -6,8 +6,8 @@
 //! `DrillInNavigationTransitionInfo`, for going deeper, played backward when going
 //! back). A `Frame` goes to a page *type* and makes the page itself, so naui goes to
 //! `Page` (a type XAML knows without an app's own metadata) and puts the content into
-//! the `Page` it made. Every page keeps its instance (`NavigationCacheMode::Required`),
-//! so going back shows the same content again.
+//! the `Page` it made. Going back, the `Frame` makes the page under it again, so naui
+//! moves that page's content into the `Page` shown.
 //!
 //! As with `AdaptivePanes`, the control draws no back button (apps put one in a
 //! `NavigationView` or the title bar), so a `Button` with the `Back` symbol (the
@@ -27,7 +27,6 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
 };
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use naui_winui3::Microsoft::UI::Xaml::Media::Animation::DrillInNavigationTransitionInfo;
-use naui_winui3::Microsoft::UI::Xaml::Navigation::NavigationCacheMode;
 use naui_winui3::Microsoft::UI::Xaml::{
     FrameworkElement, GridLength, GridUnitType, HorizontalAlignment, RoutedEventHandler, UIElement,
     VerticalAlignment,
@@ -60,6 +59,8 @@ type BackHandler = Box<dyn FnMut()>;
 
 struct PageViewInner {
     native: Frame,
+    /// The `Page` that shows the root now.
+    root_page: RefCell<Page>,
     /// The container the root is put into, the content of the first page.
     root_pane: XamlGrid,
     /// Holds the root's handle, keeping it alive along with its callbacks.
@@ -69,7 +70,10 @@ struct PageViewInner {
 }
 
 struct PageEntry {
-    page: Page,
+    /// The `Page` that shows it now.
+    page: RefCell<Page>,
+    /// The page's content: the row with the back button and the title, then `pane`.
+    side: XamlGrid,
     /// The container the page's content is put into.
     pane: XamlGrid,
     /// Holds the page's handle until its content is taken out.
@@ -107,7 +111,6 @@ pub struct PushedPage {
 impl PageView {
     pub(crate) fn new() -> Result<Self> {
         let native = Frame::new().map_err(|e| to_error("create the Frame", e))?;
-        // 戻った先は前の Page のまま (中身も残る) なので、前へ進む先は持たない。
         let root_pane = pane()?;
         let root_page = navigate(&native, false)?;
         root_page
@@ -115,6 +118,7 @@ impl PageView {
             .map_err(|e| to_error("put the root into its page", e))?;
         Ok(Self(Rc::new(PageViewInner {
             native,
+            root_page: RefCell::new(root_page),
             root_pane,
             root: RefCell::new(None),
             pages: RefCell::new(Vec::new()),
@@ -177,7 +181,8 @@ impl PageView {
             }
         };
         let entry = Rc::new(PageEntry {
-            page: new_page,
+            page: RefCell::new(new_page),
+            side,
             pane,
             child: RefCell::new(Some(page.boxed_clone())),
             gone: Cell::new(false),
@@ -208,7 +213,7 @@ impl PageView {
             }
             Ok(())
         });
-        if let Err(error) = entry.page.Unloaded(&unloaded) {
+        if let Err(error) = entry.side.Unloaded(&unloaded) {
             eprintln!("naui-windows: failed to subscribe to the page leaving: {error}");
         }
 
@@ -258,12 +263,9 @@ impl PageViewInner {
             page.gone.set(true);
         }
         // 一番上のページが木に入っていなければ (窓に出ていないなど)、`Unloaded` は来ない。
-        let top_loaded = taken.last().is_some_and(|top| {
-            top.page
-                .cast::<FrameworkElement>()
-                .and_then(|element| element.IsLoaded())
-                .unwrap_or(false)
-        });
+        let top_loaded = taken
+            .last()
+            .is_some_and(|top| top.side.IsLoaded().unwrap_or(false));
         // 一番上のページは Frame の今の中身で、それより下のものは戻る履歴にある。
         // 履歴から外してから 1 つ戻れば、`entry` の下のページへ着く。
         let back_stack = self.native.BackStack();
@@ -283,6 +285,7 @@ impl PageViewInner {
                 eprintln!("naui-windows: failed to go back: {error}");
             }
         }
+        self.adopt_shown();
         // 戻った後に「進む」先へ残ったページは使わない。
         if let Ok(forward) = self.native.ForwardStack() {
             let _ = forward.Clear();
@@ -292,6 +295,38 @@ impl PageViewInner {
         for page in taken.iter().rev().skip(skip) {
             page.release();
         }
+    }
+}
+
+impl PageViewInner {
+    /// Puts the content of the page now on top (or the root) into the `Page` the
+    /// `Frame` shows, which going back makes anew.
+    fn adopt_shown(&self) {
+        let Ok(shown) = self
+            .native
+            .Content()
+            .and_then(|content| content.cast::<Page>())
+        else {
+            return;
+        };
+        let top = self.pages.borrow().last().cloned();
+        let (holder, content) = match &top {
+            Some(entry) => (&entry.page, entry.side.cast::<UIElement>()),
+            None => (&self.root_page, self.root_pane.cast::<UIElement>()),
+        };
+        let Ok(content) = content else {
+            return;
+        };
+        let previous = holder.borrow().clone();
+        if previous == shown {
+            return;
+        }
+        // 前の Page から外してからでないと、新しい Page へ入れられない。
+        let _ = previous.SetContent(None::<&UIElement>);
+        if let Err(error) = shown.SetContent(&content) {
+            eprintln!("naui-windows: failed to show the page again: {error}");
+        }
+        *holder.borrow_mut() = shown;
     }
 }
 
@@ -311,8 +346,7 @@ impl PushedPage {
     }
 }
 
-/// Goes to a new `Page` in `frame`, and returns it. Every page keeps its instance,
-/// so going back shows it as it was.
+/// Goes to a new `Page` in `frame`, and returns it.
 fn navigate(frame: &Frame, transition: bool) -> Result<Page> {
     let page_type = TypeName {
         Name: HSTRING::from("Microsoft.UI.Xaml.Controls.Page"),
@@ -332,13 +366,10 @@ fn navigate(frame: &Frame, transition: bool) -> Result<Page> {
             "the Frame refused",
         ));
     }
-    let page = frame
+    frame
         .Content()
         .and_then(|content| content.cast::<Page>())
-        .map_err(|e| to_error("read the new page", e))?;
-    page.SetNavigationCacheMode(NavigationCacheMode::Required)
-        .map_err(|e| to_error("keep the page", e))?;
-    Ok(page)
+        .map_err(|e| to_error("read the new page", e))
 }
 
 /// Puts `element` into `pane`, replacing what was there. `false` if it could not.

@@ -224,7 +224,6 @@ Microsoft.UI.Xaml.Media.SolidColorBrush
 Microsoft.UI.Xaml.Media.Stretch
 Microsoft.UI.Xaml.Media.SystemBackdrop
 Microsoft.UI.Xaml.Media.VisualTreeHelper
-Microsoft.UI.Xaml.Navigation.NavigationCacheMode
 Microsoft.UI.Xaml.Navigation.PageStackEntry
 Microsoft.UI.Xaml.ResourceDictionary
 Microsoft.UI.Xaml.RoutedEventHandler
