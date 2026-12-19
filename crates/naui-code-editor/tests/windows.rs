@@ -8,8 +8,8 @@
 #[cfg(target_os = "windows")]
 naui::test_cases!(lines_in_other_fonts_keep_their_place);
 
-/// Elsewhere there is nothing to run. The summary is what the iOS runner
-/// (`tools/ios-sim-runner.sh`) tells success by.
+/// Elsewhere there is nothing to run. The summary keeps the output in the shape of
+/// the other test targets.
 #[cfg(not(target_os = "windows"))]
 fn main() {
     println!("test result: ok. 0 passed; 0 failed");
