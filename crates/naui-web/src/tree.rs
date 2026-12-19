@@ -33,6 +33,7 @@ use web_sys::{Document, Element, Event, HtmlElement, KeyboardEvent, MouseEvent};
 use crate::handover::Owner;
 use crate::list::control_was_targeted;
 use crate::widgets::{create, impl_widget, Listener, Widget};
+use crate::SharedSlot;
 
 /// The indentation per level (px).
 const INDENT: f64 = 16.0;
@@ -182,10 +183,13 @@ fn style(element: &HtmlElement, property: &str, value: &str) {
     let _ = element.style().set_property(property, value);
 }
 
+/// The closure notified with the path of the selected item.
+type SelectionFn = dyn FnMut(&[usize]);
+
 /// The handler notified when the selection changes. Called with the path of the
 /// selected item (an empty path when the selection is cleared).
 #[derive(Clone, Default)]
-struct SelectionHandler(Rc<RefCell<Option<Box<dyn FnMut(&[usize])>>>>);
+struct SelectionHandler(SharedSlot<SelectionFn>);
 
 impl SelectionHandler {
     fn set(&self, f: impl FnMut(&[usize]) + 'static) {
@@ -206,9 +210,12 @@ impl SelectionHandler {
     }
 }
 
+/// The closure notified with the path and the new expansion state.
+type ExpandFn = dyn FnMut(&[usize], bool);
+
 /// The handler notified when expansion changes.
 #[derive(Clone, Default)]
-struct ExpandHandler(Rc<RefCell<Option<Box<dyn FnMut(&[usize], bool)>>>>);
+struct ExpandHandler(SharedSlot<ExpandFn>);
 
 impl ExpandHandler {
     fn set(&self, f: impl FnMut(&[usize], bool) + 'static) {

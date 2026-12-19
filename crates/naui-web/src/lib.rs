@@ -11,6 +11,22 @@
 #![cfg(target_arch = "wasm32")]
 #![forbid(unsafe_code)]
 
+/// A slot for a callback that may be empty.
+///
+/// Writing `RefCell<Option<Box<dyn FnMut(..)>>>` every time makes the types deep and
+/// is hard on both readers and `clippy::type_complexity`. The function type inside
+/// is written by the user (as in `Slot<dyn FnMut(&str)>`), so higher-ranked
+/// lifetimes are preserved.
+pub(crate) type Slot<F> = std::cell::RefCell<Option<Box<F>>>;
+
+/// A [`Slot`] shared by the clones of a handler.
+pub(crate) type SharedSlot<F> = std::rc::Rc<Slot<F>>;
+
+/// A Rust closure handed to JavaScript that takes the one value the browser
+/// passes (the entries of a `ResizeObserver`, the records of a
+/// `MutationObserver` and the like).
+pub(crate) type JsCallback = wasm_bindgen::closure::Closure<dyn FnMut(wasm_bindgen::JsValue)>;
+
 mod adaptive_panes;
 mod calendar;
 mod canvas;

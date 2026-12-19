@@ -31,6 +31,10 @@ use web_sys::{Document, Element, HtmlElement, HtmlInputElement};
 
 use crate::to_error;
 use crate::widgets::{create, impl_widget, set_disabled, Listener, Widget};
+use crate::Slot;
+
+/// The closure notified with the chosen files.
+type SelectionFn = dyn FnMut(&[FileEntry]);
 
 struct FilePickerInner {
     /// A `<span>` holding a `<button>` and a hidden `<input type="file">`.
@@ -39,7 +43,7 @@ struct FilePickerInner {
     input: HtmlInputElement,
     mode: Cell<FilePickerMode>,
     selection: RefCell<Vec<FileEntry>>,
-    on_select: RefCell<Option<Box<dyn FnMut(&[FileEntry])>>>,
+    on_select: Slot<SelectionFn>,
     /// The thing that forwards the button's click to the `<input>`.
     click: RefCell<Option<Listener>>,
     change: RefCell<Option<Listener>>,

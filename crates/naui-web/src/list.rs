@@ -42,12 +42,13 @@ use web_sys::{
 };
 
 use crate::widgets::{create, impl_widget, Label, Listener, Stack, ValueHandler, Widget};
+use crate::{JsCallback, SharedSlot};
 
 /// The handler notified when a row is clicked.
 ///
 /// Replacing the same row's callback during the call does not double-borrow.
 #[derive(Clone, Default)]
-pub(crate) struct ActivationHandler(Rc<RefCell<Option<Box<dyn FnMut()>>>>);
+pub(crate) struct ActivationHandler(SharedSlot<dyn FnMut()>);
 
 impl ActivationHandler {
     pub(crate) fn set(&self, f: impl FnMut() + 'static) {
@@ -250,13 +251,16 @@ fn style(element: &HtmlElement, property: &str, value: &str) {
     let _ = element.style().set_property(property, value);
 }
 
+/// The closure notified with the selected rows.
+type SelectionFn = dyn FnMut(&[usize]);
+
 /// The handler notified when the selection changes.
 ///
 /// To use the same shape for single and multiple selection, the selected rows are
 /// passed in ascending order. The closure is taken out only for the duration of the
 /// call, so operating on the list from inside the callback does not double-borrow.
 #[derive(Clone, Default)]
-struct SelectionHandler(Rc<RefCell<Option<Box<dyn FnMut(&[usize])>>>>);
+struct SelectionHandler(SharedSlot<SelectionFn>);
 
 impl SelectionHandler {
     fn set(&self, f: impl FnMut(&[usize]) + 'static) {
@@ -341,7 +345,7 @@ struct ListInner {
     fixed_row_height: Cell<Option<f64>>,
     /// Moves the window when the list gets its size or it changes.
     resize_observer: RefCell<Option<ResizeObserver>>,
-    resize_callback: RefCell<Option<Closure<dyn FnMut(JsValue)>>>,
+    resize_callback: RefCell<Option<JsCallback>>,
     mode: Cell<SelectionMode>,
     /// The selected rows (ascending). This is the source of truth for both `<select>`
     /// and the composed list.

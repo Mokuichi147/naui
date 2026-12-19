@@ -19,6 +19,7 @@ use web_sys::{Document, Element, HtmlElement, HtmlImageElement, HtmlMediaElement
 
 use crate::to_error;
 use crate::widgets::{create, impl_widget, Listener, Widget};
+use crate::{SharedSlot, Slot};
 
 /// Turns the fitting into a CSS `object-fit` value.
 fn object_fit(fit: Fit) -> &'static str {
@@ -220,7 +221,7 @@ struct StateHandler(Rc<StateInner>);
 #[derive(Default)]
 struct StateInner {
     state: Cell<PlaybackState>,
-    callback: RefCell<Option<Box<dyn FnMut(PlaybackState)>>>,
+    callback: Slot<dyn FnMut(PlaybackState)>,
 }
 
 impl StateHandler {
@@ -254,7 +255,7 @@ impl StateHandler {
 
 /// A single replaceable closure that reports the playback position.
 #[derive(Clone, Default)]
-struct PositionHandler(Rc<RefCell<Option<Box<dyn FnMut(f64)>>>>);
+struct PositionHandler(SharedSlot<dyn FnMut(f64)>);
 
 impl PositionHandler {
     fn set(&self, f: impl FnMut(f64) + 'static) {
