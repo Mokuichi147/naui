@@ -24,6 +24,7 @@ use web_sys::{Document, Element, HtmlElement, MutationObserver, ResizeObserver};
 
 use crate::to_error;
 use crate::widgets::{create, impl_widget, Listener, Widget};
+use crate::JsCallback;
 
 /// The properties naui writes on the hosted element so that it fills the frame.
 /// Removed again when the element leaves the host.
@@ -40,7 +41,7 @@ struct NativeHostInner {
     /// The hosted element.
     hosted: RefCell<Option<Element>>,
     observer: RefCell<Option<ResizeObserver>>,
-    _observer_callback: RefCell<Option<Closure<dyn FnMut(JsValue)>>>,
+    _observer_callback: RefCell<Option<JsCallback>>,
     /// The `matchMedia` subscription for the ratio last reported.
     ratio_watch: RefCell<Option<(f64, Listener)>>,
     /// `on_file_drop`.
@@ -127,7 +128,7 @@ thread_local! {
     /// The hosts whose joining and leaving the page is watched.
     static HOSTS: RefCell<Vec<Weak<NativeHostInner>>> = const { RefCell::new(Vec::new()) };
     /// The observer of the document's tree, while there are hosts to watch.
-    static TREE: RefCell<Option<(MutationObserver, Closure<dyn FnMut(JsValue)>)>> =
+    static TREE: RefCell<Option<(MutationObserver, JsCallback)>> =
         const { RefCell::new(None) };
 }
 

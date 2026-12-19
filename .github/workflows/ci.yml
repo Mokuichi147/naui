@@ -474,6 +474,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       # wasm-bindgen CLI は Cargo.lock のクレートと同じ版でなければならない。
       - name: wasm-bindgen の版を Cargo.lock から取得
@@ -488,6 +489,8 @@ jobs:
       # __api_contract がバックエンド間のシグネチャのずれを型検査で拾う。
       - name: API 互換性を確認
         run: cargo check --target wasm32-unknown-unknown -p naui-core -p naui-web -p naui -p naui-app -p naui-charts -p naui-markdown -p naui-webview -p naui-code-editor -p naui-wgpu -p signup -p charts -p opener -p markdown -p webview -p code-editor -p wgpu-demo --all-targets
+      - name: clippy
+        run: cargo clippy --target wasm32-unknown-unknown -p naui-core -p naui-web -p naui -p naui-app -p naui-charts -p naui-markdown -p naui-webview -p naui-code-editor -p naui-wgpu -p signup -p charts -p opener -p markdown -p webview -p code-editor -p wgpu-demo --all-targets -- -D warnings
       # Web バックエンドはウィジェットを自前で描かず、ブラウザの挙動
       # (`<label>` を押すとチェックが入る、同じ name のラジオが排他になる、
       # Flexbox が子を並べる) にそのまま乗っている。そこは実ブラウザの上

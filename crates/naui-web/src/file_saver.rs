@@ -35,6 +35,7 @@ use web_sys::{Blob, Document, Element, HtmlElement};
 
 use crate::to_error;
 use crate::widgets::{create, impl_widget, set_disabled, Listener, Widget};
+use crate::Slot;
 
 struct FileSaverInner {
     element: HtmlElement,
@@ -43,8 +44,8 @@ struct FileSaverInner {
     filters: RefCell<Vec<FileFilter>>,
     contents: RefCell<Vec<u8>>,
     destination: RefCell<Option<FileEntry>>,
-    on_save: RefCell<Option<Box<dyn FnMut(&FileEntry)>>>,
-    on_error: RefCell<Option<Box<dyn FnMut(&Error)>>>,
+    on_save: Slot<dyn FnMut(&FileEntry)>,
+    on_error: Slot<dyn FnMut(&Error)>,
     click: RefCell<Option<Listener>>,
     /// The `blob:` URLs handed out for downloads.
     ///
