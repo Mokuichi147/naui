@@ -30,8 +30,7 @@ use objc2_ui_kit::{
     UICollectionViewListCell, UICollectionViewScrollPosition, UIColor, UIImage,
     UINavigationController, UIResponder, UIScrollViewDelegate, UISplitViewController,
     UISplitViewControllerColumn, UISplitViewControllerDelegate, UISplitViewControllerDisplayMode,
-    UISplitViewControllerSplitBehavior, UISplitViewControllerStyle, UISwipeGestureRecognizer,
-    UISwipeGestureRecognizerDirection, UIView, UIViewController,
+    UISplitViewControllerSplitBehavior, UISplitViewControllerStyle, UIView, UIViewController,
 };
 
 use crate::trampoline::ValueHandler;
@@ -85,14 +84,6 @@ define_class!(
         fn view_did_disappear(&self, animated: bool) {
             let _: () = unsafe { msg_send![super(self), viewDidDisappear: animated] };
             self.sync_later();
-        }
-
-        // 狭い画面で一覧を横にスワイプすると、離れたばかりの中身へ戻る。
-        #[unsafe(method(nauiSwipeToContent:))]
-        fn swipe_to_content(&self, _gesture: &UISwipeGestureRecognizer) {
-            if let Some(inner) = self.ivars().borrow().upgrade() {
-                Sidebar(inner).show_content();
-            }
         }
     }
 
@@ -349,18 +340,6 @@ impl Sidebar {
         let controller = SidebarController::alloc(mtm).set_ivars(RefCell::new(Weak::new()));
         let controller: Retained<SidebarController> = unsafe { msg_send![super(controller), init] };
         let list = new_list(mtm, &controller);
-        // SAFETY: コントローラはこのサイドバーが持ち続け、動作は上で定めた 1 引数のもの。
-        let swipe = unsafe {
-            UISwipeGestureRecognizer::initWithTarget_action(
-                UISwipeGestureRecognizer::alloc(mtm),
-                Some(&controller),
-                Some(sel!(nauiSwipeToContent:)),
-            )
-        };
-        swipe.setDirection(
-            UISwipeGestureRecognizerDirection::Left | UISwipeGestureRecognizerDirection::Right,
-        );
-        list.addGestureRecognizer(&swipe);
         controller.setView(Some(&list));
         let navigation = UINavigationController::initWithRootViewController(
             UINavigationController::alloc(mtm),
@@ -583,7 +562,7 @@ impl Sidebar {
 
     /// On a narrow screen, goes from the list to the content.
     fn show_content(&self) {
-        if self.0.attached.get() && self.0.split.isCollapsed() {
+        if self.0.split.isCollapsed() {
             self.0
                 .split
                 .showColumn(UISplitViewControllerColumn::Secondary);
