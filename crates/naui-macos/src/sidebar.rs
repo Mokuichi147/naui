@@ -12,6 +12,8 @@
 //! | Left pane | `NSSplitViewItem` (sidebar) + `NSScrollView` |
 //! | Item list | `NSTableView` (`NSTableViewStyleSourceList`) |
 //! | Item | `NSTableCellView` (an SF Symbols `NSImageView` + `NSTextField`) |
+//! | Item's second line | A second `NSTextField` (small, `secondaryLabelColor`) in a vertical `NSStackView` with the first |
+//! | Item's menu | The `NSTableView`'s `menu`, filled for the clicked row in `menuNeedsUpdate:` |
 //! | Group heading | A group row (`tableView:isGroupRow:`) |
 //! | Right pane | `NSSplitViewItem` (content). The window's child goes here |
 //!
@@ -36,6 +38,12 @@
 //! and expands it again in the next main queue iteration once the window is wide
 //! enough.
 //!
+//! An item's menu is the table's own context menu, so AppKit opens it on a
+//! right-click and a Control-click, draws the ring around the clicked row and
+//! leaves the selection alone, as in Finder's sidebar. Its `NSMenu` is a
+//! [`PopupMenu`]'s, refilled with the clicked item's entries each time it opens;
+//! for a row without entries it stays empty, and AppKit shows nothing.
+//!
 //! The item list is an `NSTableView` rather than an `NSOutlineView`. naui's sidebar
 //! has at most two levels (groups and items) and no expansion, so
 //! `NSOutlineView`'s group items, which come with disclosure triangles and "Hide"
@@ -46,24 +54,26 @@ use std::rc::{Rc, Weak};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
 use naui_core::{
-    sidebar_len, sidebar_rows, SidebarItem, SidebarRow, SidebarSection, DEFAULT_SIDEBAR_WIDTH,
-    SIDEBAR_COLLAPSE_CONTENT_WIDTH, SIDEBAR_MIN_WIDTH,
+    sidebar_item, sidebar_len, sidebar_menu_can_choose, sidebar_rows, SidebarItem, SidebarRow,
+    SidebarSection, DEFAULT_SIDEBAR_WIDTH, SIDEBAR_COLLAPSE_CONTENT_WIDTH, SIDEBAR_MIN_WIDTH,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSColor, NSControlTextEditingDelegate, NSEventType,
-    NSFont, NSImage, NSImageView, NSLayoutConstraint, NSScrollView, NSSplitViewController,
-    NSSplitViewDidResizeSubviewsNotification, NSSplitViewItem, NSSplitViewItemUnspecifiedDimension,
-    NSTableCellView, NSTableColumn, NSTableView, NSTableViewColumnAutoresizingStyle,
-    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextField, NSView,
-    NSViewController, NSWindowDidEndLiveResizeNotification,
+    NSFont, NSImage, NSImageView, NSLayoutAttribute, NSLayoutConstraint, NSMenu, NSMenuDelegate,
+    NSScrollView, NSSplitViewController, NSSplitViewDidResizeSubviewsNotification, NSSplitViewItem,
+    NSSplitViewItemUnspecifiedDimension, NSStackView, NSTableCellView, NSTableColumn, NSTableView,
+    NSTableViewColumnAutoresizingStyle, NSTableViewDataSource, NSTableViewDelegate,
+    NSTableViewStyle, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSViewController,
+    NSWindowDidEndLiveResizeNotification,
 };
 use objc2_foundation::{
     NSArray, NSIndexSet, NSInteger, NSNotification, NSNotificationCenter, NSSize, NSString,
 };
 
+use crate::popup::PopupMenu;
 use crate::toolbar::Toolbar;
 use crate::trampoline::{SelectHandler, ValueHandler};
 
@@ -173,6 +183,10 @@ define_class!(
         fn height_of_row(&self, table_view: &NSTableView, row: NSInteger) -> f64 {
             match self.row(row) {
                 Some(Row::Gap) => GAP_HEIGHT,
+                // 2 行目のある項目は、その 1 行ぶんだけ高くする。
+                Some(Row::Item(_, item)) if item.detail.is_some() => {
+                    table_view.rowHeight() + detail_line_height()
+                }
                 // 項目と見出しは AppKit が決める高さのまま。利用者が
                 // 「サイドバーのアイコンのサイズ」を変えると、それに従う。
                 _ => table_view.rowHeight(),
@@ -219,6 +233,55 @@ impl SidebarSource {
         usize::try_from(row)
             .ok()
             .and_then(|row| rows.get(row).cloned())
+    }
+}
+
+/// What the table's menu needs to fill itself for the clicked row.
+struct MenuState {
+    table: Retained<NSTableView>,
+    rows: Rc<RefCell<Vec<Row>>>,
+    popup: PopupMenu,
+    /// The item whose entries the menu holds now.
+    clicked: Rc<Cell<Option<usize>>>,
+}
+
+define_class!(
+    /// Fills the table's context menu with the clicked item's entries just before
+    /// AppKit shows it.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NauiSidebarMenuDelegate"]
+    #[ivars = MenuState]
+    struct SidebarMenuDelegate;
+
+    unsafe impl NSObjectProtocol for SidebarMenuDelegate {}
+
+    unsafe impl NSMenuDelegate for SidebarMenuDelegate {
+        #[unsafe(method(menuNeedsUpdate:))]
+        fn menu_needs_update(&self, _menu: &NSMenu) {
+            let state = self.ivars();
+            let clicked = usize::try_from(state.table.clickedRow())
+                .ok()
+                .and_then(|row| state.rows.borrow().get(row).cloned());
+            match clicked {
+                Some(Row::Item(index, item)) if item.enabled && !item.menu.is_empty() => {
+                    state.clicked.set(Some(index));
+                    state.popup.set_items(&item.menu);
+                }
+                // 空のメニューは AppKit が出さない。
+                _ => {
+                    state.clicked.set(None);
+                    state.popup.set_items(&[]);
+                }
+            }
+        }
+    }
+);
+
+impl SidebarMenuDelegate {
+    fn new(mtm: MainThreadMarker, state: MenuState) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(state);
+        unsafe { msg_send![super(this), init] }
     }
 }
 
@@ -332,12 +395,56 @@ fn item_view(mtm: MainThreadMarker, item: &SidebarItem) -> Retained<NSView> {
         unsafe { cell.setImageView(Some(&view)) };
         view
     });
-    pin_row_content(&cell, &field, image_view.as_deref());
+    match &item.detail {
+        Some(detail) => {
+            let lines = NSStackView::stackViewWithViews(
+                &NSArray::from_retained_slice(&[
+                    Retained::into_super(Retained::into_super(field)),
+                    Retained::into_super(Retained::into_super(detail_field(
+                        mtm,
+                        detail,
+                        item.enabled,
+                    ))),
+                ]),
+                mtm,
+            );
+            lines.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+            lines.setAlignment(NSLayoutAttribute::Leading);
+            lines.setSpacing(0.0);
+            pin_row_content(&cell, &lines, image_view.as_deref());
+        }
+        None => pin_row_content(&cell, &field, image_view.as_deref()),
+    }
     Retained::into_super(cell)
 }
 
+/// The font of an item's second line.
+fn detail_font() -> Retained<NSFont> {
+    NSFont::systemFontOfSize(NSFont::smallSystemFontSize())
+}
+
+/// The height the second line adds to an item's row.
+fn detail_line_height() -> f64 {
+    let font = detail_font();
+    (font.ascender() - font.descender() + font.leading()).ceil()
+}
+
+/// An item's second line: smaller and dimmer than the label, cut off at the end.
+fn detail_field(mtm: MainThreadMarker, detail: &str, enabled: bool) -> Retained<NSTextField> {
+    let field = NSTextField::labelWithString(&NSString::from_str(detail), mtm);
+    field.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingTail);
+    field.setFont(Some(&detail_font()));
+    let color = if enabled {
+        NSColor::secondaryLabelColor()
+    } else {
+        NSColor::disabledControlTextColor()
+    };
+    field.setTextColor(Some(&color));
+    field
+}
+
 /// Connects the cell's content with constraints: full width, vertically centered.
-fn pin_row_content(cell: &NSTableCellView, field: &NSTextField, image: Option<&NSImageView>) {
+fn pin_row_content(cell: &NSTableCellView, field: &NSView, image: Option<&NSImageView>) {
     let view: &NSView = cell;
     field.setTranslatesAutoresizingMaskIntoConstraints(false);
     view.addSubview(field);
@@ -485,6 +592,13 @@ struct SidebarInner {
     table: Retained<NSTableView>,
     /// The `NSTableView`'s dataSource / delegate are weak references, so it is held.
     _source: Retained<SidebarSource>,
+    /// The delegate of the table's menu. `NSMenu` does not hold it either.
+    _menu_delegate: Retained<SidebarMenuDelegate>,
+    /// The `NSMenu` the table shows for an item, with the clicked item's entries.
+    popup: PopupMenu,
+    /// The item whose entries `popup` holds now.
+    menu_clicked: Rc<Cell<Option<usize>>>,
+    on_menu_select: Rc<ValueHandler<(usize, Vec<usize>)>>,
     sections: RefCell<Vec<SidebarSection>>,
     rows: Rc<RefCell<Vec<Row>>>,
     selected: Rc<Cell<Option<usize>>>,
@@ -558,6 +672,32 @@ impl Sidebar {
             table.setDelegate(Some(ProtocolObject::from_ref(&*source)));
         }
 
+        // 項目のメニュー。開くたびに、クリックした行の項目で中身を作り直す。
+        let popup = PopupMenu::new(mtm);
+        let menu_clicked = Rc::new(Cell::new(None));
+        let on_menu_select: Rc<ValueHandler<(usize, Vec<usize>)>> = Rc::default();
+        popup.on_select({
+            let clicked = menu_clicked.clone();
+            let handler = on_menu_select.clone();
+            move |path: &[usize]| {
+                if let Some(index) = clicked.get() {
+                    handler.emit((index, path.to_vec()));
+                }
+            }
+        });
+        let menu_delegate = SidebarMenuDelegate::new(
+            mtm,
+            MenuState {
+                table: table.clone(),
+                rows: rows.clone(),
+                popup: popup.clone(),
+                clicked: menu_clicked.clone(),
+            },
+        );
+        let menu = popup.native_menu();
+        menu.setDelegate(Some(ProtocolObject::from_ref(&*menu_delegate)));
+        unsafe { table.setMenu(Some(&menu)) };
+
         let scroll = NSScrollView::new(mtm);
         scroll.setDocumentView(Some(&table));
         scroll.setHasVerticalScroller(true);
@@ -615,6 +755,10 @@ impl Sidebar {
             content_frame,
             table,
             _source: source,
+            _menu_delegate: menu_delegate,
+            popup,
+            menu_clicked,
+            on_menu_select,
             sections: RefCell::new(Vec::new()),
             rows,
             selected,
@@ -657,6 +801,9 @@ impl Sidebar {
     /// The selected item stays selected (without notifying) if the same running number
     /// can still be selected.
     pub fn set_sections(&self, sections: &[SidebarSection]) {
+        // 開いているメニューは前の項目のもの。番号がずれないよう閉じて、選んだ行も忘れる。
+        self.0.popup.close();
+        self.0.menu_clicked.set(None);
         *self.0.sections.borrow_mut() = sections.to_vec();
         *self.0.rows.borrow_mut() = rows_of(sections);
         let keep = self
@@ -725,6 +872,34 @@ impl Sidebar {
     /// The handler called when an item is chosen. The argument is the running number.
     pub fn on_select(&self, f: impl FnMut(usize) + 'static) {
         self.0.handler.set(f);
+    }
+
+    /// Called with the item's running number and the entry's path when an entry of
+    /// an item's menu is chosen. Calling it again removes the previous one.
+    pub fn on_menu_select(&self, mut f: impl FnMut(usize, &[usize]) + 'static) {
+        self.0
+            .on_menu_select
+            .set(move |(index, path): (usize, Vec<usize>)| f(index, &path));
+    }
+
+    /// Chooses the entry at `path` of item `index`'s menu through the same path as
+    /// a user's choice (for tests and automation). Entries and items that cannot be
+    /// chosen are ignored.
+    pub fn select_menu_item(&self, index: usize, path: &[usize]) {
+        let entries = {
+            let sections = self.0.sections.borrow();
+            if !sidebar_menu_can_choose(&sections, index, path) {
+                return;
+            }
+            sidebar_item(&sections, index).map(|item| item.menu.clone())
+        };
+        let Some(entries) = entries else {
+            return;
+        };
+        // 利用者が開いたときと同じく、その項目の中身を入れてから NSMenu の項目を動かす。
+        self.0.menu_clicked.set(Some(index));
+        self.0.popup.set_items(&entries);
+        self.0.popup.select(path);
     }
 
     /// The sidebar width (logical pixels). The default is [`DEFAULT_SIDEBAR_WIDTH`].

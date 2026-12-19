@@ -71,6 +71,41 @@ impl Sidebar {
         self.0.on_select(f)
     }
 
+    /// Called with the item's running number and the chosen entry's path when an
+    /// entry of an item's [`menu`](SidebarItem::menu) is chosen.
+    ///
+    /// The menu opens on a long press on a touch screen and on a right-click (or
+    /// Control-click) with a mouse, through each platform's own context menu. The
+    /// selection does not change. Paths count separators, as in a
+    /// [`PopupMenu`](crate::PopupMenu). Calling it again removes the previous one.
+    ///
+    /// Unlike [`List::on_context_menu`](crate::List::on_context_menu), where the app
+    /// opens a `PopupMenu` itself, the entries are given with the item: a sidebar is
+    /// not a widget a `PopupMenu` can open at, and the platform opens the menu as the
+    /// row's own (the ring around the clicked row on macOS, the menu key on Windows).
+    ///
+    /// [`set_sections`](Self::set_sections) and [`set_items`](Self::set_items)
+    /// close a menu that is open, so a choice never arrives with the number of an
+    /// item that has moved. The menu is built from the item each time it opens, so
+    /// check marks show as the item has them.
+    ///
+    /// Browsers on phones (Safari on iOS) do not report a long press, so on the Web
+    /// a touch screen cannot open the menu: offer what is in it somewhere else too.
+    #[inline]
+    pub fn on_menu_select(&self, f: impl FnMut(usize, &[usize]) + 'static) {
+        self.0.on_menu_select(f)
+    }
+
+    /// Chooses the entry at `path` of item `index`'s menu as the user does, so
+    /// [`on_menu_select`](Self::on_menu_select) is called.
+    ///
+    /// For tests and automation. Separators, submenu headings, disabled entries,
+    /// out-of-range paths and disabled items are ignored.
+    #[inline]
+    pub fn select_menu_item(&self, index: usize, path: &[usize]) {
+        self.0.select_menu_item(index, path)
+    }
+
     /// The sidebar width (logical pixels). The default is
     /// [`DEFAULT_SIDEBAR_WIDTH`](crate::DEFAULT_SIDEBAR_WIDTH).
     ///

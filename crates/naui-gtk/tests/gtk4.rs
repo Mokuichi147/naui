@@ -690,6 +690,10 @@ fn main() {
             sidebar_selection_round_trips,
         ),
         (
+            "サイドバーの項目が 2 行目を淡く出し、メニューの選択を行の番号と合わせて知らせる",
+            sidebar_items_show_a_detail_and_a_menu,
+        ),
+        (
             "サイドバーが GtkPaned として取り付き外れる",
             sidebar_attaches_to_a_window,
         ),
@@ -13852,6 +13856,83 @@ fn sidebar_selection_round_trips(ui: &Ui) -> Result<()> {
     assert_eq!(sidebar.selected(), None);
     assert!(list.selected_row().is_none());
     assert_eq!(seen.borrow().len(), 3, "差し替えと解除は通知しない");
+    Ok(())
+}
+
+fn sidebar_items_show_a_detail_and_a_menu(ui: &Ui) -> Result<()> {
+    let sidebar = ui.sidebar()?;
+    let menu = vec![
+        PopupItem::new("名前を変える"),
+        PopupItem::separator(),
+        PopupItem::new("削除"),
+    ];
+    sidebar.set_items(&[
+        SidebarItem::new("旅行の計画")
+            .detail("昨日")
+            .menu(menu.clone()),
+        SidebarItem::new("買い物"),
+        SidebarItem::new("古い会話")
+            .menu(menu.clone())
+            .enabled(false),
+    ]);
+    let rows = list_box_rows(&sidebar.native_list_box());
+
+    // 2 行目は、名前の下に小さく淡く出る。
+    let lines = rows[0]
+        .child()
+        .and_then(|c| c.last_child())
+        .and_then(|c| c.downcast::<gtk::Box>().ok())
+        .expect("2 行目のある項目は縦の GtkBox を持つ");
+    let detail = lines
+        .last_child()
+        .and_then(|c| c.downcast::<gtk::Label>().ok())
+        .expect("2 行目は GtkLabel");
+    assert_eq!(detail.text(), "昨日");
+    assert!(detail.has_css_class("caption") && detail.has_css_class("dim-label"));
+    assert_eq!(
+        row_text(&rows[1]).as_deref(),
+        Some("買い物"),
+        "無ければ 1 行のまま"
+    );
+
+    // メニューを持つ有効な行だけが、右クリックと長押しのジェスチャーを持つ。
+    let gestures = |row: &gtk::ListBoxRow| {
+        let controllers = row.observe_controllers();
+        (0..controllers.n_items())
+            .filter_map(|i| controllers.item(i))
+            .filter(|c| c.is::<gtk::GestureClick>() || c.is::<gtk::GestureLongPress>())
+            .count()
+    };
+    assert_eq!(gestures(&rows[0]), 2);
+    assert_eq!(gestures(&rows[1]), 0, "メニューの無い行");
+    assert_eq!(gestures(&rows[2]), 0, "無効な行");
+
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    sidebar.on_menu_select({
+        let seen = seen.clone();
+        move |index, path: &[usize]| seen.borrow_mut().push((index, path.to_vec()))
+    });
+    sidebar.select_menu_item(0, &[2]);
+    assert_eq!(*seen.borrow(), [(0, vec![2])]);
+    sidebar.select_menu_item(0, &[1]);
+    sidebar.select_menu_item(0, &[5]);
+    sidebar.select_menu_item(1, &[0]);
+    sidebar.select_menu_item(2, &[0]);
+    assert_eq!(
+        seen.borrow().len(),
+        1,
+        "区切り・範囲外・メニューの無い行・無効な行は無視"
+    );
+    assert_eq!(sidebar.selected(), None, "選択は変わらない");
+
+    // 通知の中で行を作り直しても、メニューは古い行から外れる。
+    sidebar.on_menu_select({
+        let sidebar = sidebar.clone();
+        move |_, _: &[usize]| sidebar.set_items(&SidebarItem::list(["残り"]))
+    });
+    sidebar.select_menu_item(0, &[0]);
+    assert_eq!(sidebar.len(), 1);
+    assert!(sidebar.native_item_menu().parent().is_none());
     Ok(())
 }
 

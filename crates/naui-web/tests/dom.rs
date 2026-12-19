@@ -7204,6 +7204,68 @@ fn sidebar_click_selects_and_notifies() {
     });
 }
 
+/// An item's `detail` is a second line under the label, and its `menu` replaces
+/// the browser's context menu on that item only. A choice arrives with the item's
+/// running number and the entry's path.
+#[wasm_bindgen_test]
+fn sidebar_items_have_a_second_line_and_a_menu() {
+    with_ui(|ui| {
+        let sidebar = ui.sidebar()?;
+        sidebar.set_items(&[
+            SidebarItem::new("旅行")
+                .detail("昨日")
+                .menu(vec![PopupItem::new("名前を変える"), PopupItem::new("削除")]),
+            SidebarItem::new("メニューなし"),
+            SidebarItem::new("無効")
+                .menu(vec![PopupItem::new("削除")])
+                .enabled(false),
+        ]);
+        let chosen = Rc::new(RefCell::new(Vec::new()));
+        sidebar.on_menu_select({
+            let chosen = chosen.clone();
+            move |index, path: &[usize]| chosen.borrow_mut().push((index, path.to_vec()))
+        });
+        let aside = sidebar.native_element();
+        let _mounted = Mounted::new_element(&aside);
+        let buttons = sidebar_buttons(&aside);
+        assert_eq!(buttons[0].text_content().as_deref(), Some("旅行昨日"));
+        assert_eq!(buttons[1].text_content().as_deref(), Some("メニューなし"));
+
+        let prevented = mouse_at_center(&buttons[1], "contextmenu", 2);
+        assert!(
+            !prevented,
+            "メニューの無い項目ではブラウザのメニューを残すこと"
+        );
+        let prevented = mouse_at_center(&buttons[0], "contextmenu", 2);
+        assert!(
+            prevented,
+            "メニューのある項目ではブラウザのメニューを止めること"
+        );
+        let entries = body()
+            .query_selector_all("[role=menuitem]")
+            .expect("メニューの項目の検索");
+        let entry = (0..entries.length())
+            .filter_map(|i| entries.item(i))
+            .map(|node| node.unchecked_into::<HtmlElement>())
+            .find(|entry| entry.text_content().as_deref() == Some("削除"))
+            .expect("項目のメニューが開くこと");
+        entry.click();
+        assert_eq!(*chosen.borrow(), [(0, vec![1])]);
+        assert_eq!(sidebar.selected(), None, "メニューでは選択を変えないこと");
+
+        sidebar.select_menu_item(0, &[0]);
+        sidebar.select_menu_item(0, &[5]);
+        sidebar.select_menu_item(1, &[0]);
+        sidebar.select_menu_item(2, &[0]);
+        assert_eq!(
+            *chosen.borrow(),
+            [(0, vec![1]), (0, vec![0])],
+            "範囲外・メニューの無い項目・無効な項目は無視すること"
+        );
+        Ok(())
+    });
+}
+
 #[wasm_bindgen_test]
 fn sidebar_attaches_to_the_left_of_the_window() {
     with_ui(|ui| {
