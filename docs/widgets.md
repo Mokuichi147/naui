@@ -182,8 +182,9 @@ collected in [Known limitations](known-limitations.md).
   `MinWideModeWidth` is the breakpoint, `Pane1Length` the list's width, and
   `PanePriority` the pane shown alone. `TallModeConfiguration` is `SinglePane`, so
   a narrow, tall view never stacks the panes. It draws no back button, so a
-  `Button` with the `Back` symbol sits above the detail while only the detail is
-  shown, following `ModeChanged` (and `SizeChanged`, since a view first laid out
+  `Button` with the back arrow sits above the detail while only the detail is
+  shown (a `FontIcon` with `MirroredWhenRightToLeft`, as in `NavigationView`, so
+  it points right in a right-to-left layout), following `ModeChanged` (and `SizeChanged`, since a view first laid out
   narrow raises no `ModeChanged`). It has no slack at the breakpoint, unlike the
   other platforms. When the width hides a pane, WinUI has already moved focus to
   the next tab stop by `ModeChanged`, so naui remembers the pane that last raised
