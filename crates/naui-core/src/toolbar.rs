@@ -744,6 +744,47 @@ impl ToolbarIcon {
                 | ToolbarIcon::StarFilled
         )
     }
+
+    /// Whether the icon points along the reading direction, so that a right-to-left
+    /// layout shows it mirrored.
+    ///
+    /// These are the icons the RTL guidelines of Fluent, Material and Apple mirror:
+    /// going back and forward ([`Back`](Self::Back), [`Forward`](Self::Forward)),
+    /// stepping back and forward through edits ([`Undo`](Self::Undo),
+    /// [`Redo`](Self::Redo)), a message going out or coming back
+    /// ([`Send`](Self::Send), [`Reply`](Self::Reply)), lines of text that start at
+    /// the bullets ([`ListView`](Self::ListView)), and the sidebar, which moves to
+    /// the right ([`Sidebar`](Self::Sidebar)).
+    ///
+    /// The others keep their shape: media controls follow the direction of the
+    /// tape and time, not of text; clocks and circular arrows turn clockwise either
+    /// way; [`AlignLeft`](Self::AlignLeft) and [`AlignRight`](Self::AlignRight)
+    /// name a side; and a check mark, a magnifying glass or a pencil has no
+    /// direction to follow.
+    ///
+    /// Windows and the Web mirror these themselves (`FontIcon`'s
+    /// `MirroredWhenRightToLeft`, and a CSS `scaleX(-1)` under `:dir(rtl)`). macOS,
+    /// iOS and Linux leave it to the system: SF Symbols named `backward` /
+    /// `forward` turn with the layout, and GTK picks an icon's `-rtl` variant.
+    ///
+    /// ```
+    /// # use naui_core::ToolbarIcon;
+    /// assert!(ToolbarIcon::Back.mirrors_in_rtl());
+    /// assert!(!ToolbarIcon::Search.mirrors_in_rtl());
+    /// ```
+    pub fn mirrors_in_rtl(self) -> bool {
+        matches!(
+            self,
+            ToolbarIcon::Back
+                | ToolbarIcon::Forward
+                | ToolbarIcon::Undo
+                | ToolbarIcon::Redo
+                | ToolbarIcon::Send
+                | ToolbarIcon::Reply
+                | ToolbarIcon::ListView
+                | ToolbarIcon::Sidebar
+        )
+    }
 }
 
 /// One toolbar item.
