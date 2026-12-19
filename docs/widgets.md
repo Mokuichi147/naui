@@ -438,6 +438,12 @@ collected in [Known limitations](known-limitations.md).
   the other one is hidden, so the minimum width and the content of the hidden pane
   stay as they were. The back button is an `NSButton` with the
   `chevron.backward` symbol.
+- **`PageStack`**: AppKit has no navigation stack. `NSPageController`'s history
+  style goes back and forth with a swipe, showing pictures of the pages while it
+  moves, and has no back button; Apple's own apps with pages deeper in (System
+  Settings, the App Store) swap the content in place under a back button. naui does
+  the same: the page takes the root's place, under a row with an `NSButton` (the
+  `chevron.backward` symbol) and the title.
 - **`Expander`**: AppKit has no collapsible control, so it is built from a
   disclosure `NSButton` (the chevron is an SF Symbol) and an `NSStackView`.
 - **`Separator` / `Group`**: Both are `NSBox`. A separator box takes its direction
@@ -791,6 +797,10 @@ collected in [Known limitations](known-limitations.md).
   painted. The pane not shown gets `hidden` and `display: none`. Side by side, a
   1 px line in `GrayText` separates the panes (the same line as `SplitView`), and
   the back button is a `<button>` with an arrow in front of its text.
+- **`PageStack`**: HTML has no such element. The page takes the root's place, under
+  a row with a back `<button>` and the title. The page's history (`pushState`)
+  belongs to the app, which may route with it, so the browser's back button does
+  not go back from a page.
 - **`MenuBar`**: Browsers have no OS application menu, so it is assembled from
   elements with WAI-ARIA roles (`role="menubar"` / `"menu"` / `"menuitem"`). naui
   watches `keydown` on `document` to match shortcuts, and also adds the `Ctrl+S`
