@@ -48,6 +48,7 @@
 //! | `MenuBar` | `GtkPopoverMenuBar` + `GMenu` + `GSimpleAction` |
 //! | `List` | A `GtkListBox` in a `GtkScrolledWindow` |
 //! | `Link` | `GtkLinkButton` |
+//! | `PageStack` | `AdwNavigationView` + a back `GtkButton` and the title above each page |
 //! | `Image` | `GtkPicture` |
 //! | `Video` | `GtkPicture` (showing a `GtkMediaFile`) + `GtkMediaControls` |
 //! | `Audio` | `GtkMediaControls` + `GtkMediaFile` |
@@ -173,6 +174,7 @@ mod native_host;
 mod navigation;
 mod number_input;
 mod open;
+mod page;
 mod popover;
 mod popup;
 mod radio_group;
@@ -222,6 +224,7 @@ pub use menu_bar::MenuBar;
 pub use native_host::{NativeHost, NativeHostWidget};
 pub use navigation::{Breadcrumbs, Dock, Link, Menu, Navbar, Pagination, Tabs};
 pub use number_input::NumberInput;
+pub use page::{PageView, PushedPage};
 pub use popover::Popover;
 pub use popup::PopupMenu;
 pub use radio_group::RadioGroup;
@@ -427,6 +430,11 @@ impl Ui {
     /// A list and its detail, side by side when wide and one at a time when narrow.
     pub fn adaptive_panes(&self) -> Result<AdaptivePanes> {
         Ok(AdaptivePanes::new())
+    }
+
+    /// Pages shown over a root, each going back to the one under it.
+    pub fn page_view(&self) -> Result<PageView> {
+        Ok(PageView::new())
     }
 
     /// A widget that is just empty space. It absorbs a stack's leftover space and

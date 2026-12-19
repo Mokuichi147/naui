@@ -29,13 +29,39 @@ use naui_core::{ui_strings, Align, Orientation, Padding, Result, Sizing, TextSty
 ///   a [`Sidebar`](crate::Sidebar) that is the content's own, so on an iPhone going
 ///   back from a page shows the content again, not the sidebar. The window's
 ///   toolbar belongs to the root, so it is not shown over a page.
+/// - **Linux**: an `AdwNavigationView`. A page slides in over the one under it,
+///   and Escape, Alt+←, the mouse's back button and a swipe go back. A row with a
+///   back button and the title sits above each page, as libadwaita leaves the back
+///   button to the page.
 /// - **Elsewhere**: the page takes the root's place inside the stack, under a row
 ///   with a back button and its title. The window's toolbar and sidebar stay.
 ///
 /// A page that cannot go onto a navigation controller (on iOS, while the stack is
-/// not yet in a window) is shown the second way.
+/// not yet in a window) is shown the last way.
 #[derive(Clone)]
 pub struct PageStack(Rc<PageStackInner>);
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+use view::PageView;
+
+/// The `AdwNavigationView` the root and the pages go into on Linux.
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+// `impl_widget!` が作る公開の操作のうち、ここで使わないものがある。
+#[allow(dead_code)]
+mod view {
+    #[derive(Clone)]
+    pub(crate) struct PageView(pub(crate) crate::sys::PageView);
+
+    impl_widget!(PageView);
+}
 
 struct PageStackInner {
     this: Weak<PageStackInner>,
@@ -44,6 +70,13 @@ struct PageStackInner {
     outer: Stack,
     /// Holds the root.
     root: Stack,
+    /// Holds `root` and the pages, inside `outer`.
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ))]
+    view: PageView,
     pages: RefCell<Vec<Page>>,
     next_id: Cell<u64>,
     on_back: RefCell<Option<Box<dyn FnMut()>>>,
@@ -56,8 +89,23 @@ struct Page {
 
 enum Shown {
     /// In `outer`, after the root and the pages under it.
+    #[cfg_attr(
+        all(
+            not(target_arch = "wasm32"),
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ),
+        allow(dead_code)
+    )]
     InPlace(Stack),
-    #[cfg(target_os = "ios")]
+    #[cfg(any(
+        target_os = "ios",
+        all(
+            not(target_arch = "wasm32"),
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        )
+    ))]
     Pushed(crate::sys::PushedPage),
 }
 
@@ -65,7 +113,14 @@ impl Shown {
     fn in_place(&self) -> Option<&Stack> {
         match self {
             Shown::InPlace(holder) => Some(holder),
-            #[cfg(target_os = "ios")]
+            #[cfg(any(
+                target_os = "ios",
+                all(
+                    not(target_arch = "wasm32"),
+                    unix,
+                    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+                )
+            ))]
             Shown::Pushed(_) => None,
         }
     }
@@ -81,12 +136,35 @@ impl PageStack {
     pub(crate) fn new(ui: &Ui) -> Result<Self> {
         let outer = filling(ui)?;
         let root = filling(ui)?;
+        #[cfg(not(all(
+            not(target_arch = "wasm32"),
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        )))]
         outer.append(&root);
+        #[cfg(all(
+            not(target_arch = "wasm32"),
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ))]
+        let view = {
+            let view = PageView(ui.0.page_view()?);
+            view.set_sizing(Sizing::fill());
+            view.0.set_root(root.as_backend());
+            outer.append(&view);
+            view
+        };
         Ok(Self(Rc::new_cyclic(|this| PageStackInner {
             this: this.clone(),
             ui: ui.clone(),
             outer,
             root,
+            #[cfg(all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            ))]
+            view,
             pages: RefCell::new(Vec::new()),
             next_id: Cell::new(0),
             on_back: RefCell::new(None),
@@ -127,14 +205,46 @@ impl PageStack {
                 return Ok(());
             }
         }
-        let holder = inner.page_in_place(title, page, id)?;
-        inner.outer.append(&holder);
-        inner.pages.borrow_mut().push(Page {
-            id,
-            shown: Shown::InPlace(holder),
-        });
-        inner.show_top();
-        Ok(())
+        #[cfg(all(
+            not(target_arch = "wasm32"),
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ))]
+        {
+            let this = inner.this.clone();
+            let pushed = inner.view.0.push(
+                title,
+                page.as_widget().as_backend(),
+                Box::new(move || {
+                    if let Some(inner) = this.upgrade() {
+                        PageStack(inner).went_back(id);
+                    }
+                }),
+            );
+            // GTK が断った (ページがまだ別のコンテナにある) ときは何も積まない。
+            if let Some(pushed) = pushed {
+                inner.pages.borrow_mut().push(Page {
+                    id,
+                    shown: Shown::Pushed(pushed),
+                });
+            }
+            Ok(())
+        }
+        #[cfg(not(all(
+            not(target_arch = "wasm32"),
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        )))]
+        {
+            let holder = inner.page_in_place(title, page, id)?;
+            inner.outer.append(&holder);
+            inner.pages.borrow_mut().push(Page {
+                id,
+                shown: Shown::InPlace(holder),
+            });
+            inner.show_top();
+            Ok(())
+        }
     }
 
     /// Takes the top page off, as going back does, but without calling
@@ -182,7 +292,17 @@ impl PageStack {
     }
 
     /// The user went back past the page `id` (on iOS: UIKit took it off).
-    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    #[cfg_attr(
+        not(any(
+            target_os = "ios",
+            all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            )
+        )),
+        allow(dead_code)
+    )]
     fn went_back(&self, id: u64) {
         let count = {
             let pages = self.0.pages.borrow();
@@ -198,6 +318,14 @@ impl PageStack {
 
 impl PageStackInner {
     /// A page shown in place: a row with the back button and the title, then `page`.
+    #[cfg_attr(
+        all(
+            not(target_arch = "wasm32"),
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ),
+        allow(dead_code)
+    )]
     fn page_in_place(&self, title: &str, page: &dyn AsWidget, id: u64) -> Result<Stack> {
         let ui = &self.ui;
         let holder = filling(ui)?;
@@ -239,7 +367,14 @@ impl PageStackInner {
             }
         };
         // The topmost pushed one takes the others over it with it.
-        #[cfg(target_os = "ios")]
+        #[cfg(any(
+            target_os = "ios",
+            all(
+                not(target_arch = "wasm32"),
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            )
+        ))]
         if let Some(Shown::Pushed(pushed)) = taken
             .iter()
             .map(|page| &page.shown)

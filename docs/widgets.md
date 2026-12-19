@@ -101,7 +101,7 @@ Legend:
 | `Breadcrumbs` | 🟡 `HyperlinkButton` + separators | ✅ `NSPathControl` | 🟡 `UIButton`s + chevrons | 🟡 `GtkLabel` links + separators | 🟡 `<nav><ol><li><a>` |
 | `Pagination` | 🟡 `Button` + `ToggleButton` | 🟡 `NSButton` + `NSSegmentedControl` | ✅ `UIPageControl` | 🟡 `GtkButton` + `GtkToggleButton` | 🟡 `<nav>` + `<button>` |
 | `Link` | ✅ `HyperlinkButton` | 🟡 `NSButton` + `NSWorkspace` | ✅ `UIButton` (plain, link color) | ✅ `GtkLinkButton` | ✅ `<a>` |
-| `PageStack` | 🟡 `Stack` + a back `Button` | 🟡 `Stack` + a back `Button` | ✅ `UINavigationController` | 🟡 `Stack` + a back `Button` | 🟡 `Stack` + a back `Button` |
+| `PageStack` | 🟡 `Stack` + a back `Button` | 🟡 `Stack` + a back `Button` | ✅ `UINavigationController` | ✅ `AdwNavigationView` + a back `GtkButton` | 🟡 `Stack` + a back `Button` |
 
 ## Construction per platform
 
@@ -579,7 +579,7 @@ collected in [Known limitations](known-limitations.md).
   `UINavigationController` the stack is in, so the title and the back button are in
   the navigation bar and swiping from the leading edge goes back. On an iPhone the
   `Sidebar`'s content is in that navigation controller, so going back from a page
-  shows the content, and swiping across the sidebar list shows the content again.
+  shows the content.
   Elsewhere, and on iOS before the stack is in a window, the page takes the root's
   place under a row with a back button and the title.
 
@@ -627,6 +627,12 @@ collected in [Known limitations](known-limitations.md).
   `go-previous-symbolic`, since `AdwNavigationSplitView` shows one only in an
   `AdwHeaderBar` inside the page. Going back by libadwaita's own means turns
   `show-content` off, which naui follows.
+- **`PageStack`**: An `AdwNavigationView` whose first page holds the root and can
+  never be popped. Each page slides in as an `AdwNavigationPage`, and Escape,
+  Alt+←, the mouse's back button and a swipe go back, which naui follows through
+  `popped`. For the same reason as `AdaptivePanes`, a row with a flat `GtkButton`
+  (`go-previous-symbolic`, the view's `navigation.pop` action) and the title in the
+  `heading` style sits above each page.
 - **Wrapping content**: Since "the height is decided after the width", the
   containers naui wraps content in inherit `GtkSizeRequestMode` from the content.
   `GtkWidget`'s default is `GTK_SIZE_REQUEST_CONSTANT_SIZE`, and with that the
