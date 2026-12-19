@@ -18,6 +18,7 @@ use web_sys::{
 
 use crate::keys::{impl_key_down, KeyDown};
 use crate::to_error;
+use crate::Slot;
 
 /// The common interface implemented by naui's widgets.
 pub trait Widget: 'static {
@@ -192,7 +193,7 @@ impl SelectionHandler {
 /// `ValueHandler<T>` cannot receive borrowed values (it would need a lifetime
 /// parameter), so this is provided separately.
 #[derive(Default)]
-pub(crate) struct TextHandler(RefCell<Option<Box<dyn FnMut(&str)>>>);
+pub(crate) struct TextHandler(Slot<dyn FnMut(&str)>);
 
 impl TextHandler {
     pub(crate) fn set(&self, f: impl FnMut(&str) + 'static) {
@@ -215,7 +216,7 @@ impl TextHandler {
 ///
 /// For using the same re-entrancy handling as [`SelectionHandler`] with values other
 /// than indices (the date picker's `on_change`, for example).
-pub(crate) struct ValueHandler<T>(RefCell<Option<Box<dyn FnMut(T)>>>);
+pub(crate) struct ValueHandler<T>(Slot<dyn FnMut(T)>);
 
 impl<T> Default for ValueHandler<T> {
     fn default() -> Self {
@@ -1802,10 +1803,7 @@ impl Stack {
             .iter()
             .map(|next| next.native_element())
             .find(|next| crate::handover::is_placed_in(next, &self.0.element));
-        let inserted = self
-            .0
-            .element
-            .insert_before(&element, anchor.as_ref().map(|next| &**next));
+        let inserted = self.0.element.insert_before(&element, anchor.as_deref());
         if inserted.is_ok() {
             crate::layout::apply_child_layout(&element, self.parent_layout());
             children.insert(index, child.boxed_clone());

@@ -4924,9 +4924,8 @@ fn table_widget_cells_separate_the_row_and_its_controls() {
             normal_color,
             "選択不可でも通常の文字色を使うこと"
         );
-        assert_eq!(
+        assert!(
             rows[0].query_selector("button").expect("検索").is_some(),
-            true,
             "セルの中がボタンになっていること"
         );
 
