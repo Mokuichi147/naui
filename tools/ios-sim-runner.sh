@@ -18,9 +18,21 @@ binary=$1
 shift
 device=${NAUI_IOS_DEVICE:-booted}
 
-# 単体テスト (libtest) は UIKit を使わず、終了コードも要るので、そのまま動かす。
-# naui のテストと普通のアプリは UIApplicationMain を使うので .app にする。
-if nm "$binary" 2>/dev/null | grep -q test_main_static; then
+# .app に包むのは UIApplicationMain を呼ぶもの (naui のテストと普通のアプリ) だけ。
+# それ以外はそのまま動かす。spawn なら終了コードも伝わる。
+#
+# すぐ終わるプロセスを .app で起動すると、simctl launch は起動を見届ける前に
+# 相手を見失う。「起動したが、もう終わった」で失敗する、pid の行だけで出力が
+# 届かない、何も返さず止まる、のどれかになる。CI で naui の単体テスト
+# (0.01 秒で終わる) がときどき落ちていたのはこれ。
+#
+# 単体テスト (libtest) は、ハーネスの入口が入っているかでも見分ける。入口の名前は
+# Rust の版で変わる (test::test_main_static、1.100 では test::test_main_env_args) ので、
+# 共通する `4test<長さ>test_main` を探す。名前の符号化が v0 でも旧式でも含まれる。
+# nm が読めないときは、これまでどおり .app にする。
+if undefined=$(nm -u "$binary" 2>/dev/null) &&
+    { ! printf '%s\n' "$undefined" | grep -qx _UIApplicationMain ||
+        nm "$binary" 2>/dev/null | grep -Eq '4test[0-9]+test_main'; }; then
     exec xcrun simctl spawn "$device" "$binary" "$@"
 fi
 
@@ -67,15 +79,41 @@ if [ "${NAUI_IOS_DETACH:-}" = 1 ]; then
     exec xcrun simctl launch --terminate-running-process "$device" "$id" "$@"
 fi
 
+if [ "$file" = "$name" ]; then
+    # 普通のアプリ。終わるまで出力を流す。
+    exec xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" "$@"
+fi
+
+# テスト。--list のときは集計が出ない。
+for argument in "$@"; do
+    if [ "$argument" = --list ]; then
+        exec xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" "$@"
+    fi
+done
+
 # simctl launch はアプリの終了コードを伝えない。テストの成否は、最後に出る集計で読む。
+#
+# それでも起動に失敗して、テストの出力が何も届かないことがある。テストが 1 つも
+# 始まっていないので、そのときに限って起動し直す。始まってから落ちたものは
+# 繰り返さない。
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" "$@" | tee "$log"
-
-if [ "$file" != "$name" ]; then
-    # テスト。--list のときは集計が出ない。
-    for argument in "$@"; do
-        [ "$argument" = --list ] && exit 0
-    done
-    grep -q '^test result: ok' "$log"
-fi
+attempts=3
+attempt=1
+while :; do
+    xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" "$@" | tee "$log"
+    if grep -q '^test result: ok' "$log"; then
+        exit 0
+    fi
+    if grep -Eq '^test result:|^running [0-9]+ tests?' "$log"; then
+        echo "ios-sim-runner: テストが失敗したか、途中で終わりました" >&2
+        exit 1
+    fi
+    if [ "$attempt" -ge "$attempts" ]; then
+        echo "ios-sim-runner: $attempts 回起動しても、テストの出力が届きませんでした" >&2
+        exit 1
+    fi
+    echo "ios-sim-runner: テストの出力が届かないまま終わったので、起動し直します ($attempt/$attempts)" >&2
+    attempt=$((attempt + 1))
+    sleep 2
+done

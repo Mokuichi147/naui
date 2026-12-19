@@ -126,8 +126,13 @@ mod ios {
         ui.tasks().sleep(Duration::from_millis(150)).await;
     }
 
-    async fn wait(ui: &Ui, what: &str, mut ready: impl FnMut() -> bool) {
-        for _ in 0..300 {
+    async fn wait(ui: &Ui, what: &str, ready: impl FnMut() -> bool) {
+        wait_tries(ui, what, 300, ready).await;
+    }
+
+    /// Like [`wait`], trying `tries` times, 10 ms apart.
+    async fn wait_tries(ui: &Ui, what: &str, tries: u32, mut ready: impl FnMut() -> bool) {
+        for _ in 0..tries {
             if ready() {
                 return;
             }
@@ -807,8 +812,11 @@ mod ios {
         assert_eq!(inside.len(), 1);
         assert_eq!(inside.objectAtIndex(0).frame().size.width, 40.0);
         let web = inside.objectAtIndex(0);
+        // WebKit は初めてのページで自分のプロセスを立ち上げる。起動した直後のシミュレータ
+        // では、手元の Mac でも 2 秒ほどかかり、CI では普段の 3 秒の待ちを超えることがある。
+        // naui-webview のテストと同じく 30 秒まで待つ。
         // SAFETY: `WKWebView` の `isLoading` は引数の無い BOOL。
-        wait(&ui, "SVG のページ", || !unsafe {
+        wait_tries(&ui, "SVG のページ", 3000, || !unsafe {
             objc2::msg_send![&web, isLoading]
         })
         .await;
