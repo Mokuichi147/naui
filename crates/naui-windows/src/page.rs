@@ -10,9 +10,14 @@
 //! moves that page's content into the `Page` shown.
 //!
 //! As with `AdaptivePanes`, the control draws no back button (apps put one in a
-//! `NavigationView` or the title bar), so a `Button` with the `Back` symbol (the
+//! `NavigationView` or the title bar), so a `Button` with the back arrow (`E72B`, the
 //! glyph of Fluent's back buttons) and the page's title sit above each page. Alt+←
 //! presses it, as a `KeyboardAccelerator`.
+//!
+//! The arrow is a `FontIcon` with `MirroredWhenRightToLeft`, as in
+//! `NavigationView`'s back button, so it points right in a right-to-left layout.
+//! XAML does not mirror text, so a glyph (and `SymbolIcon`, which has no such
+//! property) would otherwise keep pointing left.
 //!
 //! The content of a page that comes off is taken out of it once the page has left
 //! the visual tree (`Unloaded`), so the transition still shows it. A page that was
@@ -55,7 +60,7 @@ const HEADER_XAML: &str = r##"<Grid
         <Button.KeyboardAccelerators>
             <KeyboardAccelerator Key="Left" Modifiers="Menu"/>
         </Button.KeyboardAccelerators>
-        <SymbolIcon Symbol="Back"/>
+        <FontIcon Glyph="&#xE72B;" FontSize="20" MirroredWhenRightToLeft="True"/>
     </Button>
     <TextBlock Grid.Column="1" Text="{title}" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
 </Grid>"##;

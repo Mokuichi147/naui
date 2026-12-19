@@ -194,9 +194,11 @@ collected in [Known limitations](known-limitations.md).
   the `Frame` makes the page under it again, and naui moves that page's content into
   it. Going deeper plays `DrillInNavigationTransitionInfo`, and going back plays it
   backward. Pages taken off from code leave the back stack, and nothing is kept
-  to go forward to. The `Frame` draws no back button, so a `Button` with the `Back`
-  symbol (Alt+← presses it) and the title sit above each page. The content of a page
-  taken off is taken out once the page leaves the visual tree (`Unloaded`).
+  to go forward to. The `Frame` draws no back button, so a `Button` with the back
+  arrow (Alt+← presses it) and the title sit above each page. The arrow is a
+  `FontIcon` with `MirroredWhenRightToLeft`, as in `NavigationView`, so it points
+  right in a right-to-left layout. The content of a page taken off is taken out
+  once the page leaves the visual tree (`Unloaded`).
 - **`Label`**: The `TextBlock` is created from XAML with
   `TextTrimming="CharacterEllipsis"` (wrapping is switched with `TextWrapping`).
   `set_rich_text` fills `TextBlock.Inlines` with a `Run` per run, inside a

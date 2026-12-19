@@ -866,6 +866,10 @@ const CASES: &[Case] = &[
         "戻ってから Unloaded が届く前に同じ中身を積み直すと、新しいページに出て、後の Unloaded でも外れない",
         a_page_pushed_again_before_it_unloads,
     ),
+    (
+        "右から左ではページの戻る矢印が右を向く",
+        page_back_arrow_turns_in_a_right_to_left_layout,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -15902,6 +15906,68 @@ fn a_page_pushed_again_before_it_unloads(ui: &Ui) -> Result<()> {
         third.is_some()
     });
     third.expect("外したページの中身をもう一度積めること").pop();
+    window.close();
+    Ok(())
+}
+
+/// In a right-to-left layout the back arrow above a page points right, as in
+/// `NavigationView`'s back button: it is the `E72B` glyph in a `FontIcon` with
+/// `MirroredWhenRightToLeft`. XAML does not mirror text, so a glyph (or a
+/// `SymbolIcon`) under a right-to-left `FlowDirection` alone keeps pointing left.
+fn page_back_arrow_turns_in_a_right_to_left_layout(ui: &Ui) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{Button as XamlButton, FontIcon, Page, Panel};
+    use naui_winui3::Microsoft::UI::Xaml::FlowDirection;
+
+    naui_core::set_app_layout_direction(Some(LayoutDirection::Rtl));
+    let built = (|| -> Result<_> {
+        let window = ui.window("戻る矢印", 400.0, 300.0)?;
+        let view = ui.page_view()?;
+        view.set_root(&ui.label("根")?);
+        window.set_child(&view);
+        Ok((window, view))
+    })();
+    naui_core::set_app_layout_direction(None);
+    let (window, view) = built?;
+    window.show();
+    let content = ui.label("中身")?;
+    let _page = view
+        .push("設定", &content, Box::new(|| {}))
+        .expect("積めること");
+
+    let icon = view
+        .native_frame()
+        .Content()
+        .and_then(|page| page.cast::<Page>())
+        .and_then(|page| page.Content())
+        .and_then(|side| side.cast::<Panel>())
+        .and_then(|side| side.Children())
+        .and_then(|children| children.GetAt(0))
+        .and_then(|header| header.cast::<Panel>())
+        .and_then(|header| header.Children())
+        .and_then(|parts| parts.GetAt(0))
+        .and_then(|back| back.cast::<XamlButton>())
+        .and_then(|back| back.Content())
+        .expect("戻るボタンの中身");
+    let icon = icon
+        .cast::<FontIcon>()
+        .unwrap_or_else(|_| panic!("矢印は FontIcon であること"));
+    assert_eq!(icon.Glyph().expect("Glyph").to_string(), "\u{E72B}");
+    assert!(
+        icon.MirroredWhenRightToLeft()
+            .expect("MirroredWhenRightToLeft"),
+        "右から左では矢印を裏返すこと"
+    );
+    // 向きは木に入ってから継ぐ。Frame が Page を載せ終わるまで待つ。
+    let element = icon.cast::<FrameworkElement>().expect("FrameworkElement");
+    let direction = || element.FlowDirection().expect("FlowDirection");
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        direction() == FlowDirection::RightToLeft
+    });
+    assert_eq!(
+        direction(),
+        FlowDirection::RightToLeft,
+        "矢印は窓の向きを継ぐこと"
+    );
     window.close();
     Ok(())
 }
