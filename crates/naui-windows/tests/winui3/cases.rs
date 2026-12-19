@@ -862,6 +862,10 @@ const CASES: &[Case] = &[
         "ページが Frame の Page に積まれ、戻るボタンで on_back が呼ばれ、pop では呼ばれず中身を放す",
         pages_go_over_the_root_and_back,
     ),
+    (
+        "戻ってから Unloaded が届く前に同じ中身を積み直すと、新しいページに出て、後の Unloaded でも外れない",
+        a_page_pushed_again_before_it_unloads,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -15763,6 +15767,141 @@ fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
         view.push("断る", &held, counter("断る")).is_none(),
         "別のコンテナにある子は断ること"
     );
+    window.close();
+    Ok(())
+}
+
+/// Going back from a page, then pushing its content again before the page has left
+/// the visual tree (`Unloaded`): the content is taken back from the leaving page and
+/// shown on the new one, and the leaving page's `Unloaded` coming later does not take
+/// it out of the new page.
+///
+/// With the system's animations on, the transition lasts a few hundred
+/// milliseconds; opening the same page again in that time hits this. The test pushes
+/// from the page's `on_back`, which comes before any message is pumped, so it is
+/// before `Unloaded` with animations off too.
+fn a_page_pushed_again_before_it_unloads(ui: &Ui) -> Result<()> {
+    use naui_windows::PushedPage;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{Page, Panel};
+
+    fn under(element: &UIElement, target: &UIElement) -> bool {
+        if element == target {
+            return true;
+        }
+        let Ok(children) = element.cast::<Panel>().and_then(|panel| panel.Children()) else {
+            return false;
+        };
+        (0..children.Size().unwrap_or(0))
+            .filter_map(|index| children.GetAt(index).ok())
+            .any(|child| under(&child, target))
+    }
+
+    let window = ui.window("ページ", 600.0, 400.0)?;
+    let view = ui.page_view()?;
+    let root = ui.label("根")?;
+    view.set_root(&root);
+    window.set_child(&view);
+    window.show();
+    let frame = view.native_frame();
+    let current = || {
+        frame
+            .Content()
+            .expect("Content")
+            .cast::<Page>()
+            .expect("Page")
+    };
+    let content = ui.label("設定の中身")?;
+    let target = content.native_element();
+
+    // naui の `PageStack` と同じく、積んだ手はすぐ捨てる。戻る知らせの中で同じ中身を
+    // 積み直し、その手と、そのとき古いページがもう木から外れていたかを残す。
+    let unloaded = Arc::new(AtomicBool::new(false));
+    let again: Rc<RefCell<Option<Option<PushedPage>>>> = Rc::new(RefCell::new(None));
+    let unloaded_then = Rc::new(Cell::new(None::<bool>));
+    let on_back: Box<dyn FnMut()> = {
+        let view = view.clone();
+        let content = content.clone();
+        let unloaded = unloaded.clone();
+        let again = again.clone();
+        let unloaded_then = unloaded_then.clone();
+        Box::new(move || {
+            unloaded_then.set(Some(unloaded.load(Ordering::SeqCst)));
+            *again.borrow_mut() = Some(view.push("設定", &content, Box::new(|| {})));
+        })
+    };
+    drop(view.push("設定", &content, on_back).expect("積めること"));
+    let side = current()
+        .Content()
+        .and_then(|content| content.cast::<FrameworkElement>())
+        .expect("ページの中身");
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || side.IsLoaded().unwrap_or(false));
+    assert!(side.IsLoaded().expect("IsLoaded"), "ページが木に入ること");
+    {
+        let unloaded = unloaded.clone();
+        side.Unloaded(&RoutedEventHandler::new(move |_, _| {
+            unloaded.store(true, Ordering::SeqCst);
+            Ok(())
+        }))
+        .expect("Unloaded");
+    }
+    let back = side
+        .cast::<Panel>()
+        .and_then(|side| side.Children())
+        .and_then(|children| children.GetAt(0))
+        .and_then(|header| header.cast::<Panel>())
+        .and_then(|header| header.Children())
+        .and_then(|parts| parts.GetAt(0))
+        .expect("戻るボタン");
+
+    automation::invoke(&back);
+    pump_until(Duration::from_millis(500), || again.borrow().is_some());
+    assert_eq!(
+        unloaded_then.get(),
+        Some(false),
+        "古いページが木から外れる前に積み直したこと"
+    );
+    let again = again
+        .borrow_mut()
+        .take()
+        .flatten()
+        .expect("木から外れる前のページの中身も、もう一度積めること");
+    assert!(again.is_shown());
+    let shown = current();
+    assert_ne!(
+        shown
+            .Content()
+            .and_then(|content| content.cast::<FrameworkElement>())
+            .ok(),
+        Some(side.clone()),
+        "新しいページが出ること"
+    );
+    let holds = |page: &Page| page.Content().is_ok_and(|content| under(&content, &target));
+    assert!(holds(&shown), "中身が新しいページに入ること");
+    assert!(
+        !under(&side.cast::<UIElement>().expect("UIElement"), &target),
+        "古いページからは外れること"
+    );
+
+    // 古いページの `Unloaded` が後から届いても、新しいページの中身はそのまま。
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || unloaded.load(Ordering::SeqCst));
+    assert!(
+        unloaded.load(Ordering::SeqCst),
+        "古いページが木から外れること"
+    );
+    pump_until(Duration::from_millis(100), || false);
+    assert!(
+        holds(&current()),
+        "古いページの Unloaded で新しいページの中身が外れないこと"
+    );
+
+    // 新しいページを外せば、中身はまた積める。
+    again.pop();
+    let mut third = None;
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        third = view.push("設定", &content, Box::new(|| {}));
+        third.is_some()
+    });
+    third.expect("外したページの中身をもう一度積めること").pop();
     window.close();
     Ok(())
 }

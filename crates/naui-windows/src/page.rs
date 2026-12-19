@@ -16,7 +16,8 @@
 //!
 //! The content of a page that comes off is taken out of it once the page has left
 //! the visual tree (`Unloaded`), so the transition still shows it. A page that was
-//! not in the tree (in a window not shown) gives it back at once.
+//! not in the tree (in a window not shown) gives it back at once, and so does one
+//! whose content is pushed again (or made the root) before then.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -140,6 +141,7 @@ impl PageView {
     /// A widget still in another container is refused, and the previous root stays.
     pub fn set_root(&self, child: &dyn Widget) {
         let element = child.native_element();
+        self.0.reclaim(&element);
         let current = self.0.root.borrow().as_ref().map(|c| c.native_element());
         if crate::layout::refuses(&element, current.as_ref()) {
             return;
@@ -154,6 +156,7 @@ impl PageView {
     /// or the frame cannot go to a new page.
     pub fn push(&self, title: &str, page: &dyn Widget, on_back: BackHandler) -> Option<PushedPage> {
         let element = page.native_element();
+        self.0.reclaim(&element);
         if crate::layout::refuses(&element, None) {
             return None;
         }
@@ -249,6 +252,28 @@ impl PageView {
 }
 
 impl PageViewInner {
+    /// Takes `element` back out of a page that is still leaving the visual tree, so
+    /// that it can be shown again before that page's `Unloaded` comes. The page then
+    /// shows nothing for the rest of its transition, and its `Unloaded` finds nothing
+    /// to take out.
+    fn reclaim(&self, element: &UIElement) {
+        let key = crate::layout::element_key(element);
+        let found = {
+            let mut leaving = self.leaving.borrow_mut();
+            let at = leaving.iter().position(|page| {
+                page.child
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|child| crate::layout::element_key(&child.native_element()) == key)
+            });
+            at.map(|at| leaving.remove(at))
+        };
+        // 中身を外すとネイティブの知らせが走ることがあるので、表を借りたまま外さない。
+        if let Some(page) = found {
+            page.release();
+        }
+    }
+
     /// The user went back from `entry` (the back button or Alt+←).
     fn user_back(&self, entry: &Rc<PageEntry>) {
         let on_top = self
