@@ -551,6 +551,8 @@ fn app_resource(key: &str) -> Option<IInspectable> {
 struct ButtonInner {
     native: XamlButton,
     label: TextBlock,
+    /// The icon and the label in a row, while there is an icon.
+    row: RefCell<Option<naui_winui3::Microsoft::UI::Xaml::Controls::StackPanel>>,
     /// The token of the registered event. Removed when reattaching.
     token: RefCell<Option<i64>>,
 }
@@ -573,12 +575,74 @@ impl Button {
         Ok(Self(Rc::new(ButtonInner {
             native,
             label,
+            row: RefCell::new(None),
             token: RefCell::new(None),
         })))
     }
 
     pub fn set_text(&self, text: &str) {
         let _ = self.0.label.SetText(&HSTRING::from(text));
+        self.show_label();
+    }
+
+    /// A Segoe Fluent Icons glyph (`FontIcon`) before the text, or `None`. With
+    /// an empty text only the icon shows.
+    pub fn set_icon(&self, icon: Option<naui_core::ToolbarIcon>) {
+        use naui_winui3::Microsoft::UI::Xaml::Controls::{
+            FontIcon, Orientation as XamlOrientation, StackPanel,
+        };
+        let native = &self.0.native;
+        // 文字は一度に一つの親にしか置けないので、先に今の親から外す。
+        if let Some(row) = self.0.row.borrow_mut().take() {
+            if let Ok(children) = row.Children() {
+                let _ = children.Clear();
+            }
+        }
+        let _ = native.SetContent(None::<&IInspectable>);
+        let Some(icon) = icon else {
+            let _ = native.SetContent(&self.0.label);
+            self.show_label();
+            return;
+        };
+        let row = (|| -> windows_core::Result<StackPanel> {
+            let row = StackPanel::new()?;
+            row.SetOrientation(XamlOrientation::Horizontal)?;
+            row.SetSpacing(6.0)?;
+            let glyph = FontIcon::new()?;
+            glyph.SetGlyph(&HSTRING::from(icon.fluent_glyph().to_string()))?;
+            glyph.SetFontSize(16.0)?;
+            let children = row.Children()?;
+            children.Append(&glyph)?;
+            children.Append(&self.0.label)?;
+            Ok(row)
+        })();
+        match row {
+            Ok(row) => {
+                let _ = native.SetContent(&row);
+                *self.0.row.borrow_mut() = Some(row);
+            }
+            Err(_) => {
+                let _ = native.SetContent(&self.0.label);
+            }
+        }
+        self.show_label();
+    }
+
+    /// The label takes no room when it is empty beside an icon.
+    fn show_label(&self) {
+        use naui_winui3::Microsoft::UI::Xaml::Visibility;
+        let empty = self
+            .0
+            .label
+            .Text()
+            .map(|text| text.is_empty())
+            .unwrap_or(false);
+        let hidden = empty && self.0.row.borrow().is_some();
+        let _ = self.0.label.SetVisibility(if hidden {
+            Visibility::Collapsed
+        } else {
+            Visibility::Visible
+        });
     }
 
     pub fn set_enabled(&self, enabled: bool) {

@@ -7439,6 +7439,41 @@ fn sidebar_toggle_button_collapses_and_notifies() {
     });
 }
 
+/// Solid icons (the media controls and a filled star) are filled with the text
+/// color, and the others stay line drawings.
+#[wasm_bindgen_test]
+fn toolbar_fills_only_solid_icons() {
+    with_ui(|ui| {
+        let toolbar = ui.toolbar()?;
+        toolbar.set_items(&[
+            ToolbarItem::new(ToolbarIcon::Play, "再生"),
+            ToolbarItem::new(ToolbarIcon::StarFilled, "お気に入り"),
+            ToolbarItem::new(ToolbarIcon::Star, "お気に入りでない"),
+        ]);
+        let svgs = toolbar
+            .native_element()
+            .query_selector_all("svg")
+            .expect("svg を探す");
+        let fills: Vec<_> = (0..svgs.length())
+            .map(|i| {
+                svgs.item(i)
+                    .expect("svg")
+                    .unchecked_into::<web_sys::Element>()
+                    .get_attribute("fill")
+            })
+            .collect();
+        assert_eq!(
+            fills,
+            [
+                Some("currentColor".to_owned()),
+                Some("currentColor".to_owned()),
+                Some("none".to_owned()),
+            ]
+        );
+        Ok(())
+    });
+}
+
 /// When the window gets too narrow for the sidebar and
 /// `SIDEBAR_COLLAPSE_CONTENT_WIDTH` of content, the sidebar collapses before the
 /// paint and expands again when it widens. What the user chose is kept.
