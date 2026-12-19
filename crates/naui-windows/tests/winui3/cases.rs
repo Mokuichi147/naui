@@ -15706,6 +15706,44 @@ fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
     assert!(holds(&current(), &root), "根の中身が出ること");
     assert_eq!(backs.borrow().len(), 1, "pop では on_back を呼ばないこと");
 
+    // naui の `PageStack` は、戻った知らせを受けると `PushedPage` を捨てる。積んだ手を
+    // 誰も持たなくなっても、ページが木から外れたら (`Unloaded`) 中身を放し、もう一度
+    // 積めること。木に入ったページでないと `Unloaded` の道を通らないので、入るまで待つ。
+    let note = ui.label("手を持たない中身")?;
+    drop(
+        view.push("手を持たない", &note, counter("手を持たない"))
+            .expect("積めること"),
+    );
+    let side = current()
+        .Content()
+        .and_then(|content| content.cast::<FrameworkElement>())
+        .expect("ページの中身");
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || side.IsLoaded().unwrap_or(false));
+    assert!(side.IsLoaded().expect("IsLoaded"), "ページが木に入ること");
+    let back = current()
+        .Content()
+        .and_then(|content| content.cast::<Panel>())
+        .and_then(|side| side.Children())
+        .and_then(|children| children.GetAt(0))
+        .and_then(|header| header.cast::<Panel>())
+        .and_then(|header| header.Children())
+        .and_then(|parts| parts.GetAt(0))
+        .expect("戻るボタン");
+    automation::invoke(&back);
+    pump_until(Duration::from_millis(500), || backs.borrow().len() == 2);
+    assert_eq!(
+        backs.borrow().len(),
+        2,
+        "戻るボタンで on_back が呼ばれること"
+    );
+    let mut again = None;
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        again = view.push("手を持たない", &note, counter("もう一度"));
+        again.is_some()
+    });
+    let again = again.expect("手を持たずに外したページの中身も、もう一度積めること");
+    again.pop();
+
     let held = ui.label("別の場所")?;
     let other = ui.stack(Orientation::Vertical)?;
     other.append(&held);

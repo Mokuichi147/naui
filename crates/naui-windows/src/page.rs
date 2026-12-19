@@ -67,6 +67,10 @@ struct PageViewInner {
     root: RefCell<Option<Box<dyn Widget>>>,
     /// The pages over the root, bottom first.
     pages: RefCell<Vec<Rc<PageEntry>>>,
+    /// Pages taken off that still show their content while they leave the visual
+    /// tree. Held here until `Unloaded` takes the content out, as nothing else may
+    /// hold them by then (`naui::PageStack` drops its `PushedPage` at once).
+    leaving: RefCell<Vec<Rc<PageEntry>>>,
 }
 
 struct PageEntry {
@@ -122,6 +126,7 @@ impl PageView {
             root_pane,
             root: RefCell::new(None),
             pages: RefCell::new(Vec::new()),
+            leaving: RefCell::new(Vec::new()),
         })))
     }
 
@@ -204,11 +209,19 @@ impl PageView {
             eprintln!("naui-windows: failed to subscribe to the back button: {error}");
         }
         // 外したページの中身は、遷移を見せ終えて木から外れてから取り出す。
-        let target = UiThreadCell::new(Rc::downgrade(&entry));
+        let target = UiThreadCell::new((Rc::downgrade(&self.0), Rc::downgrade(&entry)));
         let unloaded = RoutedEventHandler::new(move |_, _| {
-            if let Some(entry) = target.try_with_mut(|entry| entry.upgrade()).flatten() {
+            let found = target
+                .try_with_mut(|(view, entry)| Some((view.upgrade(), entry.upgrade()?)))
+                .flatten();
+            if let Some((view, entry)) = found {
                 if entry.gone.get() {
                     entry.release();
+                    if let Some(view) = view {
+                        view.leaving
+                            .borrow_mut()
+                            .retain(|page| !Rc::ptr_eq(page, &entry));
+                    }
                 }
             }
             Ok(())
@@ -289,6 +302,13 @@ impl PageViewInner {
         // 戻った後に「進む」先へ残ったページは使わない。
         if let Ok(forward) = self.native.ForwardStack() {
             let _ = forward.Clear();
+        }
+        // 一番上のページは `Unloaded` で中身を取り出すまで持っておく。ほかに持つ者は
+        // もういないことがある (naui の PageStack は戻ると `PushedPage` を捨てる)。
+        if top_loaded {
+            if let Some(top) = taken.last() {
+                self.leaving.borrow_mut().push(top.clone());
+            }
         }
         // 一番上より下のページはもう木に無いので、すぐに中身を取り出す。
         let skip = usize::from(top_loaded);
