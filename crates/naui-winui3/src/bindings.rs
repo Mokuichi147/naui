@@ -174042,6 +174042,16 @@ pub mod Microsoft {
                         >,
                     ) -> windows_core::Result<i64>;
                     fn RemovePaneClosed(&self, token: i64) -> windows_core::Result<()>;
+                    fn PaneClosing(
+                        &self,
+                        handler: windows_core::Ref<
+                            '_,
+                            windows::Foundation::TypedEventHandler<
+                                NavigationView,
+                                NavigationViewPaneClosingEventArgs,
+                            >,
+                        >,
+                    ) -> windows_core::Result<i64>;
                     fn RemovePaneClosing(&self, token: i64) -> windows_core::Result<()>;
                     fn PaneOpened(
                         &self,
@@ -174251,6 +174261,29 @@ pub mod Microsoft {
                                 let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
                                     as *const Identity);
                                 INavigationView2_Impl::RemovePaneClosed(this, token).into()
+                            }
+                        }
+                        unsafe extern "system" fn PaneClosing<
+                            Identity: INavigationView2_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            handler: *mut core::ffi::c_void,
+                            result__: *mut i64,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match INavigationView2_Impl::PaneClosing(
+                                    this,
+                                    core::mem::transmute_copy(&handler),
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
                             }
                         }
                         unsafe extern "system" fn RemovePaneClosing<
@@ -174589,7 +174622,7 @@ pub mod Microsoft {
                             RemoveBackRequested: RemoveBackRequested::<Identity, OFFSET>,
                             PaneClosed: PaneClosed::<Identity, OFFSET>,
                             RemovePaneClosed: RemovePaneClosed::<Identity, OFFSET>,
-                            PaneClosing: 0,
+                            PaneClosing: PaneClosing::<Identity, OFFSET>,
                             RemovePaneClosing: RemovePaneClosing::<Identity, OFFSET>,
                             PaneOpened: PaneOpened::<Identity, OFFSET>,
                             RemovePaneOpened: RemovePaneOpened::<Identity, OFFSET>,
@@ -174675,7 +174708,12 @@ pub mod Microsoft {
                         i64,
                     )
                         -> windows_core::HRESULT,
-                    PaneClosing: usize,
+                    pub PaneClosing: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *mut i64,
+                    )
+                        -> windows_core::HRESULT,
                     pub RemovePaneClosing: unsafe extern "system" fn(
                         *mut core::ffi::c_void,
                         i64,
@@ -176201,6 +176239,92 @@ pub mod Microsoft {
                     pub InfoBadgeProperty: unsafe extern "system" fn(
                         *mut core::ffi::c_void,
                         *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                }
+                windows_core::imp::define_interface!(
+                    INavigationViewPaneClosingEventArgs,
+                    INavigationViewPaneClosingEventArgs_Vtbl,
+                    0xe8643304_6db4_5af5_bac2_62733ca037da
+                );
+                impl windows_core::RuntimeType for INavigationViewPaneClosingEventArgs {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                impl windows_core::RuntimeName for INavigationViewPaneClosingEventArgs {
+                    const NAME: &'static str =
+                        "Microsoft.UI.Xaml.Controls.INavigationViewPaneClosingEventArgs";
+                }
+                pub trait INavigationViewPaneClosingEventArgs_Impl:
+                    windows_core::IUnknownImpl
+                {
+                    fn Cancel(&self) -> windows_core::Result<bool>;
+                    fn SetCancel(&self, value: bool) -> windows_core::Result<()>;
+                }
+                impl INavigationViewPaneClosingEventArgs_Vtbl {
+                    pub const fn new<
+                        Identity: INavigationViewPaneClosingEventArgs_Impl,
+                        const OFFSET: isize,
+                    >() -> Self {
+                        unsafe extern "system" fn Cancel<
+                            Identity: INavigationViewPaneClosingEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match INavigationViewPaneClosingEventArgs_Impl::Cancel(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn SetCancel<
+                            Identity: INavigationViewPaneClosingEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            value: bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                INavigationViewPaneClosingEventArgs_Impl::SetCancel(this, value)
+                                    .into()
+                            }
+                        }
+                        Self {
+                            base__: windows_core::IInspectable_Vtbl::new::<
+                                Identity,
+                                INavigationViewPaneClosingEventArgs,
+                                OFFSET,
+                            >(),
+                            Cancel: Cancel::<Identity, OFFSET>,
+                            SetCancel: SetCancel::<Identity, OFFSET>,
+                        }
+                    }
+                    pub fn matches(iid: &windows_core::GUID) -> bool {
+                        iid == & < INavigationViewPaneClosingEventArgs as windows_core::Interface >::IID
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct INavigationViewPaneClosingEventArgs_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub Cancel: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut bool,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetCancel: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        bool,
                     )
                         -> windows_core::HRESULT,
                 }
@@ -260690,6 +260814,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn PaneClosing<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                NavigationView,
+                                NavigationViewPaneClosingEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<INavigationView2>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).PaneClosing)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemovePaneClosing(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<INavigationView2>(self)?;
                         unsafe {
@@ -279622,6 +279766,56 @@ pub mod Microsoft {
                 }
                 unsafe impl Send for NavigationViewItemSeparator {}
                 unsafe impl Sync for NavigationViewItemSeparator {}
+                #[repr(transparent)]
+                #[derive(Clone, Debug, Eq, PartialEq)]
+                pub struct NavigationViewPaneClosingEventArgs(windows_core::IUnknown);
+                windows_core::imp::interface_hierarchy!(
+                    NavigationViewPaneClosingEventArgs,
+                    windows_core::IUnknown,
+                    windows_core::IInspectable
+                );
+                impl NavigationViewPaneClosingEventArgs {
+                    pub fn Cancel(&self) -> windows_core::Result<bool> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Cancel)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn SetCancel(&self, value: bool) -> windows_core::Result<()> {
+                        let this = self;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetCancel)(
+                                windows_core::Interface::as_raw(this),
+                                value,
+                            )
+                            .ok()
+                        }
+                    }
+                }
+                impl windows_core::RuntimeType for NavigationViewPaneClosingEventArgs {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_class::<
+                            Self,
+                            INavigationViewPaneClosingEventArgs,
+                        >();
+                }
+                unsafe impl windows_core::Interface for NavigationViewPaneClosingEventArgs {
+                    type Vtable =
+                        <INavigationViewPaneClosingEventArgs as windows_core::Interface>::Vtable;
+                    const IID: windows_core::GUID =
+                        <INavigationViewPaneClosingEventArgs as windows_core::Interface>::IID;
+                }
+                impl windows_core::RuntimeName for NavigationViewPaneClosingEventArgs {
+                    const NAME: &'static str =
+                        "Microsoft.UI.Xaml.Controls.NavigationViewPaneClosingEventArgs";
+                }
+                unsafe impl Send for NavigationViewPaneClosingEventArgs {}
+                unsafe impl Sync for NavigationViewPaneClosingEventArgs {}
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct NavigationViewPaneDisplayMode(pub i32);

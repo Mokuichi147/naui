@@ -46,7 +46,8 @@ use naui_core::{
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     Control, FontIcon, Grid as XamlGrid, NavigationView, NavigationViewBackButtonVisible,
     NavigationViewItem, NavigationViewItemHeader, NavigationViewItemSeparator,
-    NavigationViewPaneDisplayMode, NavigationViewSelectionChangedEventArgs,
+    NavigationViewPaneClosingEventArgs, NavigationViewPaneDisplayMode,
+    NavigationViewSelectionChangedEventArgs,
 };
 use naui_winui3::Microsoft::UI::Xaml::Input::{PointerEventHandler, PointerRoutedEventArgs};
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
@@ -184,6 +185,7 @@ impl Sidebar {
         }));
         this.apply_width();
         this.track_grip()?;
+        this.track_light_dismiss()?;
 
         // ハンドルを強く持つと購読との間で循環するため、弱参照にする。
         let state = UiThreadCell::new(Rc::downgrade(&this.0));
@@ -231,6 +233,54 @@ impl Sidebar {
         self.show_grip(!collapsed);
         if self.0.collapsed.replace(collapsed) != collapsed {
             self.0.on_collapse.emit(collapsed);
+        }
+    }
+
+    /// Keeps the pane open when it would be light-dismissed in a window wide enough
+    /// for the expanded pane.
+    ///
+    /// The `NavigationView`'s `SplitView` light-dismisses a pane laid over the content
+    /// when its size changes, in a step it runs later. When the window widens past the
+    /// threshold, the `NavigationView` has already switched to the expanded pane and
+    /// kept it open by then, so the step would close it although the window is wide,
+    /// and it would stay collapsed until the next resize. `PaneClosing` is raised only
+    /// for light dismissal (clicking outside, the size changing, Alt+Left), which a
+    /// pane beside the content never gets otherwise, so cancelling it while wide
+    /// changes nothing else. The toggle button and
+    /// [`set_collapsed`](Self::set_collapsed) close the pane without it.
+    fn track_light_dismiss(&self) -> Result<()> {
+        let state = UiThreadCell::new(Rc::downgrade(&self.0));
+        let closing = TypedEventHandler::<NavigationView, NavigationViewPaneClosingEventArgs>::new(
+            move |_, args| {
+                let wide = state
+                    .try_with_mut(|weak| weak.upgrade().is_some_and(|i| Sidebar(i).is_wide()))
+                    .unwrap_or(false);
+                if let (true, Some(args)) = (wide, args.as_ref()) {
+                    args.SetCancel(true)?;
+                }
+                Ok(())
+            },
+        );
+        self.0
+            .native
+            .PaneClosing(&closing)
+            .map_err(|e| to_error("subscribe to NavigationView light dismissal", e))?;
+        Ok(())
+    }
+
+    /// Whether the window is wide enough for the pane to sit beside the content while
+    /// it collapses automatically.
+    fn is_wide(&self) -> bool {
+        let native = &self.0.native;
+        if !self.0.auto_collapse.get() {
+            return false;
+        }
+        let width = native
+            .cast::<FrameworkElement>()
+            .and_then(|n| n.ActualWidth());
+        match (width, native.ExpandedModeThresholdWidth()) {
+            (Ok(width), Ok(threshold)) => width >= threshold,
+            _ => false,
         }
     }
 
