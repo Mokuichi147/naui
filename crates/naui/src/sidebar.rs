@@ -79,6 +79,11 @@ impl Sidebar {
     /// selection does not change. Paths count separators, as in a
     /// [`PopupMenu`](crate::PopupMenu). Calling it again removes the previous one.
     ///
+    /// Unlike [`List::on_context_menu`](crate::List::on_context_menu), where the app
+    /// opens a `PopupMenu` itself, the entries are given with the item: a sidebar is
+    /// not a widget a `PopupMenu` can open at, and the platform opens the menu as the
+    /// row's own (the ring around the clicked row on macOS, the menu key on Windows).
+    ///
     /// [`set_sections`](Self::set_sections) and [`set_items`](Self::set_items)
     /// close a menu that is open, so a choice never arrives with the number of an
     /// item that has moved. The menu is built from the item each time it opens, so
