@@ -29,8 +29,10 @@ device=${NAUI_IOS_DEVICE:-booted}
 # 単体テスト (libtest) は、ハーネスの入口が入っているかでも見分ける。入口の名前は
 # Rust の版で変わる (test::test_main_static、1.100 では test::test_main_env_args) ので、
 # 共通する `4test<長さ>test_main` を探す。名前の符号化が v0 でも旧式でも含まれる。
-if ! nm -u "$binary" 2>/dev/null | grep -qx _UIApplicationMain ||
-    nm "$binary" 2>/dev/null | grep -Eq '4test[0-9]+test_main'; then
+# nm が読めないときは、これまでどおり .app にする。
+if undefined=$(nm -u "$binary" 2>/dev/null) &&
+    { ! printf '%s\n' "$undefined" | grep -qx _UIApplicationMain ||
+        nm "$binary" 2>/dev/null | grep -Eq '4test[0-9]+test_main'; }; then
     exec xcrun simctl spawn "$device" "$binary" "$@"
 fi
 
