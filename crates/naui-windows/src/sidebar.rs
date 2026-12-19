@@ -8,8 +8,8 @@
 //! | --- | --- |
 //! | The whole sidebar | `NavigationView` (`PaneDisplayMode::Auto`, or `Left` without automatic collapsing) |
 //! | Item | `NavigationViewItem` + `FontIcon` (Segoe Fluent Icons) |
-//! | Item with a detail | The item's `Content` is a vertical `StackPanel` of two `TextBlock`s (the second in `CaptionTextBlockStyle` and `TextFillColorSecondaryBrush`) |
-//! | Item's menu | The item's `ContextFlyout`, a `MenuFlyout` built by naui's `PopupMenu` (WinUI opens it on right-click, long-press and the context key) |
+//! | Item with a detail | The item's `Content` is a vertical `StackPanel` of two `TextBlock`s (the second in `CaptionTextBlockStyle` and `TextFillColorSecondaryBrush`). `AutomationProperties.Name` joins the two lines with a space, as a `List` row does |
+//! | Item's menu | The item's `ContextFlyout`, a `MenuFlyout` built by naui's `PopupMenu` (WinUI opens it on right-click, long-press and the context key). A chosen check mark is put back to the item's, as the menu shows the item |
 //! | Group heading | `NavigationViewItemHeader` |
 //! | Between groups | `NavigationViewItemSeparator` |
 //! | Right pane | `NavigationView.Content`. The window's child goes here |
@@ -45,10 +45,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use naui_core::{
-    clamp_split_position, sidebar_item, sidebar_len, sidebar_menu_can_choose, sidebar_rows, Result,
-    SidebarItem, SidebarRow, SidebarSection, DEFAULT_SIDEBAR_WIDTH, SIDEBAR_COLLAPSE_CONTENT_WIDTH,
-    SIDEBAR_MIN_WIDTH,
+    clamp_split_position, sidebar_item, sidebar_len, sidebar_menu_can_choose, sidebar_rows,
+    PopupItem, Result, SidebarItem, SidebarRow, SidebarSection, DEFAULT_SIDEBAR_WIDTH,
+    SIDEBAR_COLLAPSE_CONTENT_WIDTH, SIDEBAR_MIN_WIDTH,
 };
+use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     Control, FontIcon, Grid as XamlGrid, NavigationView, NavigationViewBackButtonVisible,
     NavigationViewItem, NavigationViewItemHeader, NavigationViewItemSeparator,
@@ -473,10 +474,38 @@ impl Sidebar {
         };
         popup.set_items(&item.menu);
         // 選んでも選択は変えない。サイドバーの通知へ、行の番号を添えて回す。
-        let on_menu = self.0.on_menu.clone();
-        popup.on_select(move |path| on_menu.emit((index, path.to_vec())));
+        // メニューはサイドバーが持つので、弱参照で循環を避ける。
+        let sidebar = Rc::downgrade(&self.0);
+        popup.on_select(move |path| {
+            let Some(inner) = sidebar.upgrade() else {
+                return;
+            };
+            inner.on_menu.emit((index, path.to_vec()));
+            Sidebar(inner).restore_menu_check(index, path);
+        });
         entry.SetContextFlyout(&popup.native_flyout()).ok()?;
         Some(popup)
+    }
+
+    /// Puts the check mark of entry `path` in item `index`'s menu back to the item's.
+    ///
+    /// `ToggleMenuFlyoutItem` flips its mark when chosen, and `PopupMenu` follows it.
+    /// A sidebar menu shows the marks as the item has them, as the other platforms
+    /// build it from the item each time it opens: the mark changes when the app
+    /// passes the items again.
+    fn restore_menu_check(&self, index: usize, path: &[usize]) {
+        let checked = sidebar_item(&self.0.sections.borrow(), index)
+            .and_then(|item| PopupItem::at(&item.menu, path))
+            .filter(|entry| entry.is_checkable())
+            .map(|entry| entry.checked == Some(true));
+        let Some(checked) = checked else {
+            return;
+        };
+        // 通知の中で一覧が入れ替わっていれば、新しいメニューは項目のとおりなので
+        // 当て直しても変わらない。
+        if let Some(Some(menu)) = self.0.menus.borrow().get(index) {
+            menu.set_item_checked(path, checked);
+        }
     }
 
     /// Shows or hides the items' second lines (hidden in the strip of icons).
@@ -789,6 +818,11 @@ fn item_entry(item: &SidebarItem) -> Result<(NavigationViewItem, Option<TextBloc
             entry
                 .SetContent(&lines)
                 .map_err(|e| to_error("set the sidebar item", e))?;
+            // 中身が StackPanel だと、ナレーターには名前が届かず型の名前
+            // (`NavigationViewItem`) が読まれる。List の行と同じく、2 行を空白で
+            // つないで名前にする。
+            let name = format!("{} {}", item.label, text);
+            let _ = AutomationProperties::SetName(&entry, &HSTRING::from(name));
             Some(detail)
         }
     };

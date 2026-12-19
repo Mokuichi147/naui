@@ -6021,13 +6021,19 @@ fn sidebar_items_map_to_native(ui: &Ui) -> Result<()> {
 
 fn sidebar_item_detail_and_menu(ui: &Ui) -> Result<()> {
     use naui_core::PopupItem;
-    use naui_winui3::Microsoft::UI::Xaml::Controls::{MenuFlyout, NavigationViewItem};
+    use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{
+        MenuFlyout, NavigationViewItem, ToggleMenuFlyoutItem,
+    };
+    use naui_winui3::Microsoft::UI::Xaml::DependencyObject;
 
     let sidebar = ui.sidebar()?;
     sidebar.set_items(&[
-        SidebarItem::new("会話")
-            .detail("昨日")
-            .menu(vec![PopupItem::new("削除"), PopupItem::separator()]),
+        SidebarItem::new("会話").detail("昨日").menu(vec![
+            PopupItem::new("削除"),
+            PopupItem::separator(),
+            PopupItem::new("ピン留め").checked(true),
+        ]),
         SidebarItem::new("メモ"),
         SidebarItem::new("共有")
             .menu(vec![PopupItem::new("削除")])
@@ -6063,6 +6069,13 @@ fn sidebar_item_detail_and_menu(ui: &Ui) -> Result<()> {
         at(1).Content().expect("中身").cast::<TextBlock>().is_ok(),
         "2 行目の無い項目は今までどおり TextBlock だけ"
     );
+    // 中身が StackPanel のままでは、ナレーターに型の名前が読まれる。
+    let name = |i: u32| {
+        AutomationProperties::GetName(&at(i).cast::<DependencyObject>().expect("DependencyObject"))
+            .expect("名前")
+            .to_string()
+    };
+    assert_eq!(name(0), "会話 昨日", "2 行目のある項目は 2 行を名前にする");
 
     assert!(
         at(0)
@@ -6085,6 +6098,25 @@ fn sidebar_item_detail_and_menu(ui: &Ui) -> Result<()> {
     sidebar.select_menu_item(0, &[0]);
     assert_eq!(*seen.borrow(), [(0, vec![0])]);
     assert_eq!(sidebar.selected(), None, "メニューを選んでも選択は変えない");
+
+    // 印は項目のとおりに出す。選んでも、アプリが一覧を渡し直すまで変えない。
+    sidebar.select_menu_item(0, &[2]);
+    assert_eq!(seen.borrow().last(), Some(&(0, vec![2])));
+    let pin = at(0)
+        .ContextFlyout()
+        .expect("メニュー")
+        .cast::<MenuFlyout>()
+        .expect("MenuFlyout")
+        .Items()
+        .expect("項目")
+        .GetAt(2)
+        .expect("ピン留め")
+        .cast::<ToggleMenuFlyoutItem>()
+        .expect("印のある項目は ToggleMenuFlyoutItem");
+    assert!(
+        pin.IsChecked().expect("印"),
+        "選んでも印は項目の checked(true) のまま"
+    );
     Ok(())
 }
 
