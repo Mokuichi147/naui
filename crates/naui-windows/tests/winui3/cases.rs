@@ -15709,9 +15709,11 @@ fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
     // naui の `PageStack` は、戻った知らせを受けると `PushedPage` を捨てる。積んだ手を
     // 誰も持たなくなっても、ページが木から外れたら (`Unloaded`) 中身を放し、もう一度
     // 積めること。木に入ったページでないと `Unloaded` の道を通らないので、入るまで待つ。
+    // 見出しは窓の幅に収まらないほど長くし、残りの幅で切られることも見る。
+    let long_title = "窓の幅に収まらない長い見出し、".repeat(20);
     let note = ui.label("手を持たない中身")?;
     drop(
-        view.push("手を持たない", &note, counter("手を持たない"))
+        view.push(&long_title, &note, counter("手を持たない"))
             .expect("積めること"),
     );
     let side = current()
@@ -15720,15 +15722,25 @@ fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
         .expect("ページの中身");
     pump_until(SCROLL_LAYOUT_TIMEOUT, || side.IsLoaded().unwrap_or(false));
     assert!(side.IsLoaded().expect("IsLoaded"), "ページが木に入ること");
-    let back = current()
+    let parts = current()
         .Content()
         .and_then(|content| content.cast::<Panel>())
         .and_then(|side| side.Children())
         .and_then(|children| children.GetAt(0))
         .and_then(|header| header.cast::<Panel>())
         .and_then(|header| header.Children())
-        .and_then(|parts| parts.GetAt(0))
-        .expect("戻るボタン");
+        .expect("見出しの行");
+    let back = parts.GetAt(0).expect("戻るボタン");
+    let title_width = parts
+        .GetAt(1)
+        .and_then(|title| title.cast::<FrameworkElement>())
+        .and_then(|title| title.ActualWidth())
+        .expect("見出しの幅");
+    let side_width = side.ActualWidth().expect("ページの幅");
+    assert!(
+        title_width > 0.0 && title_width < side_width,
+        "長い見出しはページの幅の中で切られること ({title_width} / {side_width})"
+    );
     automation::invoke(&back);
     pump_until(Duration::from_millis(500), || backs.borrow().len() == 2);
     assert_eq!(
@@ -15738,7 +15750,7 @@ fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
     );
     let mut again = None;
     pump_until(SCROLL_LAYOUT_TIMEOUT, || {
-        again = view.push("手を持たない", &note, counter("もう一度"));
+        again = view.push(&long_title, &note, counter("もう一度"));
         again.is_some()
     });
     let again = again.expect("手を持たずに外したページの中身も、もう一度積めること");

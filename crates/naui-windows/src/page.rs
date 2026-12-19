@@ -39,20 +39,25 @@ use crate::ui_thread::UiThreadCell;
 use crate::widgets::{impl_widget, Widget};
 
 /// The row above a page: the back button and the title. `{label}` stands for the
-/// back button's text and `{title}` for the page's title.
-const HEADER_XAML: &str = r##"<StackPanel
+/// back button's text and `{title}` for the page's title. A `Grid`, not a
+/// `StackPanel`, so the title gets only the width left and a long one is trimmed
+/// on one line (`NoWrap` locally, over the type ramp's `Style`, which wraps).
+const HEADER_XAML: &str = r##"<Grid
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    Orientation="Horizontal"
-    Spacing="8"
+    ColumnSpacing="8"
     Margin="8">
+    <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
     <Button AutomationProperties.Name="{label}" ToolTipService.ToolTip="{label}">
         <Button.KeyboardAccelerators>
             <KeyboardAccelerator Key="Left" Modifiers="Menu"/>
         </Button.KeyboardAccelerators>
         <SymbolIcon Symbol="Back"/>
     </Button>
-    <TextBlock Text="{title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-</StackPanel>"##;
+    <TextBlock Grid.Column="1" Text="{title}" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+</Grid>"##;
 
 /// Called once when the user leaves a page by going back.
 type BackHandler = Box<dyn FnMut()>;
