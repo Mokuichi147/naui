@@ -25,6 +25,7 @@ use web_sys::{Document, Element, HtmlElement};
 use crate::layout::{apply_child_layout, fill_parent, mark_parent, ParentLayout};
 use crate::to_error;
 use crate::widgets::{create, impl_widget, set_disabled, Listener, ValueHandler, Widget};
+use crate::SharedSlot;
 
 /// The "selected" handler of navigation widgets.
 ///
@@ -32,7 +33,7 @@ use crate::widgets::{create, impl_widget, set_disabled, Listener, ValueHandler, 
 /// widget from one navigation widget's callback does not double-borrow, the closure
 /// is taken out only for the duration of the call.
 #[derive(Clone, Default)]
-pub(crate) struct SelectHandler(Rc<RefCell<Option<Box<dyn FnMut(usize)>>>>);
+pub(crate) struct SelectHandler(SharedSlot<dyn FnMut(usize)>);
 
 impl SelectHandler {
     pub(crate) fn set(&self, f: impl FnMut(usize) + 'static) {

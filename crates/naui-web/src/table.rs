@@ -31,6 +31,7 @@ use web_sys::{
 
 use crate::list::{control_was_targeted, ActivationHandler};
 use crate::widgets::{create, impl_widget, Listener, Widget};
+use crate::{JsCallback, SharedSlot};
 
 thread_local! {
     /// A per-table running number for referring to rows from
@@ -60,13 +61,16 @@ fn text_align(align: Align) -> &'static str {
     }
 }
 
+/// The closure notified with the selected rows.
+type SelectionFn = dyn FnMut(&[usize]);
+
 /// The handler notified when the selection changes.
 ///
 /// To use the same shape for single and multiple selection, the selected rows are
 /// passed in ascending order. The closure is taken out only for the duration of the
 /// call, so operating on the table from inside the callback does not double-borrow.
 #[derive(Clone, Default)]
-struct SelectionHandler(Rc<RefCell<Option<Box<dyn FnMut(&[usize])>>>>);
+struct SelectionHandler(SharedSlot<SelectionFn>);
 
 impl SelectionHandler {
     fn set(&self, f: impl FnMut(&[usize]) + 'static) {
@@ -87,7 +91,7 @@ impl SelectionHandler {
 
 /// The handler notified when the sort changes.
 #[derive(Clone, Default)]
-struct SortHandler(Rc<RefCell<Option<Box<dyn FnMut(usize, SortOrder)>>>>);
+struct SortHandler(SharedSlot<dyn FnMut(usize, SortOrder)>);
 
 impl SortHandler {
     fn set(&self, f: impl FnMut(usize, SortOrder) + 'static) {
@@ -399,7 +403,7 @@ struct TableInner {
     _scroll: RefCell<Option<Listener>>,
     /// Watches the size, which is unknown until the table is placed in the document.
     resize_observer: RefCell<Option<ResizeObserver>>,
-    resize_callback: RefCell<Option<Closure<dyn FnMut(JsValue)>>>,
+    resize_callback: RefCell<Option<JsCallback>>,
     /// `on_file_drop`.
     file_drop: crate::file_drop::FileDrop,
 }

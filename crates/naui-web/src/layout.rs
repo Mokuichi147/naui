@@ -16,6 +16,7 @@ use web_sys::{Document, Element, HtmlElement, ResizeObserver, ScrollBehavior, Sc
 
 use crate::to_error;
 use crate::widgets::{create, impl_widget, Listener, Widget};
+use crate::JsCallback;
 
 /// The attribute in which a parent container writes its own kind.
 ///
@@ -564,7 +565,7 @@ struct ScrollInner {
     reattached_listener: RefCell<Option<Listener>>,
     /// The subscription to size changes. Dropping it also unsubscribes.
     observer: RefCell<Option<ResizeObserver>>,
-    observer_callback: RefCell<Option<Closure<dyn FnMut(JsValue)>>>,
+    observer_callback: RefCell<Option<JsCallback>>,
     /// `on_file_drop`.
     file_drop: crate::file_drop::FileDrop,
 }

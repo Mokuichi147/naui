@@ -37,6 +37,7 @@ use web_sys::{Document, Element, HtmlDialogElement, HtmlElement, HtmlInputElemen
 
 use crate::to_error;
 use crate::widgets::{create, set_disabled, Listener, Widget};
+use crate::Slot;
 
 /// The order in which buttons are laid out from the left. Following macOS, the
 /// primary action goes at the right end.
@@ -63,7 +64,7 @@ struct DialogInner {
     listeners: RefCell<Vec<Listener>>,
     /// The receivers for being closed as a cancel, by Esc and the like.
     dismiss: RefCell<Vec<Listener>>,
-    on_response: RefCell<Option<Box<dyn FnMut(DialogResponse)>>>,
+    on_response: Slot<dyn FnMut(DialogResponse)>,
     /// The answer [`Dialog::respond`] keeps for the next time it opens.
     pending: Cell<Option<DialogResponse>>,
 }

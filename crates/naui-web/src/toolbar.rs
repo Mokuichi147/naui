@@ -23,6 +23,7 @@ use web_sys::{Document, Element, HtmlElement};
 
 use crate::to_error;
 use crate::widgets::{create, set_disabled, Listener};
+use crate::SharedSlot;
 
 struct ToolbarInner {
     element: HtmlElement,
@@ -42,7 +43,7 @@ struct ToolbarInner {
 /// The closure is taken out only for the duration of the call, so rebuilding the
 /// same toolbar from inside the notification does not double-borrow.
 #[derive(Clone, Default)]
-struct Handler(Rc<RefCell<Option<Box<dyn FnMut(usize)>>>>);
+struct Handler(SharedSlot<dyn FnMut(usize)>);
 
 impl Handler {
     fn set(&self, f: impl FnMut(usize) + 'static) {
