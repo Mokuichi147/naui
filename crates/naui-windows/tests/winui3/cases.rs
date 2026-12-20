@@ -651,6 +651,10 @@ const CASES: &[Case] = &[
         direction_icons_turn_in_a_right_to_left_layout,
     ),
     (
+        "右から左では一覧と詳細の戻る矢印が右を向く",
+        adaptive_panes_back_arrow_turns_in_a_right_to_left_layout,
+    ),
+    (
         "自動で畳んだサイドバーを set_collapsed で畳み直すと、広げても開かない",
         sidebar_set_collapsed_overrides_auto_expand,
     ),
@@ -6707,6 +6711,60 @@ fn sidebar_auto_collapse_toggle_keeps_collapsed(ui: &Ui) -> Result<()> {
     assert!(open_off, "開いていれば開いたまま");
     assert!(open_on);
     assert!(seen.borrow().is_empty(), "切り替えでは通知しない");
+    Ok(())
+}
+
+/// In a right-to-left layout the back arrow of `AdaptivePanes` points right, as in
+/// `NavigationView`'s back button: it is the `E72B` glyph in a `FontIcon` with
+/// `MirroredWhenRightToLeft`. XAML does not mirror text, so a glyph (or a
+/// `SymbolIcon`) under a right-to-left `FlowDirection` alone keeps pointing left.
+fn adaptive_panes_back_arrow_turns_in_a_right_to_left_layout(ui: &Ui) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{FontIcon, Panel};
+    use naui_winui3::Microsoft::UI::Xaml::FlowDirection;
+
+    naui_core::set_app_layout_direction(Some(LayoutDirection::Rtl));
+    let built = (|| -> Result<_> {
+        let window = ui.window("戻る矢印", 400.0, 300.0)?;
+        let panes = ui.adaptive_panes()?;
+        panes.set_list(&ui.label("一覧")?);
+        panes.set_detail(&ui.label("詳細")?);
+        window.set_child(&panes);
+        Ok((window, panes))
+    })();
+    naui_core::set_app_layout_direction(None);
+    let (window, panes) = built?;
+
+    let icon = panes
+        .native_back_button()
+        .Content()
+        .and_then(|content| content.cast::<Panel>())
+        .and_then(|row| row.Children())
+        .and_then(|children| children.GetAt(0))
+        .expect("戻るボタンの中身の先頭");
+    let icon = icon
+        .cast::<FontIcon>()
+        .unwrap_or_else(|_| panic!("矢印は FontIcon であること"));
+    assert_eq!(icon.Glyph().expect("Glyph").to_string(), "\u{E72B}");
+    assert!(
+        icon.MirroredWhenRightToLeft()
+            .expect("MirroredWhenRightToLeft"),
+        "右から左では矢印を裏返すこと"
+    );
+    // 向きは木に入ってから継ぐ。戻るボタンは詳細だけのときに出るもので、詳細の側は
+    // TwoPaneView のテンプレートの中なので、詳細を出して窓を出し、並ぶまで待つ。
+    let element = icon.cast::<FrameworkElement>().expect("FrameworkElement");
+    let direction = || element.FlowDirection().expect("FlowDirection");
+    panes.show(naui_core::Pane::Detail);
+    window.show();
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        direction() == FlowDirection::RightToLeft
+    });
+    assert_eq!(
+        direction(),
+        FlowDirection::RightToLeft,
+        "矢印は窓の向きを継ぐこと"
+    );
+    window.close();
     Ok(())
 }
 
