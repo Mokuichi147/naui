@@ -114,10 +114,11 @@ that shape are covered in
   Of the `ToolbarIcon`s, only those that point along the reading direction
   (`ToolbarIcon::mirrors_in_rtl`: back, forward, undo, redo, send, reply, the list
   and the sidebar) are mirrored on Windows and the Web; media controls, clocks and
-  the alignment icons keep their shape. macOS and iOS leave it to SF Symbols, where
-  `Reply` (`arrowshape.turn.up.left`) and `Sidebar` (`sidebar.left`) name a fixed
-  side and so are not expected to turn; this has not been tried there, nor GTK's
-  `-rtl` icons.
+  the alignment icons keep their shape. macOS and iOS leave it to SF Symbols, so
+  the set differs there: `Send` keeps its shape, while `Cut`, `Shuffle`, `Speaker`,
+  `SpeakerOff` and `Calendar` turn as well. GTK picks the icon theme's `-rtl`
+  icons, which in Adwaita also turn the playback icons; this was checked with
+  Adwaita 51 through GTK on macOS, not on Linux or with older Adwaita.
   Horizontal scroll positions in a right-to-left layout (`Scroll::scroll_to`'s
   `x` and the metrics `Scroll` reports) are left to each toolkit and have not been
   aligned: the Web's `scrollLeft` runs from 0 toward negative values there, while
