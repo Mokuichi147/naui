@@ -291,7 +291,20 @@ impl ToolbarIcon {
         ToolbarIcon::Emoji,
     ];
 
-    /// The SF Symbols name used on macOS (AppKit).
+    /// The SF Symbols name used on macOS (AppKit) and iOS (UIKit).
+    ///
+    /// An icon that points along the reading direction uses the symbol named by
+    /// `forward` / `backward` / `leading` rather than `right` / `left`: SF Symbols
+    /// draws those mirrored in a right-to-left app, as `Back`, `Undo`, `Reply` and
+    /// `Sidebar` (the sidebar sits at the right there) should be. A `left` or
+    /// `right` symbol keeps its direction, which is right for `AlignLeft` and
+    /// `AlignRight`. The playback icons (`Play`, `SkipForward` and the others) are
+    /// not mirrored either, following the direction of time on the tape.
+    ///
+    /// ```
+    /// # use naui_core::ToolbarIcon;
+    /// assert_eq!(ToolbarIcon::Reply.sf_symbol(), "arrowshape.turn.up.backward");
+    /// ```
     pub fn sf_symbol(self) -> &'static str {
         match self {
             ToolbarIcon::New => "doc.badge.plus",
@@ -331,7 +344,7 @@ impl ToolbarIcon {
             ToolbarIcon::ZoomOut => "minus.magnifyingglass",
             ToolbarIcon::Fullscreen => "arrow.up.left.and.arrow.down.right",
             ToolbarIcon::ExitFullscreen => "arrow.down.right.and.arrow.up.left",
-            ToolbarIcon::Sidebar => "sidebar.left",
+            ToolbarIcon::Sidebar => "sidebar.leading",
             ToolbarIcon::GridView => "square.grid.2x2",
             ToolbarIcon::ListView => "list.bullet",
             ToolbarIcon::Play => "play.fill",
@@ -356,7 +369,7 @@ impl ToolbarIcon {
             ToolbarIcon::Attach => "paperclip",
             ToolbarIcon::Link => "link",
             ToolbarIcon::Send => "paperplane",
-            ToolbarIcon::Reply => "arrowshape.turn.up.left",
+            ToolbarIcon::Reply => "arrowshape.turn.up.backward",
             ToolbarIcon::Calendar => "calendar",
             ToolbarIcon::History => "clock.arrow.circlepath",
             ToolbarIcon::Star => "star",
@@ -899,6 +912,27 @@ mod tests {
                 "{icon:?} の字面が私用領域にない"
             );
             assert!(icon.svg_path().starts_with('M'), "{icon:?} の SVG");
+        }
+    }
+
+    /// No icon uses a symbol named after a physical side (`sidebar.left`), which keeps
+    /// pointing the same way in a right-to-left app. `AlignLeft`'s `text.alignleft`
+    /// has no `left` part of its own and passes.
+    #[test]
+    fn sf_symbols_follow_the_reading_direction() {
+        for icon in ToolbarIcon::ALL {
+            let name = icon.sf_symbol();
+            // 全画面の斜めの矢印 (arrow.up.left.and.arrow.down.right) は両方の向きを
+            // 持つので、鏡に映しても同じ意味になる。
+            if name.contains(".and.") {
+                continue;
+            }
+            assert!(
+                !name
+                    .split('.')
+                    .any(|part| part == "left" || part == "right"),
+                "{icon:?} の {name} は右から左でも向きが変わらない"
+            );
         }
     }
 

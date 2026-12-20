@@ -53,3 +53,9 @@ name = "uikit"
 path = "tests/uikit.rs"
 # UIKit はメインスレッドと UIApplicationMain を要求するので、標準ハーネスは使えない。
 harness = false
+
+[[test]]
+name = "rtl"
+path = "tests/rtl.rs"
+# UIKit は書字方向を起動するときに決めるので、別のプロセスで走らせる。
+harness = false
