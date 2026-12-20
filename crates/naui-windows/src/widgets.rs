@@ -589,7 +589,7 @@ impl Button {
     /// an empty text only the icon shows.
     pub fn set_icon(&self, icon: Option<naui_core::ToolbarIcon>) {
         use naui_winui3::Microsoft::UI::Xaml::Controls::{
-            FontIcon, Orientation as XamlOrientation, StackPanel,
+            Orientation as XamlOrientation, StackPanel,
         };
         let native = &self.0.native;
         // 文字は一度に一つの親にしか置けないので、先に今の親から外す。
@@ -608,8 +608,7 @@ impl Button {
             let row = StackPanel::new()?;
             row.SetOrientation(XamlOrientation::Horizontal)?;
             row.SetSpacing(6.0)?;
-            let glyph = FontIcon::new()?;
-            glyph.SetGlyph(&HSTRING::from(icon.fluent_glyph().to_string()))?;
+            let glyph = crate::toolbar::icon_glyph(icon)?;
             glyph.SetFontSize(16.0)?;
             let children = row.Children()?;
             children.Append(&glyph)?;
