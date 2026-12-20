@@ -167,7 +167,10 @@ collected in [Known limitations](known-limitations.md).
   hidden labels are routed to `AutomationProperties.Name` and
   `ToolTipService.ToolTip`, so they appear in screen reader announcements and
   tooltips. When width runs out, `CommandBar` itself moves items to the overflow
-  menu, so items are never truncated into being unpressable.
+  menu, so items are never truncated into being unpressable. XAML does not
+  mirror a glyph in a right-to-left layout, so the icons that point along the
+  reading direction (`ToolbarIcon::mirrors_in_rtl`) set `MirroredWhenRightToLeft`,
+  here, in the sidebar and on `Button::set_icon`, as does the breadcrumbs' chevron.
 - **`SplitView`**: The Windows App SDK has no control with a movable divider
   (`Microsoft.UI.Xaml.Controls.SplitView` is a navigation pane that opens and
   closes, and `GridSplitter` belongs to the Community Toolkit), so a divider is
@@ -769,7 +772,8 @@ collected in [Known limitations](known-limitations.md).
   `ResizeObserver` as `Stack::set_breakpoint` and switches before the page is
   painted. The pane not shown gets `hidden` and `display: none`. Side by side, a
   1 px line in `GrayText` separates the panes (the same line as `SplitView`), and
-  the back button is a `<button>` with an arrow in front of its text.
+  the back button is a `<button>` with an arrow (naui's `ToolbarIcon::Back`
+  drawing) in front of its text, mirrored in a right-to-left layout.
 - **`MenuBar`**: Browsers have no OS application menu, so it is assembled from
   elements with WAI-ARIA roles (`role="menubar"` / `"menu"` / `"menuitem"`). naui
   watches `keydown` on `document` to match shortcuts, and also adds the `Ctrl+S`

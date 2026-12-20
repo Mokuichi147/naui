@@ -28,7 +28,7 @@ pub(crate) fn set_visible(element: &Element, visible: bool) {
         return;
     }
     if let Some(document) = element.owner_document() {
-        ensure_style(&document);
+        ensure_style(&document, STYLE_ID, STYLE_RULES);
     }
     let _ = element.set_attribute(HIDDEN_ATTR, "");
 }
@@ -37,15 +37,16 @@ pub(crate) fn is_visible(element: &Element) -> bool {
     !element.has_attribute(HIDDEN_ATTR)
 }
 
-fn ensure_style(document: &Document) {
-    if document.get_element_by_id(STYLE_ID).is_some() {
+/// Adds a `<style>` holding `rules` to the document, once per `id`.
+pub(crate) fn ensure_style(document: &Document, id: &str, rules: &str) {
+    if document.get_element_by_id(id).is_some() {
         return;
     }
     let Ok(style) = document.create_element("style") else {
         return;
     };
-    style.set_id(STYLE_ID);
-    style.set_text_content(Some(STYLE_RULES));
+    style.set_id(id);
+    style.set_text_content(Some(rules));
     let parent: Option<Element> = document
         .head()
         .map(Into::into)

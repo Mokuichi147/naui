@@ -18,7 +18,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use naui_core::{ui_strings, Orientation, Pane, PanesArrangement, Result, DEFAULT_LIST_PANE_WIDTH};
+use naui_core::{
+    ui_strings, Orientation, Pane, PanesArrangement, Result, ToolbarIcon, DEFAULT_LIST_PANE_WIDTH,
+};
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, HtmlElement};
 
@@ -102,8 +104,14 @@ impl AdaptivePanes {
         let back: HtmlElement = create(doc, "button")?.unchecked_into();
         let _ = back.set_attribute("type", "button");
         let label = ui_strings().back;
-        // 矢印は飾り。読み上げは文字列だけにする。
-        back.set_text_content(Some(&format!("\u{2190} {label}")));
+        // 矢印は Button::set_icon と同じ線画で、右から左では裏返る (文字の「←」は
+        // 裏返らない)。絵は aria-hidden なので、読み上げは文字列だけになる。
+        let arrow = crate::toolbar::icon_svg(doc, ToolbarIcon::Back)?;
+        let _ = arrow.set_attribute("style", "vertical-align: middle; margin-inline-end: 0.4em");
+        back.append_child(&arrow)
+            .map_err(|e| to_error("build the adaptive panes", e))?;
+        back.append_with_str_1(label)
+            .map_err(|e| to_error("build the adaptive panes", e))?;
         let _ = back.set_attribute("aria-label", label);
         style(&back, "align-self", "flex-start");
         style(&back, "margin", BACK_MARGIN);
