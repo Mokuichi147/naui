@@ -13,7 +13,7 @@
 //! | Rows | A `ListViewItem` per item, built in advance for every item |
 //! | Content | The text built as in `List`, or the widget of a [`TreeRow`](super::TreeRow) in a holder |
 //! | Indentation | The left margin of the row's content (16 per level, as on GTK and the Web) |
-//! | Expand / collapse | A borderless `Button` holding a copy of `TreeViewItem`'s chevron (`\u{E76C}` / `\u{E70D}`, the same size and place) |
+//! | Expand / collapse | A borderless `Button` holding a copy of `TreeViewItem`'s chevron (`\u{E76C}` / `\u{E70D}`, the same size and place) in a `FontIcon` that mirrors right to left |
 //! | Selection | The `ListView`'s own Ctrl / Shift handling (`Extended`) |
 //!
 //! Collapsing a branch takes its rows out of the `ListView` (and expanding puts them
@@ -29,8 +29,8 @@ use std::rc::Rc;
 use naui_core::{keeps_hidden_selection, Result, TreeItem};
 use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    Button as XamlButton, Grid as XamlGrid, ListView, ListViewItem, SelectionChangedEventHandler,
-    TextBlock,
+    Button as XamlButton, FontIcon, Grid as XamlGrid, ListView, ListViewItem,
+    SelectionChangedEventHandler,
 };
 use naui_winui3::Microsoft::UI::Xaml::Input::KeyEventHandler;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
@@ -76,13 +76,19 @@ const LIST_XAML: &str = r##"<ListView
 /// Leaves keep its space with the button hidden, so their text lines up.
 ///
 /// The chevron copies `TreeViewItem`'s `ExpandCollapseChevron` (WinUI's template): a
-/// 12 × 12 `TextBlock` with padding 2 and the glyph at font size 8 (`GlyphSize`), 14
-/// clear on its right. `TreeViewItem` puts it 18 from the row's left and the text 44
-/// from it; the row's own padding is 12 here, so the button pads 6 on the left. The
-/// chevron of `TreeViewItem` is not a button and shows no background of its own, so
-/// the button's background and border stay transparent on hover and press too. As in
+/// 12 × 12 box with the glyph at font size 8 (`GlyphSize`) in its middle, 14 clear on
+/// its right. `TreeViewItem` puts it 18 from the row's left and the text 44 from it;
+/// the row's own padding is 12 here, so the button pads 6 on the left. The chevron of
+/// `TreeViewItem` is not a button and shows no background of its own, so the button's
+/// background and border stay transparent on hover and press too. As in
 /// `TreeViewItem`, the glyph is hidden from assistive technology (it is a private use
 /// character that would be read out as is).
+///
+/// It is a `FontIcon` rather than `TreeViewItem`'s `TextBlock`, so that it mirrors in a
+/// right-to-left layout (`MirroredWhenRightToLeft`, which also follows a change of
+/// direction): XAML does not mirror a private use glyph by itself, and the collapsed
+/// chevron would keep pointing right. Left to right it looks the same as the
+/// `TextBlock`. The expanded chevron points down, so mirroring leaves it as it is.
 const ROW_XAML: &str = r##"<Grid
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -100,8 +106,9 @@ const ROW_XAML: &str = r##"<Grid
             <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent"/>
             <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent"/>
         </Button.Resources>
-        <TextBlock Width="12" Height="12" Padding="2" FontSize="8"
+        <FontIcon Width="12" Height="12" FontSize="8"
             FontFamily="{ThemeResource SymbolThemeFontFamily}"
+            MirroredWhenRightToLeft="True"
             IsTextScaleFactorEnabled="False" VerticalAlignment="Center"
             IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
     </Button>
@@ -112,7 +119,7 @@ pub(super) struct MultiRow {
     path: Vec<usize>,
     item: ListViewItem,
     /// The chevron. `None` for leaves.
-    glyph: Option<TextBlock>,
+    glyph: Option<FontIcon>,
 }
 
 /// The `ListView` that stands in for the `TreeView` during multiple selection.
@@ -328,7 +335,7 @@ impl Tree {
             .map_err(|e| to_error("get the tree row's chevron", e))?;
         let glyph = twisty
             .Content()
-            .and_then(|content| content.cast::<TextBlock>())
+            .and_then(|content| content.cast::<FontIcon>())
             .map_err(|e| to_error("get the tree row's chevron", e))?;
         let glyph = match item.is_leaf() {
             // 葉は山形の場所だけを空けて、文字の左端をそろえる。
@@ -547,7 +554,7 @@ impl Tree {
             for row in &multi.rows {
                 if let Some(glyph) = &row.glyph {
                     let open = expanded.contains(&row.path);
-                    let _ = glyph.SetText(&HSTRING::from(match open {
+                    let _ = glyph.SetGlyph(&HSTRING::from(match open {
                         true => GLYPH_EXPANDED,
                         false => GLYPH_COLLAPSED,
                     }));
