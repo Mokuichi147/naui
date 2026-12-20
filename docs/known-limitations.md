@@ -111,6 +111,13 @@ that shape are covered in
   (typed Latin text and the placeholder) stays at the left in a right-to-left
   layout, while `PasswordInput` and `SearchInput` put theirs at the right; text in
   a right-to-left script has not been tried there.
+  Of the `ToolbarIcon`s, only those that point along the reading direction
+  (`ToolbarIcon::mirrors_in_rtl`: back, forward, undo, redo, send, reply, the list
+  and the sidebar) are mirrored on Windows and the Web; media controls, clocks and
+  the alignment icons keep their shape. macOS and iOS leave it to SF Symbols, where
+  `Reply` (`arrowshape.turn.up.left`) and `Sidebar` (`sidebar.left`) name a fixed
+  side and so are not expected to turn; this has not been tried there, nor GTK's
+  `-rtl` icons.
   Horizontal scroll positions in a right-to-left layout (`Scroll::scroll_to`'s
   `x` and the metrics `Scroll` reports) are left to each toolkit and have not been
   aligned: the Web's `scrollLeft` runs from 0 toward negative values there, while

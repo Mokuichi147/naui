@@ -49,7 +49,7 @@ use crate::navigation::SelectHandler;
 use crate::popup::PopupMenu;
 use crate::split_view::SplitView;
 use crate::to_error;
-use crate::toolbar::{icon_svg, path_svg};
+use crate::toolbar::{icon_svg, mirror_in_rtl, path_svg};
 use crate::widgets::Widget;
 use crate::widgets::{create, set_disabled, Listener};
 
@@ -162,7 +162,10 @@ impl Sidebar {
         style(&toggle, "display", "inline-flex");
         style(&toggle, "align-items", "center");
         style(&toggle, "flex-shrink", "0");
-        append(&toggle, &path_svg(doc, TOGGLE_PATH)?)?;
+        // 区画の絵は、右から左ではサイドバーと同じく右に寄せる。
+        let toggle_svg = path_svg(doc, TOGGLE_PATH)?;
+        mirror_in_rtl(&toggle_svg);
+        append(&toggle, &toggle_svg)?;
 
         let slot: HtmlElement = create(doc, "div")?.unchecked_into();
         style(&slot, "display", "flex");

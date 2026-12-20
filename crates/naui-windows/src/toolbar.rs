@@ -18,7 +18,11 @@
 //!
 //! Icons are [`ToolbarIcon`](naui_core::ToolbarIcon) mapped to Segoe Fluent Icons
 //! glyphs. `FontIcon`'s default typeface is Segoe Fluent Icons, so only the glyph is
-//! passed.
+//! passed. XAML does not mirror text in a right-to-left layout, so the icons that
+//! point along the reading direction
+//! ([`ToolbarIcon::mirrors_in_rtl`](naui_core::ToolbarIcon::mirrors_in_rtl)) set
+//! `MirroredWhenRightToLeft`, as `NavigationView`'s back button does
+//! ([`icon_glyph`], shared with the sidebar and `Button::set_icon`).
 //!
 //! To match the other backends it is not a [`Widget`](crate::Widget); it is
 //! attached to the right of the window title with
@@ -56,6 +60,18 @@ use crate::ui_thread::UiThreadCell;
 use crate::window::CAPTION_HEIGHT;
 
 use crate::navigation::SelectHandler;
+
+/// The `FontIcon` for one icon: its Segoe Fluent Icons glyph, mirrored in a
+/// right-to-left layout when the icon points along the reading direction. The
+/// toolbar, the sidebar and `Button::set_icon` use it.
+pub(crate) fn icon_glyph(icon: ToolbarIcon) -> windows_core::Result<FontIcon> {
+    let glyph = FontIcon::new()?;
+    glyph.SetGlyph(&HSTRING::from(icon.fluent_glyph().to_string()))?;
+    if icon.mirrors_in_rtl() {
+        glyph.SetMirroredWhenRightToLeft(true)?;
+    }
+    Ok(glyph)
+}
 
 /// The width per icon. `AppBarButton`'s default is 68, but that width is for layouts
 /// showing the label below the icon and is excessive in naui, which hides labels.
@@ -209,10 +225,7 @@ impl Toolbar {
         button
             .Loaded(&metrics)
             .map_err(|e| to_error("subscribe to toolbar button Loaded", e))?;
-        let glyph = FontIcon::new().map_err(|e| to_error("create the toolbar icon", e))?;
-        glyph
-            .SetGlyph(&HSTRING::from(icon.fluent_glyph().to_string()))
-            .map_err(|e| to_error("set the toolbar icon", e))?;
+        let glyph = icon_glyph(icon).map_err(|e| to_error("create the toolbar icon", e))?;
         button
             .SetIcon(&glyph)
             .map_err(|e| to_error("attach the toolbar icon", e))?;

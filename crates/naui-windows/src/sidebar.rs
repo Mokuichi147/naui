@@ -51,10 +51,9 @@ use naui_core::{
 };
 use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    Control, FontIcon, Grid as XamlGrid, NavigationView, NavigationViewBackButtonVisible,
-    NavigationViewItem, NavigationViewItemHeader, NavigationViewItemSeparator,
-    NavigationViewPaneDisplayMode, NavigationViewSelectionChangedEventArgs,
-    Orientation as XamlOrientation, TextBlock,
+    Control, Grid as XamlGrid, NavigationView, NavigationViewBackButtonVisible, NavigationViewItem,
+    NavigationViewItemHeader, NavigationViewItemSeparator, NavigationViewPaneDisplayMode,
+    NavigationViewSelectionChangedEventArgs, Orientation as XamlOrientation, TextBlock,
 };
 use naui_winui3::Microsoft::UI::Xaml::Input::{PointerEventHandler, PointerRoutedEventArgs};
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
@@ -841,10 +840,8 @@ fn item_entry(item: &SidebarItem) -> Result<(NavigationViewItem, Option<TextBloc
         .Loaded(&loaded)
         .map_err(|e| to_error("subscribe to sidebar item Loaded", e))?;
     if let Some(icon) = item.icon {
-        let glyph = FontIcon::new().map_err(|e| to_error("create the sidebar icon", e))?;
-        glyph
-            .SetGlyph(&HSTRING::from(icon.fluent_glyph().to_string()))
-            .map_err(|e| to_error("set the sidebar icon", e))?;
+        let glyph =
+            crate::toolbar::icon_glyph(icon).map_err(|e| to_error("create the sidebar icon", e))?;
         entry
             .SetIcon(&glyph)
             .map_err(|e| to_error("attach the sidebar icon", e))?;

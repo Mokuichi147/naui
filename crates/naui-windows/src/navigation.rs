@@ -139,10 +139,12 @@ const CRUMB_BUTTON_XAML: &str = r##"<Button
     VerticalAlignment="Center"/>"##;
 
 /// The breadcrumb separator. The same chevron as `BreadcrumbBar` (Segoe Fluent
-/// Icons).
+/// Icons), mirrored like it in a right-to-left layout so it points to the next
+/// crumb (XAML does not mirror the glyph by itself).
 const CRUMB_SEPARATOR_XAML: &str = r##"<FontIcon
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center"
+    MirroredWhenRightToLeft="True"
     Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>"##;
 
 /// The text of the current position. Created from XAML so the color follows the
