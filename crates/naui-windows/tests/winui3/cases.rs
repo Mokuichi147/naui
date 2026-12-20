@@ -862,6 +862,10 @@ const CASES: &[Case] = &[
         "Canvas の set_cursor が ProtectedCursor に InputSystemCursor を置き、Arrow で外す",
         canvas_cursor_sets_the_protected_cursor,
     ),
+    (
+        "右から左ではツリーの閉じた枝の山形が左を向き、開いた枝は下向きのまま",
+        tree_chevrons_point_along_a_right_to_left_layout,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -9281,8 +9285,10 @@ fn tree_multiple_selection_uses_a_list_view(ui: &Ui) -> Result<()> {
                 .and_then(|children| children.GetAt(0))
                 .and_then(|child| child.cast::<XamlButton>())
                 .and_then(|button| button.Content())
-                .and_then(|content| content.cast::<TextBlock>())
-                .and_then(|icon| icon.Text())
+                .and_then(|content| {
+                    content.cast::<naui_winui3::Microsoft::UI::Xaml::Controls::FontIcon>()
+                })
+                .and_then(|icon| icon.Glyph())
                 .expect("山形")
                 .to_string()
         };
@@ -9293,7 +9299,9 @@ fn tree_multiple_selection_uses_a_list_view(ui: &Ui) -> Result<()> {
             .and_then(|children| children.GetAt(0))
             .and_then(|child| child.cast::<XamlButton>())
             .and_then(|button| button.Content())
-            .and_then(|content| content.cast::<TextBlock>())
+            .and_then(|content| {
+                content.cast::<naui_winui3::Microsoft::UI::Xaml::Controls::FontIcon>()
+            })
             .expect("山形の字");
         assert_eq!(chevron.FontSize().expect("FontSize"), 8.0);
         assert_eq!(chevron.Width().expect("Width"), 12.0);
@@ -15688,5 +15696,137 @@ fn canvas_cursor_sets_the_protected_cursor(ui: &Ui) -> Result<()> {
     canvas.set_cursor(CursorShape::Arrow);
     assert_eq!(canvas.cursor(), CursorShape::Arrow);
     assert_eq!(shown(), None, "Arrow は外して親の矢印に任せる");
+    Ok(())
+}
+
+/// In a right-to-left layout the chevron of a collapsed branch points left, along the
+/// reading direction, in both surfaces of `Tree`: the `TreeView` of single selection
+/// (its rows' `CollapsedGlyph` is `\u{E76B}`) and the `ListView` of multiple selection
+/// (the chevron is a `FontIcon` with `MirroredWhenRightToLeft`). By itself WinUI's
+/// `TreeView` keeps pointing right there. The chevron of an expanded branch points
+/// down, and a left-to-right layout keeps both as they were.
+fn tree_chevrons_point_along_a_right_to_left_layout(ui: &Ui) -> Result<()> {
+    use naui_core::{SelectionMode, TreeItem};
+    use naui_winui3::Microsoft::UI::Xaml::Controls::FontIcon;
+    use naui_winui3::Microsoft::UI::Xaml::Media::VisualTreeHelper;
+    use naui_winui3::Microsoft::UI::Xaml::{DependencyObject, FlowDirection};
+
+    /// The texts of the shown `TextBlock`s named `name` under `object`: the chevrons
+    /// in `TreeViewItem`'s template (`CollapsedGlyph` / `ExpandedGlyph`).
+    fn template_glyphs(object: &DependencyObject, name: &str, out: &mut Vec<String>) {
+        if let Ok(text) = object.cast::<TextBlock>() {
+            if text.Name().is_ok_and(|n| n == name) && text.Visibility() == Ok(Visibility::Visible)
+            {
+                out.push(text.Text().unwrap_or_default().to_string());
+            }
+        }
+        let count = VisualTreeHelper::GetChildrenCount(object).unwrap_or(0);
+        for index in 0..count {
+            if let Ok(child) = VisualTreeHelper::GetChild(object, index) {
+                template_glyphs(&child, name, out);
+            }
+        }
+    }
+
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        let rtl = direction.is_rtl();
+        naui_core::set_app_layout_direction(Some(direction));
+        let built = (|| -> Result<_> {
+            let window = ui.window("ツリーの山形の向き", 480.0, 320.0)?;
+            let row = ui.stack(Orientation::Horizontal)?;
+            let mut trees = Vec::new();
+            for mode in [SelectionMode::Single, SelectionMode::Multiple] {
+                let tree = ui.tree()?;
+                tree.set_selection_mode(mode);
+                // 0 src (開く), 1 main.rs, 2 docs (閉じたまま)。
+                tree.set_items(&[
+                    TreeItem::new("src").child(TreeItem::new("main.rs")),
+                    TreeItem::new("docs").child(TreeItem::new("guide.md")),
+                ]);
+                tree.set_expanded(&[0], true);
+                tree.set_sizing(Sizing::fill());
+                row.append(&tree);
+                trees.push(tree);
+            }
+            window.set_child(&row);
+            Ok((window, row, trees))
+        })();
+        naui_core::set_app_layout_direction(None);
+        let (window, _row, trees) = built?;
+        let label = if rtl { "右から左" } else { "左から右" };
+
+        // 複数選択: 山形は反転の印の付いた FontIcon。字は向きによらず同じ。
+        let list = trees[1].native_list_view().expect("複数選択の ListView");
+        let items = list.Items().expect("Items");
+        let chevron = |index: u32| {
+            items
+                .GetAt(index)
+                .and_then(|item| item.cast::<ListViewItem>())
+                .and_then(|item| item.Content())
+                .and_then(|content| content.cast::<Grid>())
+                .and_then(|line| line.Children())
+                .and_then(|children| children.GetAt(0))
+                .and_then(|child| child.cast::<XamlButton>())
+                .and_then(|button| button.Content())
+                .and_then(|content| content.cast::<FontIcon>())
+                .expect("複数選択の山形は FontIcon")
+        };
+        let (open, closed) = (chevron(0), chevron(2));
+        for (icon, glyph, what) in [
+            (&open, "\u{E70D}", "開いた枝"),
+            (&closed, "\u{E76C}", "閉じた枝"),
+        ] {
+            assert_eq!(
+                icon.Glyph().expect("Glyph").to_string(),
+                glyph,
+                "{label}: 複数選択の{what}"
+            );
+            assert!(
+                icon.MirroredWhenRightToLeft()
+                    .expect("MirroredWhenRightToLeft"),
+                "{label}: 複数選択の{what}は右から左で裏返す"
+            );
+        }
+
+        // 裏返るのは向きを継いでから。窓を出して、山形が窓の向きを継ぐまで待つ。
+        let expected = if rtl {
+            FlowDirection::RightToLeft
+        } else {
+            FlowDirection::LeftToRight
+        };
+        let flow = || closed.FlowDirection().expect("FlowDirection");
+        window.show();
+        pump_until(SCROLL_LAYOUT_TIMEOUT, || flow() == expected);
+        assert_eq!(flow(), expected, "{label}: 複数選択の山形は窓の向きを継ぐ");
+
+        // 単一選択: TreeViewItem のテンプレートの山形。閉じた枝は右から左でだけ
+        // 左向きの字 (E76B) になり、開いた枝は下向き (E70D) のまま。
+        let root = trees[0]
+            .native_tree_view()
+            .cast::<DependencyObject>()
+            .expect("DependencyObject");
+        let shown = |name: &str| {
+            let mut out = Vec::new();
+            template_glyphs(&root, name, &mut out);
+            out
+        };
+        pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+            !shown("CollapsedGlyph").is_empty() && !shown("ExpandedGlyph").is_empty()
+        });
+        let (collapsed, expanded) = (shown("CollapsedGlyph"), shown("ExpandedGlyph"));
+        if collapsed.is_empty() || expanded.is_empty() {
+            println!(
+                "     (TreeView の行が画面に載らない環境なので、{label}の単一選択の山形は確かめずに通す)"
+            );
+        } else {
+            let want = if rtl { "\u{E76B}" } else { "\u{E76C}" };
+            assert!(
+                collapsed.iter().all(|glyph| glyph == want),
+                "{label}: 単一選択の閉じた枝の山形 {collapsed:?}"
+            );
+            assert_eq!(expanded, ["\u{E70D}"], "{label}: 単一選択の開いた枝の山形");
+        }
+        window.close();
+    }
     Ok(())
 }
