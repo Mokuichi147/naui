@@ -659,6 +659,10 @@ const CASES: &[Case] = &[
         sidebar_set_collapsed_overrides_auto_expand,
     ),
     (
+        "自動で畳んだサイドバーをハンバーガーで重ねて開いたまま広げても、展開に戻る",
+        sidebar_overlay_open_still_expands_on_widen,
+    ),
+    (
         "サイドバーの選択が通し番号で往復し、select だけが通知する",
         sidebar_selection_round_trips,
     ),
@@ -6711,6 +6715,92 @@ fn sidebar_set_collapsed_overrides_auto_expand(ui: &Ui) -> Result<()> {
     assert!(narrowed_again);
     assert!(silent, "set_collapsed では通知しない");
     assert!(stays, "set_collapsed で畳み直したものは、広げても開かない");
+    Ok(())
+}
+
+/// A sidebar collapsed automatically expands again when the window widens, even if
+/// the pane was opened over the content with the toggle button in between and is
+/// still open when it widens, and it does not collapse even for a moment on the way.
+/// One the user collapses in the wide window stays collapsed. As above, it passes
+/// without checking where it is never loaded.
+fn sidebar_overlay_open_still_expands_on_widen(ui: &Ui) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::DependencyObject;
+    use naui_winui3::Microsoft::UI::Xaml::Media::VisualTreeHelper;
+
+    let window = ui.window("重ねたまま広げる", 900.0, 400.0)?;
+    window.set_child(&ui.label("中身")?);
+    let sidebar = ui.sidebar()?;
+    sidebar.set_items(&SidebarItem::list(["一般", "詳細"]));
+    window.set_sidebar(&sidebar);
+    window.show();
+    let native = sidebar.native_navigation_view();
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || native.IsLoaded().unwrap_or(false));
+    if !native.IsLoaded().unwrap_or(false) {
+        println!("     (読み込まれない環境なので、確かめずに通す)");
+        window.close();
+        return Ok(());
+    }
+
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    sidebar.on_collapse({
+        let seen = Rc::clone(&seen);
+        move |collapsed| seen.borrow_mut().push(collapsed)
+    });
+    // 畳まれたかを回すたびに見る (一瞬畳んでから開き直すのも見逃さない)。
+    let resize = |width: f64| {
+        window.set_size(width, 400.0);
+        let mut collapsed = Vec::new();
+        pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+            collapsed.push(sidebar.is_collapsed());
+            native
+                .ActualWidth()
+                .is_ok_and(|actual| (actual - width).abs() < 40.0)
+        });
+        // 重ねたペインを閉じる手順は後から走り、開閉の通知はアニメーションの
+        // 後に届く。
+        pump_until(Duration::from_millis(500), || {
+            collapsed.push(sidebar.is_collapsed());
+            false
+        });
+        collapsed.push(sidebar.is_collapsed());
+        collapsed
+    };
+    // 利用者と同じく、テンプレートのハンバーガーボタンを押す。
+    let toggle = native
+        .cast::<DependencyObject>()
+        .and_then(|native| VisualTreeHelper::GetChild(&native, 0))
+        .and_then(|root| root.cast::<FrameworkElement>())
+        .and_then(|root| root.FindName(&HSTRING::from("TogglePaneButton")))
+        .and_then(|button| button.cast::<UIElement>())
+        .expect("NavigationView のテンプレートに TogglePaneButton が無い");
+
+    let narrowed = resize(400.0).last() == Some(&true);
+    automation::invoke(&toggle);
+    pump_until(Duration::from_millis(300), || false);
+    let overlaid = !sidebar.is_collapsed();
+    let widened = resize(900.0);
+    let collapsed_while_widening = widened.iter().filter(|&&collapsed| collapsed).count();
+    let notified = seen.borrow().clone();
+    // 広い窓でハンバーガーを押して畳んだものは、開き直さない。
+    automation::invoke(&toggle);
+    pump_until(Duration::from_millis(300), || false);
+    let closed_by_user = sidebar.is_collapsed();
+    window.close();
+
+    assert!(narrowed, "狭めると畳む");
+    assert!(overlaid, "ハンバーガーで中身の上に開く");
+    assert_eq!(
+        collapsed_while_widening,
+        0,
+        "重ねたまま広げても、畳まずに展開する (見た {} 回のうち畳まれていた回数)",
+        widened.len()
+    );
+    assert_eq!(
+        notified,
+        [true, false],
+        "畳む・開くの 2 回だけで、広げたときに畳んだと通知しない"
+    );
+    assert!(closed_by_user, "広い窓で利用者が畳んだものは畳んだまま");
     Ok(())
 }
 
