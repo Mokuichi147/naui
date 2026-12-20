@@ -647,6 +647,10 @@ const CASES: &[Case] = &[
         adaptive_panes_follow_their_width,
     ),
     (
+        "右から左では向きのあるアイコンとパンくずの区切りだけが裏返る",
+        direction_icons_turn_in_a_right_to_left_layout,
+    ),
+    (
         "自動で畳んだサイドバーを set_collapsed で畳み直すと、広げても開かない",
         sidebar_set_collapsed_overrides_auto_expand,
     ),
@@ -5839,6 +5843,134 @@ fn menu_bar_submenus_and_checks_map_to_native(ui: &Ui) -> Result<()> {
     assert!(!menu_bar.is_item_enabled(&[0, 1, 0]));
     menu_bar.set_item_enabled(&[0, 1], true);
     assert!(develop.IsEnabled().expect("有効かどうか"));
+    Ok(())
+}
+
+/// In a right-to-left layout the icons that point along the reading direction
+/// (`ToolbarIcon::mirrors_in_rtl`: back, undo...) set `MirroredWhenRightToLeft` on
+/// their `FontIcon`, in the toolbar, on a button and in the sidebar, as does the
+/// breadcrumbs' chevron. The others (search, play) do not. XAML does not mirror a
+/// glyph under a right-to-left `FlowDirection` by itself, so without the property
+/// a back arrow keeps pointing left.
+fn direction_icons_turn_in_a_right_to_left_layout(ui: &Ui) -> Result<()> {
+    use naui_core::{NavItem, ToolbarItem};
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{FontIcon, NavigationViewItem};
+    use naui_winui3::Microsoft::UI::Xaml::FlowDirection;
+
+    let icons = [
+        (ToolbarIcon::Back, true),
+        (ToolbarIcon::Forward, true),
+        (ToolbarIcon::Undo, true),
+        (ToolbarIcon::Search, false),
+        (ToolbarIcon::Play, false),
+        (ToolbarIcon::Done, false),
+    ];
+    naui_core::set_app_layout_direction(Some(LayoutDirection::Rtl));
+    let built = (|| -> Result<_> {
+        let window = ui.window("向きのあるアイコン", 520.0, 300.0)?;
+        let toolbar = ui.toolbar()?;
+        toolbar.set_items(
+            &icons
+                .iter()
+                .map(|&(icon, _)| ToolbarItem::new(icon, format!("{icon:?}")))
+                .collect::<Vec<_>>(),
+        );
+        window.set_toolbar(&toolbar);
+        let stack = ui.stack(Orientation::Vertical)?;
+        let back = ui.button("戻る")?;
+        back.set_icon(Some(ToolbarIcon::Back));
+        let search = ui.button("検索")?;
+        search.set_icon(Some(ToolbarIcon::Search));
+        let crumbs = ui.breadcrumbs()?;
+        crumbs.set_items(&NavItem::list(["ホーム", "書類", "今月"]));
+        stack.append(&back);
+        stack.append(&search);
+        stack.append(&crumbs);
+        let sidebar = ui.sidebar()?;
+        sidebar.set_items(&[
+            SidebarItem::new("戻る").icon(ToolbarIcon::Back),
+            SidebarItem::new("検索").icon(ToolbarIcon::Search),
+        ]);
+        window.set_sidebar(&sidebar);
+        window.set_child(&stack);
+        Ok((window, toolbar, back, search, crumbs, sidebar))
+    })();
+    naui_core::set_app_layout_direction(None);
+    let (window, toolbar, back, search, crumbs, sidebar) = built?;
+
+    let mirrored = |icon: &FontIcon| {
+        icon.MirroredWhenRightToLeft()
+            .expect("MirroredWhenRightToLeft")
+    };
+    for (index, &(icon, expected)) in icons.iter().enumerate() {
+        let glyph = toolbar
+            .native_button(index)
+            .expect("ツールバーのボタン")
+            .Icon()
+            .expect("アイコン")
+            .cast::<FontIcon>()
+            .expect("アイコンは FontIcon");
+        assert_eq!(
+            glyph.Glyph().expect("Glyph").to_string(),
+            icon.fluent_glyph().to_string()
+        );
+        assert_eq!(mirrored(&glyph), expected, "ツールバーの {icon:?}");
+    }
+
+    let button_glyph = |button: &naui_windows::Button| {
+        native::<XamlButton>(button)
+            .Content()
+            .and_then(|content| content.cast::<StackPanel>())
+            .and_then(|row| row.Children())
+            .and_then(|children| children.GetAt(0))
+            .and_then(|glyph| glyph.cast::<FontIcon>())
+            .expect("ボタンの先頭は FontIcon")
+    };
+    let back_glyph = button_glyph(&back);
+    assert!(mirrored(&back_glyph), "ボタンの戻る");
+    assert!(!mirrored(&button_glyph(&search)), "ボタンの検索");
+
+    let menu = sidebar
+        .native_navigation_view()
+        .MenuItems()
+        .expect("サイドバーの項目");
+    let sidebar_glyph = |i: u32| {
+        menu.GetAt(i)
+            .and_then(|item| item.cast::<NavigationViewItem>())
+            .and_then(|item| item.Icon())
+            .and_then(|icon| icon.cast::<FontIcon>())
+            .expect("サイドバーの項目の FontIcon")
+    };
+    assert!(mirrored(&sidebar_glyph(0)), "サイドバーの戻る");
+    assert!(!mirrored(&sidebar_glyph(1)), "サイドバーの検索");
+
+    let children = native::<StackPanel>(&crumbs)
+        .Children()
+        .expect("パンくずの子");
+    let chevrons: Vec<FontIcon> = (0..children.Size().expect("子の数"))
+        .filter_map(|i| children.GetAt(i).ok()?.cast::<FontIcon>().ok())
+        .collect();
+    assert_eq!(chevrons.len(), 2, "3 つの項目のあいだに区切りが 2 つ");
+    for chevron in &chevrons {
+        assert_eq!(chevron.Glyph().expect("Glyph").to_string(), "\u{E76C}");
+        assert!(mirrored(chevron), "パンくずの区切り");
+    }
+
+    // 裏返すのは向きを継いでから。窓を出して、ボタンの矢印が右から左を継ぐまで待つ。
+    let element = back_glyph
+        .cast::<FrameworkElement>()
+        .expect("FrameworkElement");
+    let direction = || element.FlowDirection().expect("FlowDirection");
+    window.show();
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        direction() == FlowDirection::RightToLeft
+    });
+    assert_eq!(
+        direction(),
+        FlowDirection::RightToLeft,
+        "矢印は窓の向きを継ぐこと"
+    );
+    window.close();
     Ok(())
 }
 

@@ -74,7 +74,29 @@ pub(crate) fn icon_svg(doc: &Document, icon: ToolbarIcon) -> Result<Element> {
         // 線の色で中も塗る。線は残すので、角は線画と同じく丸くなる。
         let _ = svg.set_attribute("fill", "currentColor");
     }
+    if icon.mirrors_in_rtl() {
+        mirror_in_rtl(&svg);
+    }
     Ok(svg)
+}
+
+/// The marker on drawings that point along the reading direction.
+///
+/// Browsers do not mirror SVG with `dir`, so one rule in the document turns the
+/// marked drawings over where the computed direction is right to left. `:dir()`
+/// follows the direction the element inherits, so a part of the page set back to
+/// `dir="ltr"` keeps them as they are.
+pub(crate) const MIRROR_ATTR: &str = "data-naui-mirror";
+/// The id of the `<style>` holding that rule.
+const MIRROR_STYLE_ID: &str = "naui-mirror-style";
+const MIRROR_STYLE_RULES: &str = "[data-naui-mirror]:dir(rtl) { transform: scaleX(-1); }";
+
+/// Marks a drawing to be mirrored in a right-to-left layout.
+pub(crate) fn mirror_in_rtl(svg: &Element) {
+    if let Some(document) = svg.owner_document() {
+        crate::interaction::ensure_style(&document, MIRROR_STYLE_ID, MIRROR_STYLE_RULES);
+    }
+    let _ = svg.set_attribute(MIRROR_ATTR, "");
 }
 
 /// Creates the inline SVG for one line-drawn shape (24x24 coordinate space).

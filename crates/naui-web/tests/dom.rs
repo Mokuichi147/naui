@@ -7473,6 +7473,120 @@ fn toolbar_fills_only_solid_icons() {
     });
 }
 
+/// The computed `transform` of an element (`none` when there is none).
+fn transform_of(element: &Element) -> String {
+    web_sys::window()
+        .and_then(|w| w.get_computed_style(element).ok().flatten())
+        .and_then(|style| style.get_property_value("transform").ok())
+        .unwrap_or_default()
+}
+
+/// In a right-to-left layout the icons that point along the reading direction
+/// (back, forward, undo) are mirrored, in the toolbar, on a button and on the back
+/// button of `AdaptivePanes`, while the others (search, play, a check mark) keep
+/// their shape. A part of the page set back to `dir="ltr"` keeps them as they are,
+/// and a left-to-right page mirrors nothing.
+#[wasm_bindgen_test]
+fn direction_icons_turn_in_a_right_to_left_layout() {
+    const MIRRORED: &str = "matrix(-1, 0, 0, 1, 0, 0)";
+    let root = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element())
+        .expect("html");
+    let _restore = PageDirection(root.get_attribute("dir"));
+
+    with_ui(|ui| {
+        let icons = [
+            (ToolbarIcon::Back, true),
+            (ToolbarIcon::Forward, true),
+            (ToolbarIcon::Undo, true),
+            (ToolbarIcon::Search, false),
+            (ToolbarIcon::Play, false),
+            (ToolbarIcon::Done, false),
+        ];
+        let toolbar = ui.toolbar()?;
+        toolbar.set_items(
+            &icons
+                .iter()
+                .map(|&(icon, _)| ToolbarItem::new(icon, format!("{icon:?}")))
+                .collect::<Vec<_>>(),
+        );
+        let _toolbar = Mounted::new_element(&toolbar.native_element());
+        let toolbar_svgs = || -> Vec<Element> {
+            let svgs = toolbar
+                .native_element()
+                .query_selector_all("svg")
+                .expect("svg を探す");
+            (0..svgs.length())
+                .map(|i| svgs.item(i).expect("svg").unchecked_into())
+                .collect()
+        };
+        assert_eq!(toolbar_svgs().len(), icons.len());
+
+        let back = ui.button("戻る")?;
+        back.set_icon(Some(ToolbarIcon::Back));
+        let search = ui.button("検索")?;
+        search.set_icon(Some(ToolbarIcon::Search));
+        let _back = Mounted::new(&back);
+        let _search = Mounted::new(&search);
+        let button_svg = |button: &naui_web::Button| -> Element {
+            button
+                .native_element()
+                .query_selector("svg")
+                .ok()
+                .flatten()
+                .expect("ボタンの絵")
+        };
+
+        let panes = ui.adaptive_panes()?;
+        let _panes = Mounted::new(&panes);
+        let panes_svg = panes
+            .native_back_button()
+            .query_selector("svg")
+            .ok()
+            .flatten()
+            .expect("戻るボタンの矢印 (文字の「←」ではなく線画)");
+
+        // 右から左では、向きのあるものだけが裏返る。
+        naui_web::apply_layout_direction(Some(LayoutDirection::Rtl));
+        for ((icon, mirrored), svg) in icons.iter().zip(toolbar_svgs()) {
+            let expected = if *mirrored { MIRRORED } else { "none" };
+            assert_eq!(transform_of(&svg), expected, "ツールバーの {icon:?}");
+        }
+        assert_eq!(transform_of(&button_svg(&back)), MIRRORED, "ボタンの戻る");
+        assert_eq!(transform_of(&button_svg(&search)), "none", "ボタンの検索");
+        // 戻るボタンは 2 区画のあいだ display: none で箱を持たないので、計算後の
+        // transform ではなく、裏返す規則に当たるかで見る。
+        let turned = |svg: &Element| {
+            svg.matches("[data-naui-mirror]:dir(rtl)")
+                .expect("セレクタ")
+        };
+        assert!(turned(&panes_svg), "一覧と詳細の戻るボタン");
+
+        // ページの一部を左から右に戻すと、そこでは裏返らない。
+        let _ = back.native_element().set_attribute("dir", "ltr");
+        assert_eq!(
+            transform_of(&button_svg(&back)),
+            "none",
+            "dir=\"ltr\" の中では裏返らない"
+        );
+        let _ = back.native_element().remove_attribute("dir");
+
+        // 左から右では何も裏返らない。
+        naui_web::apply_layout_direction(Some(LayoutDirection::Ltr));
+        for ((icon, _), svg) in icons.iter().zip(toolbar_svgs()) {
+            assert_eq!(
+                transform_of(&svg),
+                "none",
+                "左から右のツールバーの {icon:?}"
+            );
+        }
+        assert_eq!(transform_of(&button_svg(&back)), "none");
+        assert!(!turned(&panes_svg));
+        Ok(())
+    });
+}
+
 /// When the window gets too narrow for the sidebar and
 /// `SIDEBAR_COLLAPSE_CONTENT_WIDTH` of content, the sidebar collapses before the
 /// paint and expands again when it widens. What the user chose is kept.
