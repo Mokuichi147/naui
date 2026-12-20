@@ -867,6 +867,18 @@ const CASES: &[Case] = &[
         canvas_cursor_sets_the_protected_cursor,
     ),
     (
+        "ページが Frame の Page に積まれ、戻るボタンで on_back が呼ばれ、pop では呼ばれず中身を放す",
+        pages_go_over_the_root_and_back,
+    ),
+    (
+        "戻ってから Unloaded が届く前に同じ中身を積み直すと、新しいページに出て、後の Unloaded でも外れない",
+        a_page_pushed_again_before_it_unloads,
+    ),
+    (
+        "右から左ではページの戻る矢印が右を向く",
+        page_back_arrow_turns_in_a_right_to_left_layout,
+    ),
+    (
         "右から左ではツリーの閉じた枝の山形が左を向き、開いた枝は下向きのまま",
         tree_chevrons_point_along_a_right_to_left_layout,
     ),
@@ -15786,6 +15798,407 @@ fn canvas_cursor_sets_the_protected_cursor(ui: &Ui) -> Result<()> {
     canvas.set_cursor(CursorShape::Arrow);
     assert_eq!(canvas.cursor(), CursorShape::Arrow);
     assert_eq!(shown(), None, "Arrow は外して親の矢印に任せる");
+    Ok(())
+}
+
+/// `PageView` puts each page into a `Page` its `Frame` goes to, under a row with a
+/// back button (with an accessible name) and the title. The back button calls the
+/// page's `on_back` and shows the page under it again; `PushedPage::pop` takes the
+/// page and those over it off the back stack without calling it. A page taken off
+/// gives its content back, so it can be pushed again.
+fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{Button as XamlButton, Page, Panel};
+    use naui_winui3::Microsoft::UI::Xaml::DependencyObject;
+
+    let window = ui.window("ページ", 600.0, 400.0)?;
+    let view = ui.page_view()?;
+    let root = ui.label("根")?;
+    view.set_root(&root);
+    window.set_child(&view);
+    window.show();
+    let frame = view.native_frame();
+    let current = || {
+        frame
+            .Content()
+            .expect("Content")
+            .cast::<Page>()
+            .expect("Page")
+    };
+    let root_page = current();
+    // 戻ると Frame は下のページを作り直すので、同じ Page かではなく、中身がどの
+    // Page に入っているかで見る。
+    fn under(element: &UIElement, target: &UIElement) -> bool {
+        if element == target {
+            return true;
+        }
+        if let Ok(border) = element.cast::<Border>() {
+            return border.Child().is_ok_and(|child| under(&child, target));
+        }
+        let Ok(children) = element
+            .cast::<naui_winui3::Microsoft::UI::Xaml::Controls::Panel>()
+            .and_then(|panel| panel.Children())
+        else {
+            return false;
+        };
+        (0..children.Size().unwrap_or(0))
+            .filter_map(|index| children.GetAt(index).ok())
+            .any(|child| under(&child, target))
+    }
+    let holds = |page: &Page, widget: &dyn Widget| {
+        page.Content()
+            .is_ok_and(|content| under(&content, &widget.native_element()))
+    };
+    assert!(holds(&root_page, &root), "根の中身が出ること");
+    assert!(
+        !frame.CanGoBack().expect("CanGoBack"),
+        "根からは戻れないこと"
+    );
+
+    let backs = Rc::new(RefCell::new(Vec::<&'static str>::new()));
+    let counter = |name: &'static str| -> Box<dyn FnMut()> {
+        let backs = backs.clone();
+        Box::new(move || backs.borrow_mut().push(name))
+    };
+    let settings = ui.label("設定の中身")?;
+    let first = view
+        .push("設定", &settings, counter("設定"))
+        .expect("積めること");
+    let page = current();
+    assert_ne!(page, root_page, "新しい Page へ移ること");
+    assert_eq!(frame.BackStackDepth().expect("BackStackDepth"), 1);
+
+    // ページの中身: 戻るボタンと見出しの行、その下に中身。
+    let side = page
+        .Content()
+        .expect("Content")
+        .cast::<Panel>()
+        .expect("Panel");
+    let header = side
+        .Children()
+        .and_then(|children| children.GetAt(0))
+        .and_then(|element| element.cast::<Panel>())
+        .expect("見出しの行");
+    let parts = header.Children().expect("Children");
+    let back = parts
+        .GetAt(0)
+        .and_then(|element| element.cast::<XamlButton>())
+        .expect("戻るボタン");
+    let title = parts
+        .GetAt(1)
+        .and_then(|element| element.cast::<TextBlock>())
+        .expect("見出し");
+    assert_eq!(title.Text().expect("Text").to_string(), "設定");
+    assert_eq!(
+        AutomationProperties::GetName(&back.cast::<DependencyObject>().expect("DependencyObject"))
+            .expect("Name")
+            .to_string(),
+        naui_core::ui_strings().back,
+        "戻るボタンは読み上げられる名前を持つこと"
+    );
+
+    automation::invoke(&back.cast::<UIElement>().expect("UIElement"));
+    pump_until(Duration::from_millis(500), || backs.borrow().len() == 1);
+    assert_eq!(
+        *backs.borrow(),
+        ["設定"],
+        "戻るボタンで on_back が呼ばれること"
+    );
+    assert!(!first.is_shown());
+    assert!(holds(&current(), &root), "根の中身が出るページへ戻ること");
+    assert!(!frame.CanGoBack().expect("CanGoBack"));
+    assert_eq!(
+        frame
+            .ForwardStack()
+            .and_then(|stack| stack.Size())
+            .expect("ForwardStack"),
+        0,
+        "進む先は残さないこと"
+    );
+
+    // 外したページの中身は放されるので、もう一度積める。
+    let mut again = None;
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        again = view.push("設定", &settings, counter("もう一度"));
+        again.is_some()
+    });
+    let again = again.expect("外したページの中身をもう一度積めること");
+
+    let a = ui.label("一枚目")?;
+    let b = ui.label("二枚目")?;
+    let lower = view
+        .push("一枚目", &a, counter("一枚目"))
+        .expect("積めること");
+    let upper = view
+        .push("二枚目", &b, counter("二枚目"))
+        .expect("積めること");
+    assert_eq!(frame.BackStackDepth().expect("BackStackDepth"), 3);
+    lower.pop();
+    assert!(
+        !lower.is_shown() && !upper.is_shown(),
+        "上のページも一緒に外れること"
+    );
+    assert!(again.is_shown(), "下のページは残ること");
+    assert_eq!(frame.BackStackDepth().expect("BackStackDepth"), 1);
+    again.pop();
+    assert!(holds(&current(), &root), "根の中身が出ること");
+    assert_eq!(backs.borrow().len(), 1, "pop では on_back を呼ばないこと");
+
+    // naui の `PageStack` は、戻った知らせを受けると `PushedPage` を捨てる。積んだ手を
+    // 誰も持たなくなっても、ページが木から外れたら (`Unloaded`) 中身を放し、もう一度
+    // 積めること。木に入ったページでないと `Unloaded` の道を通らないので、入るまで待つ。
+    // 見出しは窓の幅に収まらないほど長くし、残りの幅で切られることも見る。
+    let long_title = "窓の幅に収まらない長い見出し、".repeat(20);
+    let note = ui.label("手を持たない中身")?;
+    drop(
+        view.push(&long_title, &note, counter("手を持たない"))
+            .expect("積めること"),
+    );
+    let side = current()
+        .Content()
+        .and_then(|content| content.cast::<FrameworkElement>())
+        .expect("ページの中身");
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || side.IsLoaded().unwrap_or(false));
+    assert!(side.IsLoaded().expect("IsLoaded"), "ページが木に入ること");
+    let parts = current()
+        .Content()
+        .and_then(|content| content.cast::<Panel>())
+        .and_then(|side| side.Children())
+        .and_then(|children| children.GetAt(0))
+        .and_then(|header| header.cast::<Panel>())
+        .and_then(|header| header.Children())
+        .expect("見出しの行");
+    let back = parts.GetAt(0).expect("戻るボタン");
+    let title_width = parts
+        .GetAt(1)
+        .and_then(|title| title.cast::<FrameworkElement>())
+        .and_then(|title| title.ActualWidth())
+        .expect("見出しの幅");
+    let side_width = side.ActualWidth().expect("ページの幅");
+    assert!(
+        title_width > 0.0 && title_width < side_width,
+        "長い見出しはページの幅の中で切られること ({title_width} / {side_width})"
+    );
+    automation::invoke(&back);
+    pump_until(Duration::from_millis(500), || backs.borrow().len() == 2);
+    assert_eq!(
+        backs.borrow().len(),
+        2,
+        "戻るボタンで on_back が呼ばれること"
+    );
+    let mut again = None;
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        again = view.push(&long_title, &note, counter("もう一度"));
+        again.is_some()
+    });
+    let again = again.expect("手を持たずに外したページの中身も、もう一度積めること");
+    again.pop();
+
+    let held = ui.label("別の場所")?;
+    let other = ui.stack(Orientation::Vertical)?;
+    other.append(&held);
+    assert!(
+        view.push("断る", &held, counter("断る")).is_none(),
+        "別のコンテナにある子は断ること"
+    );
+    window.close();
+    Ok(())
+}
+
+/// Going back from a page, then pushing its content again before the page has left
+/// the visual tree (`Unloaded`): the content is taken back from the leaving page and
+/// shown on the new one, and the leaving page's `Unloaded` coming later does not take
+/// it out of the new page.
+///
+/// With the system's animations on, the transition lasts a few hundred
+/// milliseconds; opening the same page again in that time hits this. The test pushes
+/// from the page's `on_back`, which comes before any message is pumped, so it is
+/// before `Unloaded` with animations off too.
+fn a_page_pushed_again_before_it_unloads(ui: &Ui) -> Result<()> {
+    use naui_windows::PushedPage;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{Page, Panel};
+
+    fn under(element: &UIElement, target: &UIElement) -> bool {
+        if element == target {
+            return true;
+        }
+        let Ok(children) = element.cast::<Panel>().and_then(|panel| panel.Children()) else {
+            return false;
+        };
+        (0..children.Size().unwrap_or(0))
+            .filter_map(|index| children.GetAt(index).ok())
+            .any(|child| under(&child, target))
+    }
+
+    let window = ui.window("ページ", 600.0, 400.0)?;
+    let view = ui.page_view()?;
+    let root = ui.label("根")?;
+    view.set_root(&root);
+    window.set_child(&view);
+    window.show();
+    let frame = view.native_frame();
+    let current = || {
+        frame
+            .Content()
+            .expect("Content")
+            .cast::<Page>()
+            .expect("Page")
+    };
+    let content = ui.label("設定の中身")?;
+    let target = content.native_element();
+
+    // naui の `PageStack` と同じく、積んだ手はすぐ捨てる。戻る知らせの中で同じ中身を
+    // 積み直し、その手と、そのとき古いページがもう木から外れていたかを残す。
+    let unloaded = Arc::new(AtomicBool::new(false));
+    let again: Rc<RefCell<Option<Option<PushedPage>>>> = Rc::new(RefCell::new(None));
+    let unloaded_then = Rc::new(Cell::new(None::<bool>));
+    let on_back: Box<dyn FnMut()> = {
+        let view = view.clone();
+        let content = content.clone();
+        let unloaded = unloaded.clone();
+        let again = again.clone();
+        let unloaded_then = unloaded_then.clone();
+        Box::new(move || {
+            unloaded_then.set(Some(unloaded.load(Ordering::SeqCst)));
+            *again.borrow_mut() = Some(view.push("設定", &content, Box::new(|| {})));
+        })
+    };
+    drop(view.push("設定", &content, on_back).expect("積めること"));
+    let side = current()
+        .Content()
+        .and_then(|content| content.cast::<FrameworkElement>())
+        .expect("ページの中身");
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || side.IsLoaded().unwrap_or(false));
+    assert!(side.IsLoaded().expect("IsLoaded"), "ページが木に入ること");
+    {
+        let unloaded = unloaded.clone();
+        side.Unloaded(&RoutedEventHandler::new(move |_, _| {
+            unloaded.store(true, Ordering::SeqCst);
+            Ok(())
+        }))
+        .expect("Unloaded");
+    }
+    let back = side
+        .cast::<Panel>()
+        .and_then(|side| side.Children())
+        .and_then(|children| children.GetAt(0))
+        .and_then(|header| header.cast::<Panel>())
+        .and_then(|header| header.Children())
+        .and_then(|parts| parts.GetAt(0))
+        .expect("戻るボタン");
+
+    automation::invoke(&back);
+    pump_until(Duration::from_millis(500), || again.borrow().is_some());
+    assert_eq!(
+        unloaded_then.get(),
+        Some(false),
+        "古いページが木から外れる前に積み直したこと"
+    );
+    let again = again
+        .borrow_mut()
+        .take()
+        .flatten()
+        .expect("木から外れる前のページの中身も、もう一度積めること");
+    assert!(again.is_shown());
+    let shown = current();
+    assert_ne!(
+        shown
+            .Content()
+            .and_then(|content| content.cast::<FrameworkElement>())
+            .ok(),
+        Some(side.clone()),
+        "新しいページが出ること"
+    );
+    let holds = |page: &Page| page.Content().is_ok_and(|content| under(&content, &target));
+    assert!(holds(&shown), "中身が新しいページに入ること");
+    assert!(
+        !under(&side.cast::<UIElement>().expect("UIElement"), &target),
+        "古いページからは外れること"
+    );
+
+    // 古いページの `Unloaded` が後から届いても、新しいページの中身はそのまま。
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || unloaded.load(Ordering::SeqCst));
+    assert!(
+        unloaded.load(Ordering::SeqCst),
+        "古いページが木から外れること"
+    );
+    pump_until(Duration::from_millis(100), || false);
+    assert!(
+        holds(&current()),
+        "古いページの Unloaded で新しいページの中身が外れないこと"
+    );
+
+    // 新しいページを外せば、中身はまた積める。
+    again.pop();
+    let mut third = None;
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        third = view.push("設定", &content, Box::new(|| {}));
+        third.is_some()
+    });
+    third.expect("外したページの中身をもう一度積めること").pop();
+    window.close();
+    Ok(())
+}
+
+/// In a right-to-left layout the back arrow above a page points right, as in
+/// `NavigationView`'s back button: it is the `E72B` glyph in a `FontIcon` with
+/// `MirroredWhenRightToLeft`. XAML does not mirror text, so a glyph (or a
+/// `SymbolIcon`) under a right-to-left `FlowDirection` alone keeps pointing left.
+fn page_back_arrow_turns_in_a_right_to_left_layout(ui: &Ui) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{Button as XamlButton, FontIcon, Page, Panel};
+    use naui_winui3::Microsoft::UI::Xaml::FlowDirection;
+
+    naui_core::set_app_layout_direction(Some(LayoutDirection::Rtl));
+    let built = (|| -> Result<_> {
+        let window = ui.window("戻る矢印", 400.0, 300.0)?;
+        let view = ui.page_view()?;
+        view.set_root(&ui.label("根")?);
+        window.set_child(&view);
+        Ok((window, view))
+    })();
+    naui_core::set_app_layout_direction(None);
+    let (window, view) = built?;
+    window.show();
+    let content = ui.label("中身")?;
+    let _page = view
+        .push("設定", &content, Box::new(|| {}))
+        .expect("積めること");
+
+    let icon = view
+        .native_frame()
+        .Content()
+        .and_then(|page| page.cast::<Page>())
+        .and_then(|page| page.Content())
+        .and_then(|side| side.cast::<Panel>())
+        .and_then(|side| side.Children())
+        .and_then(|children| children.GetAt(0))
+        .and_then(|header| header.cast::<Panel>())
+        .and_then(|header| header.Children())
+        .and_then(|parts| parts.GetAt(0))
+        .and_then(|back| back.cast::<XamlButton>())
+        .and_then(|back| back.Content())
+        .expect("戻るボタンの中身");
+    let icon = icon
+        .cast::<FontIcon>()
+        .unwrap_or_else(|_| panic!("矢印は FontIcon であること"));
+    assert_eq!(icon.Glyph().expect("Glyph").to_string(), "\u{E72B}");
+    assert!(
+        icon.MirroredWhenRightToLeft()
+            .expect("MirroredWhenRightToLeft"),
+        "右から左では矢印を裏返すこと"
+    );
+    // 向きは木に入ってから継ぐ。Frame が Page を載せ終わるまで待つ。
+    let element = icon.cast::<FrameworkElement>().expect("FrameworkElement");
+    let direction = || element.FlowDirection().expect("FlowDirection");
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        direction() == FlowDirection::RightToLeft
+    });
+    assert_eq!(
+        direction(),
+        FlowDirection::RightToLeft,
+        "矢印は窓の向きを継ぐこと"
+    );
+    window.close();
     Ok(())
 }
 

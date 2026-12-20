@@ -82,6 +82,7 @@ Microsoft.UI.Xaml.Controls.ExpanderCollapsedEventArgs
 Microsoft.UI.Xaml.Controls.ExpanderExpandingEventArgs
 Microsoft.UI.Xaml.Controls.Flyout
 Microsoft.UI.Xaml.Controls.FontIcon
+Microsoft.UI.Xaml.Controls.Frame
 Microsoft.UI.Xaml.Controls.Grid
 Microsoft.UI.Xaml.Controls.HyperlinkButton
 Microsoft.UI.Xaml.Controls.IconElement
@@ -116,6 +117,7 @@ Microsoft.UI.Xaml.Controls.NumberBoxSpinButtonPlacementMode
 Microsoft.UI.Xaml.Controls.NumberBoxValidationMode
 Microsoft.UI.Xaml.Controls.NumberBoxValueChangedEventArgs
 Microsoft.UI.Xaml.Controls.Orientation
+Microsoft.UI.Xaml.Controls.Page
 Microsoft.UI.Xaml.Controls.Panel
 Microsoft.UI.Xaml.Controls.PasswordBox
 Microsoft.UI.Xaml.Controls.Primitives.ButtonBase
@@ -164,6 +166,7 @@ Microsoft.UI.Xaml.Controls.TwoPaneViewPriority
 Microsoft.UI.Xaml.Controls.TwoPaneViewTallModeConfiguration
 Microsoft.UI.Xaml.Controls.TwoPaneViewWideModeConfiguration
 Microsoft.UI.Xaml.Controls.UIElementCollection
+Microsoft.UI.Xaml.Controls.UserControl
 Microsoft.UI.Xaml.Controls.XamlControlsResources
 Microsoft.UI.Xaml.CornerRadius
 Microsoft.UI.Xaml.DataTemplate
@@ -206,6 +209,8 @@ Microsoft.UI.Xaml.Markup.IXamlMetadataProvider
 Microsoft.UI.Xaml.Markup.IXamlType
 Microsoft.UI.Xaml.Markup.XamlReader
 Microsoft.UI.Xaml.Markup.XmlnsDefinition
+Microsoft.UI.Xaml.Media.Animation.DrillInNavigationTransitionInfo
+Microsoft.UI.Xaml.Media.Animation.NavigationTransitionInfo
 Microsoft.UI.Xaml.Media.Brush
 Microsoft.UI.Xaml.Media.GeneralTransform
 Microsoft.UI.Xaml.Media.ImageSource
@@ -220,6 +225,7 @@ Microsoft.UI.Xaml.Media.SolidColorBrush
 Microsoft.UI.Xaml.Media.Stretch
 Microsoft.UI.Xaml.Media.SystemBackdrop
 Microsoft.UI.Xaml.Media.VisualTreeHelper
+Microsoft.UI.Xaml.Navigation.PageStackEntry
 Microsoft.UI.Xaml.ResourceDictionary
 Microsoft.UI.Xaml.RoutedEventHandler
 Microsoft.UI.Xaml.Setter
