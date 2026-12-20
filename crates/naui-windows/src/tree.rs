@@ -2,7 +2,9 @@
 //!
 //! WinUI's standard `TreeView` is used as is. Items are mapped to `TreeViewNode`s
 //! and handed over as a tree, so indentation, expander chevrons, keyboard navigation
-//! and the selection look are all owned by WinUI.
+//! and the selection look are all owned by WinUI. Only the collapsed chevron is
+//! turned to point left in a right-to-left layout, where WinUI keeps it pointing
+//! right ([`RTL_COLLAPSED_GLYPH_SETTER`]).
 //!
 //! | Part | Built from |
 //! | --- | --- |
@@ -91,7 +93,8 @@ const SURFACE_XAML: &str = r##"<Border
 /// it spreads only to the content's width, and the text does not use the rest of the
 /// row's width. As with `List` and `Table` rows, it is set to `Stretch`.
 ///
-/// `x:Key` must be the same string as [`ITEM_STYLE_KEY`].
+/// `x:Key` must be the same string as [`ITEM_STYLE_KEY`]. In a right-to-left layout
+/// [`RTL_COLLAPSED_GLYPH_SETTER`] goes in before `</Style>`.
 const ITEM_STYLE_XAML: &str = r##"<ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -101,6 +104,30 @@ const ITEM_STYLE_XAML: &str = r##"<ResourceDictionary
 </ResourceDictionary>"##;
 
 const ITEM_STYLE_KEY: &str = "NauiTreeItemStyle";
+
+/// The chevron of a collapsed branch in a right-to-left layout: pointing left
+/// (`ChevronLeft`).
+///
+/// `TreeViewItem` draws its `CollapsedGlyph` (`\u{E76C}`, pointing right) in a
+/// `TextBlock`, and XAML does not mirror a private use glyph under a right-to-left
+/// `FlowDirection`, so WinUI's `TreeView` keeps pointing right there. naui points it
+/// along the reading direction instead, as the multiple selection surface
+/// ([`multi`]) and the breadcrumbs' separator do. The expanded glyph points down and
+/// stays.
+const RTL_COLLAPSED_GLYPH_SETTER: &str =
+    r##"<Setter Property="CollapsedGlyph" Value="&#xE76B;"/>"##;
+
+/// The row style's XAML for the given direction.
+fn item_style_xaml(rtl: bool) -> String {
+    match rtl {
+        true => ITEM_STYLE_XAML.replacen(
+            "</Style>",
+            &format!("{RTL_COLLAPSED_GLYPH_SETTER}\n    </Style>"),
+            1,
+        ),
+        false => ITEM_STYLE_XAML.to_owned(),
+    }
+}
 
 /// The `DataTemplate` applied to rows.
 ///
@@ -1373,8 +1400,13 @@ fn build_surface() -> Result<(Border, TreeView)> {
 
 /// The `Style` applied to rows. `None` if it cannot be read (WinUI's default
 /// alignment stays).
+///
+/// The chevron's direction is taken from the app's layout direction when the tree is
+/// built: a `Setter` cannot follow `FlowDirection`, and naui's direction does not
+/// change while the app runs.
 fn item_style() -> Option<Style> {
-    let dictionary = match XamlReader::Load(&HSTRING::from(ITEM_STYLE_XAML))
+    let xaml = item_style_xaml(crate::direction::layout_direction().is_rtl());
+    let dictionary = match XamlReader::Load(&HSTRING::from(xaml))
         .and_then(|element| element.cast::<ResourceDictionary>())
     {
         Ok(dictionary) => dictionary,
