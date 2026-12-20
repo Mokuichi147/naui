@@ -67,6 +67,7 @@ mod ios {
         menu_bar_checks_and_shortcuts,
         sidebar_selects_and_collapses,
         sidebar_follows_the_width,
+        sidebar_items_have_a_detail_and_a_menu,
         keys_go_from_the_focus_outward,
         the_on_screen_keyboard_sends_keys,
         an_svg_is_drawn_by_webkit,
@@ -604,6 +605,72 @@ mod ios {
         wait(&ui, "中身へ戻る", || sidebar.is_collapsed()).await;
         settle(&ui).await;
         assert_eq!(changes.get(), 0, "自分で変えたぶんは知らせない");
+        window.clear_sidebar();
+        settle(&ui).await;
+        window.close();
+        Ok(())
+    }
+
+    async fn sidebar_items_have_a_detail_and_a_menu(ui: Ui) -> Result<()> {
+        let sidebar = ui.sidebar()?;
+        sidebar.set_items(&[
+            SidebarItem::new("旅行")
+                .detail("昨日")
+                .menu(vec![naui_core::PopupItem::new("削除")]),
+            SidebarItem::new("メニューなし"),
+            SidebarItem::new("無効")
+                .menu(vec![naui_core::PopupItem::new("削除")])
+                .enabled(false),
+        ]);
+        let chosen = Rc::new(RefCell::new(Vec::new()));
+        sidebar.on_menu_select({
+            let chosen = chosen.clone();
+            move |index, path: &[usize]| chosen.borrow_mut().push((index, path.to_vec()))
+        });
+        let window = ui.window("sidebar", 600.0, 400.0)?;
+        window.set_child(&ui.label("content")?);
+        window.set_sidebar(&sidebar);
+        window.show();
+        settle(&ui).await;
+        sidebar.set_collapsed(false);
+        wait(&ui, "一覧が出る", || !sidebar.is_collapsed()).await;
+        let list = sidebar.native_collection_view();
+        // 2 行目は、セルの内容の設定の secondaryText に入る。セルはデータソースに作らせる。
+        let detail_of = |row: isize| -> Option<String> {
+            let path = NSIndexPath::indexPathForRow_inSection(row, 0);
+            let source = list.dataSource().expect("データソースがある");
+            let cell: Option<Retained<AnyObject>> = unsafe {
+                msg_send![&*source, collectionView: &*list, cellForItemAtIndexPath: &*path]
+            };
+            let content: Option<Retained<AnyObject>> =
+                unsafe { msg_send![&*cell?, contentConfiguration] };
+            let text: Option<Retained<objc2_foundation::NSString>> =
+                unsafe { msg_send![&*content?, secondaryText] };
+            text.map(|text| text.to_string())
+        };
+        assert_eq!(detail_of(0).as_deref(), Some("昨日"));
+        assert_eq!(detail_of(1), None);
+        // UIKit が長押しで訊くのと同じことを訊く。
+        let menu_of = |row: isize| -> Option<Retained<AnyObject>> {
+            let path = NSIndexPath::indexPathForRow_inSection(row, 0);
+            let delegate = list.delegate().expect("デリゲートがある");
+            unsafe {
+                msg_send![
+                    &*delegate,
+                    collectionView: &*list,
+                    contextMenuConfigurationForItemAtIndexPath: &*path,
+                    point: CGPoint::new(5.0, 5.0)
+                ]
+            }
+        };
+        assert!(menu_of(0).is_some(), "メニューのある行");
+        assert!(menu_of(1).is_none(), "メニューの無い行");
+        assert!(menu_of(2).is_none(), "無効な行");
+        sidebar.select_menu_item(0, &[0]);
+        sidebar.select_menu_item(0, &[3]);
+        sidebar.select_menu_item(2, &[0]);
+        assert_eq!(*chosen.borrow(), [(0, vec![0])]);
+        assert_eq!(sidebar.selected(), None, "メニューでは選択を変えない");
         window.clear_sidebar();
         settle(&ui).await;
         window.close();

@@ -268,7 +268,7 @@ impl PopupMenu {
     }
 
     /// Shows it with the top left of the viewport as origin.
-    fn open_at_viewport(&self, x: f64, y: f64) {
+    pub(crate) fn open_at_viewport(&self, x: f64, y: f64) {
         let element = &self.0.element;
         style(element, "left", &format!("{x}px"));
         style(element, "top", &format!("{y}px"));

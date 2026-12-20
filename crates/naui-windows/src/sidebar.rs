@@ -8,6 +8,8 @@
 //! | --- | --- |
 //! | The whole sidebar | `NavigationView` (`PaneDisplayMode::Auto`, or `Left` without automatic collapsing) |
 //! | Item | `NavigationViewItem` + `FontIcon` (Segoe Fluent Icons) |
+//! | Item with a detail | The item's `Content` is a vertical `StackPanel` of two `TextBlock`s (the second in `CaptionTextBlockStyle` and `TextFillColorSecondaryBrush`). `AutomationProperties.Name` joins the two lines with a space, as a `List` row does |
+//! | Item's menu | The item's `ContextFlyout`, a `MenuFlyout` built by naui's `PopupMenu` (WinUI opens it on right-click, long-press and the context key). A chosen check mark is put back to the item's, as the menu shows the item |
 //! | Group heading | `NavigationViewItemHeader` |
 //! | Between groups | `NavigationViewItemSeparator` |
 //! | Right pane | `NavigationView.Content`. The window's child goes here |
@@ -34,19 +36,25 @@
 //! (dismissed by clicking outside). naui sets the threshold to the sidebar's width
 //! plus [`SIDEBAR_COLLAPSE_CONTENT_WIDTH`], and `CompactModeThresholdWidth` to 0 so
 //! that the strip never disappears entirely (`LeftMinimal`).
+//!
+//! The second line of an item with a detail is hidden while the pane is the strip of
+//! icons, so the strip's rows keep the height of one line.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use naui_core::{
-    clamp_split_position, sidebar_item, sidebar_len, sidebar_rows, Result, SidebarItem, SidebarRow,
-    SidebarSection, DEFAULT_SIDEBAR_WIDTH, SIDEBAR_COLLAPSE_CONTENT_WIDTH, SIDEBAR_MIN_WIDTH,
+    clamp_split_position, sidebar_item, sidebar_len, sidebar_menu_can_choose, sidebar_rows,
+    PopupItem, Result, SidebarItem, SidebarRow, SidebarSection, DEFAULT_SIDEBAR_WIDTH,
+    SIDEBAR_COLLAPSE_CONTENT_WIDTH, SIDEBAR_MIN_WIDTH,
 };
+use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     Control, Grid as XamlGrid, NavigationView, NavigationViewBackButtonVisible, NavigationViewItem,
     NavigationViewItemHeader, NavigationViewItemSeparator, NavigationViewPaneClosingEventArgs,
     NavigationViewPaneDisplayMode, NavigationViewSelectionChangedEventArgs,
+    Orientation as XamlOrientation, TextBlock,
 };
 use naui_winui3::Microsoft::UI::Xaml::Input::{PointerEventHandler, PointerRoutedEventArgs};
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
@@ -58,7 +66,8 @@ use naui_winui3::Microsoft::UI::Xaml::{
 use windows::Foundation::{PropertyValue, TypedEventHandler};
 use windows_core::{IInspectable, IUnknown, Interface, HSTRING};
 
-use crate::navigation::{text_block, SelectHandler};
+use crate::navigation::{panel, text_block, SelectHandler};
+use crate::popup::PopupMenu;
 use crate::to_error;
 use crate::ui_thread::{HandlerCell, UiThreadCell};
 
@@ -75,11 +84,26 @@ const GRIP_XAML: &str = r##"<Grid
     HorizontalAlignment="Left"
     VerticalAlignment="Stretch"/>"##;
 
+/// The second line of an item with a detail: caption-sized, in the secondary text
+/// color, cut off with an ellipsis like the label.
+const DETAIL_XAML: &str = r##"<TextBlock
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    Style="{StaticResource CaptionTextBlockStyle}"
+    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+    TextTrimming="CharacterEllipsis"
+    TextWrapping="NoWrap"/>"##;
+
 struct SidebarInner {
     native: NavigationView,
     sections: RefCell<Vec<SidebarSection>>,
     /// The `NavigationViewItem`s, in the same order as the items' running numbers.
     items: RefCell<Vec<NavigationViewItem>>,
+    /// The items' context menus, in the same order. `None` for items without one.
+    menus: RefCell<Vec<Option<PopupMenu>>>,
+    /// The second lines of the items that have one, hidden in the strip of icons.
+    details: RefCell<Vec<TextBlock>>,
+    /// Called with the item's running number and the path chosen in its menu.
+    on_menu: ValueHandler<(usize, Vec<usize>)>,
     selected: Cell<Option<usize>>,
     handler: SelectHandler,
     /// Stops notifications only while the selection is being changed from code, since
@@ -169,6 +193,9 @@ impl Sidebar {
             native,
             sections: RefCell::new(Vec::new()),
             items: RefCell::new(Vec::new()),
+            menus: RefCell::new(Vec::new()),
+            details: RefCell::new(Vec::new()),
+            on_menu: ValueHandler::new(),
             selected: Cell::new(None),
             handler: SelectHandler::new(),
             silent: Cell::new(false),
@@ -230,6 +257,7 @@ impl Sidebar {
     /// When the pane opens or collapses, records it again and notifies if it changed.
     fn pane_changed(&self, collapsed: bool) {
         self.show_grip(!collapsed);
+        self.show_details(!collapsed);
         if self.0.collapsed.replace(collapsed) != collapsed {
             self.0.on_collapse.emit(collapsed);
         }
@@ -426,8 +454,16 @@ impl Sidebar {
         menu.Clear()
             .map_err(|e| to_error("clear the NavigationView items", e))?;
         self.0.items.borrow_mut().clear();
+        // 開いたままのフライアウトは、消えた項目のものなので閉じる。
+        let menus = std::mem::take(&mut *self.0.menus.borrow_mut());
+        for menu in menus.into_iter().flatten() {
+            menu.close();
+        }
+        self.0.details.borrow_mut().clear();
 
         let mut items = Vec::new();
+        let mut menus = Vec::new();
+        let mut details = Vec::new();
         for row in sidebar_rows(sections) {
             let entry: IInspectable = match row {
                 SidebarRow::Gap => NavigationViewItemSeparator::new()
@@ -446,8 +482,10 @@ impl Sidebar {
                         .cast()
                         .map_err(|e| to_error("convert the sidebar header", e))?
                 }
-                SidebarRow::Item(_, item) => {
-                    let entry = item_entry(item)?;
+                SidebarRow::Item(index, item) => {
+                    let (entry, detail) = item_entry(item)?;
+                    details.extend(detail);
+                    menus.push(self.item_menu(index, item, &entry));
                     let inspectable = entry
                         .cast()
                         .map_err(|e| to_error("convert the sidebar item", e))?;
@@ -459,7 +497,76 @@ impl Sidebar {
                 .map_err(|e| to_error("add the sidebar item", e))?;
         }
         *self.0.items.borrow_mut() = items;
+        *self.0.menus.borrow_mut() = menus;
+        *self.0.details.borrow_mut() = details;
+        self.show_details(!self.0.collapsed.get());
         Ok(())
+    }
+
+    /// Attaches item `index`'s menu as its `ContextFlyout`. `None` for an item
+    /// without a menu, or one that cannot be selected.
+    fn item_menu(
+        &self,
+        index: usize,
+        item: &SidebarItem,
+        entry: &NavigationViewItem,
+    ) -> Option<PopupMenu> {
+        if item.menu.is_empty() || !item.enabled {
+            return None;
+        }
+        let popup = match PopupMenu::new() {
+            Ok(popup) => popup,
+            Err(error) => {
+                eprintln!("naui-windows: could not create the sidebar item's menu: {error}");
+                return None;
+            }
+        };
+        popup.set_items(&item.menu);
+        // 選んでも選択は変えない。サイドバーの通知へ、行の番号を添えて回す。
+        // メニューはサイドバーが持つので、弱参照で循環を避ける。
+        let sidebar = Rc::downgrade(&self.0);
+        popup.on_select(move |path| {
+            let Some(inner) = sidebar.upgrade() else {
+                return;
+            };
+            inner.on_menu.emit((index, path.to_vec()));
+            Sidebar(inner).restore_menu_check(index, path);
+        });
+        entry.SetContextFlyout(&popup.native_flyout()).ok()?;
+        Some(popup)
+    }
+
+    /// Puts the check mark of entry `path` in item `index`'s menu back to the item's.
+    ///
+    /// `ToggleMenuFlyoutItem` flips its mark when chosen, and `PopupMenu` follows it.
+    /// A sidebar menu shows the marks as the item has them, as the other platforms
+    /// build it from the item each time it opens: the mark changes when the app
+    /// passes the items again.
+    fn restore_menu_check(&self, index: usize, path: &[usize]) {
+        let checked = sidebar_item(&self.0.sections.borrow(), index)
+            .and_then(|item| PopupItem::at(&item.menu, path))
+            .filter(|entry| entry.is_checkable())
+            .map(|entry| entry.checked == Some(true));
+        let Some(checked) = checked else {
+            return;
+        };
+        // 通知の中で一覧が入れ替わっていれば、新しいメニューは項目のとおりなので
+        // 当て直しても変わらない。
+        if let Some(Some(menu)) = self.0.menus.borrow().get(index) {
+            menu.set_item_checked(path, checked);
+        }
+    }
+
+    /// Shows or hides the items' second lines (hidden in the strip of icons).
+    fn show_details(&self, show: bool) {
+        let visibility = if show {
+            Visibility::Visible
+        } else {
+            Visibility::Collapsed
+        };
+        for detail in self.0.details.borrow().iter() {
+            let _ = detail.SetVisibility(visibility);
+        }
     }
 
     /// Which item the `SelectedItem` is.
@@ -523,6 +630,27 @@ impl Sidebar {
     /// The handler called when an item is chosen. The argument is the running number.
     pub fn on_select(&self, f: impl FnMut(usize) + 'static) {
         self.0.handler.set(f);
+    }
+
+    /// Called with the item's running number and the chosen entry's path when an
+    /// entry of an item's menu is chosen. The selection does not change.
+    pub fn on_menu_select(&self, mut f: impl FnMut(usize, &[usize]) + 'static) {
+        self.0
+            .on_menu
+            .set(move |(index, path): (usize, Vec<usize>)| f(index, &path));
+    }
+
+    /// Chooses the entry at `path` of item `index`'s menu through the same path as a
+    /// user's choice (for tests and automation). Entries and items that cannot be
+    /// chosen are ignored.
+    pub fn select_menu_item(&self, index: usize, path: &[usize]) {
+        if !sidebar_menu_can_choose(&self.0.sections.borrow(), index, path) {
+            return;
+        }
+        let popup = self.0.menus.borrow().get(index).cloned().flatten();
+        if let Some(popup) = popup {
+            popup.select(path);
+        }
     }
 
     /// The sidebar width (logical pixels). The default is [`DEFAULT_SIDEBAR_WIDTH`].
@@ -702,8 +830,9 @@ impl Sidebar {
     }
 }
 
-/// One item. The icon, if any, is attached as a Segoe Fluent Icons glyph.
-fn item_entry(item: &SidebarItem) -> Result<NavigationViewItem> {
+/// One item, and its second line if it has a detail. The icon, if any, is attached
+/// as a Segoe Fluent Icons glyph.
+fn item_entry(item: &SidebarItem) -> Result<(NavigationViewItem, Option<TextBlock>)> {
     let entry = NavigationViewItem::new().map_err(|e| to_error("create the sidebar item", e))?;
     // 入りきらないときは、ほかの 3 環境と同じく末尾を省略記号にする。
     // 既定 (`TextTrimming::None`) のままだと、字の途中で断ち切られる。
@@ -711,9 +840,41 @@ fn item_entry(item: &SidebarItem) -> Result<NavigationViewItem> {
     label
         .SetTextTrimming(TextTrimming::CharacterEllipsis)
         .map_err(|e| to_error("set the sidebar item trimming", e))?;
-    entry
-        .SetContent(&label)
-        .map_err(|e| to_error("set the sidebar item", e))?;
+    let detail = match &item.detail {
+        None => {
+            entry
+                .SetContent(&label)
+                .map_err(|e| to_error("set the sidebar item", e))?;
+            None
+        }
+        Some(text) => {
+            // 2 行目は小さく淡く。書式と色はテーマの資源に任せる。
+            let detail = XamlReader::Load(&HSTRING::from(DETAIL_XAML))
+                .and_then(|detail| detail.cast::<TextBlock>())
+                .map_err(|e| to_error("create the sidebar item detail", e))?;
+            detail
+                .SetText(&HSTRING::from(text.as_str()))
+                .map_err(|e| to_error("set the sidebar item detail", e))?;
+            let lines = panel(XamlOrientation::Vertical, 0.0)?;
+            let children = lines
+                .Children()
+                .map_err(|e| to_error("get the sidebar item lines", e))?;
+            for line in [&label, &detail] {
+                children
+                    .Append(line)
+                    .map_err(|e| to_error("add a sidebar item line", e))?;
+            }
+            entry
+                .SetContent(&lines)
+                .map_err(|e| to_error("set the sidebar item", e))?;
+            // 中身が StackPanel だと、ナレーターには名前が届かず型の名前
+            // (`NavigationViewItem`) が読まれる。List の行と同じく、2 行を空白で
+            // つないで名前にする。
+            let name = format!("{} {}", item.label, text);
+            let _ = AutomationProperties::SetName(&entry, &HSTRING::from(name));
+            Some(detail)
+        }
+    };
     // テンプレートは項目が画面に載るときに当たる。載り直すたびに当て直すので、
     // そのつど右の溝を外す。送り主から引くので項目を抱え込まない。
     let loaded = RoutedEventHandler::new(|sender, _| {
@@ -739,7 +900,7 @@ fn item_entry(item: &SidebarItem) -> Result<NavigationViewItem> {
         let _ = entry.SetIsEnabled(false);
         let _ = entry.SetSelectsOnInvoked(false);
     }
-    Ok(entry)
+    Ok((entry, detail))
 }
 
 /// Removes the gutter (14 px) to the item's right, so the text can use space almost
