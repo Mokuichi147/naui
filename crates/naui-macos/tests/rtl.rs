@@ -10,16 +10,16 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use naui_core::{
     Align, GridCell, LayoutDirection, Orientation, Padding, Result, SidebarItem, SidebarSection,
-    TableColumn, TableRow,
+    TableColumn, TableRow, ToolbarIcon,
 };
 use naui_macos::{run_for_test, Ui, Widget};
 use objc2::rc::Retained;
-use objc2::MainThreadMarker;
+use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSBox, NSSplitViewController, NSTableCellView, NSTextAlignment, NSTextField,
-    NSView, NSWritingDirection,
+    NSApplication, NSBox, NSButton, NSImage, NSImageScaling, NSImageView, NSSplitViewController,
+    NSTableCellView, NSTextAlignment, NSTextField, NSView, NSWritingDirection,
 };
-use objc2_foundation::NSSize;
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 /// One test case.
 type Case = (&'static str, fn(&Ui) -> Result<()>);
@@ -54,6 +54,10 @@ fn main() {
         ),
         ("サイドバーが右に付く", sidebar_sits_at_the_right),
         ("ラベルと入力欄の文字は右に寄る", text_starts_at_the_right),
+        (
+            "読む向きに沿うアイコンは鏡に映して描かれる",
+            directional_icons_are_mirrored,
+        ),
     ];
 
     let mut failed = 0;
@@ -333,4 +337,77 @@ fn text_starts_at_the_right(ui: &Ui) -> Result<()> {
         "文字が右半分に描かれること: 描き始め {first} / 幅 {width}"
     );
     Ok(())
+}
+
+/// Icons that point along the reading direction are drawn mirrored. `Reply` and
+/// `Sidebar` used symbols named after a physical side (`arrowshape.turn.up.left`,
+/// `sidebar.left`), which SF Symbols keeps as they are in a right-to-left app, so
+/// they still pointed left and showed the sidebar on the left.
+///
+/// The button's image is drawn and compared with the fixed `left` and `right`
+/// symbols of the same shape: it has to be nearer to the `right` one.
+fn directional_icons_are_mirrored(ui: &Ui) -> Result<()> {
+    let mtm = MainThreadMarker::new().unwrap();
+    for (icon, left, right) in [
+        (ToolbarIcon::Back, "chevron.left", "chevron.right"),
+        (ToolbarIcon::Undo, "arrow.uturn.left", "arrow.uturn.right"),
+        (
+            ToolbarIcon::Reply,
+            "arrowshape.turn.up.left",
+            "arrowshape.turn.up.right",
+        ),
+        (ToolbarIcon::Sidebar, "sidebar.left", "sidebar.right"),
+    ] {
+        let button = ui.button("")?;
+        button.set_icon(Some(icon));
+        let view = button.native_view();
+        let image = view
+            .downcast_ref::<NSButton>()
+            .expect("ボタンは NSButton")
+            .image()
+            .unwrap_or_else(|| panic!("{icon:?} の画像"));
+        let drawn = ink_by_column(mtm, &image);
+        let symbol = |name: &str| {
+            let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str(name),
+                None,
+            )
+            .unwrap_or_else(|| panic!("{name} がある"));
+            ink_by_column(mtm, &image)
+        };
+        let (to_left, to_right) = (
+            distance(&drawn, &symbol(left)),
+            distance(&drawn, &symbol(right)),
+        );
+        assert!(
+            to_right < to_left,
+            "{icon:?} は {right} の向きに描かれること: {right} との差 {to_right:.1} / {left} との差 {to_left:.1}"
+        );
+    }
+    Ok(())
+}
+
+/// How much ink each column of `image` gets, drawn at 40 × 40 in an `NSImageView`
+/// of the right-to-left app.
+fn ink_by_column(mtm: MainThreadMarker, image: &NSImage) -> Vec<f64> {
+    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(40.0, 40.0));
+    let view = NSImageView::initWithFrame(NSImageView::alloc(mtm), frame);
+    view.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+    view.setImage(Some(image));
+    let rep = view
+        .bitmapImageRepForCachingDisplayInRect(view.bounds())
+        .expect("画素の入れ物");
+    view.cacheDisplayInRect_toBitmapImageRep(view.bounds(), &rep);
+    (0..rep.pixelsWide())
+        .map(|x| {
+            (0..rep.pixelsHigh())
+                .filter_map(|y| rep.colorAtX_y(x, y))
+                .map(|color| color.alphaComponent())
+                .sum()
+        })
+        .collect()
+}
+
+fn distance(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum()
 }
