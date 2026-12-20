@@ -12,10 +12,15 @@
 //! - `Pane1Length` to the list's width in pixels, and `Pane2Length` to `1*`.
 //! - `PanePriority` to the pane chosen with `show`.
 //!
-//! `TwoPaneView` draws no back button, so a `Button` with the `Back` symbol (the
-//! glyph of Fluent's back buttons) sits above the detail while only the detail is
-//! shown, following `ModeChanged`. It draws no line between the panes either, and
+//! `TwoPaneView` draws no back button, so a `Button` with the back arrow (`E72B`,
+//! the glyph of Fluent's back buttons) sits above the detail while only the detail
+//! is shown, following `ModeChanged`. It draws no line between the panes either, and
 //! naui adds none.
+//!
+//! The arrow is a `FontIcon` with `MirroredWhenRightToLeft`, as in
+//! `NavigationView`'s back button, so it points right in a right-to-left layout.
+//! XAML does not mirror text, so a glyph (and `SymbolIcon`, which has no such
+//! property) would otherwise keep pointing left.
 //!
 //! `ModeChanged` is raised only when `Mode` changes, and `Mode` starts as
 //! `SinglePane`. A view first laid out narrower than the breakpoint therefore raises
@@ -58,7 +63,7 @@ const BACK_XAML: &str = r##"<Button
     Margin="8"
     Visibility="Collapsed">
     <StackPanel Orientation="Horizontal" Spacing="8">
-        <SymbolIcon Symbol="Back"/>
+        <FontIcon Glyph="&#xE72B;" FontSize="20" MirroredWhenRightToLeft="True"/>
         <TextBlock Text="{label}"/>
     </StackPanel>
 </Button>"##;
