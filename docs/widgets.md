@@ -101,6 +101,7 @@ Legend:
 | `Breadcrumbs` | 🟡 `HyperlinkButton` + separators | ✅ `NSPathControl` | 🟡 `UIButton`s + chevrons | 🟡 `GtkLabel` links + separators | 🟡 `<nav><ol><li><a>` |
 | `Pagination` | 🟡 `Button` + `ToggleButton` | 🟡 `NSButton` + `NSSegmentedControl` | ✅ `UIPageControl` | 🟡 `GtkButton` + `GtkToggleButton` | 🟡 `<nav>` + `<button>` |
 | `Link` | ✅ `HyperlinkButton` | 🟡 `NSButton` + `NSWorkspace` | ✅ `UIButton` (plain, link color) | ✅ `GtkLinkButton` | ✅ `<a>` |
+| `PageStack` | ✅ `Frame` + a back `Button` | 🟡 `Stack` + a back `Button` | ✅ `UINavigationController` | ✅ `AdwNavigationView` + a back `GtkButton` | 🟡 `Stack` + a back `Button` |
 
 ## Construction per platform
 
@@ -191,6 +192,16 @@ collected in [Known limitations](known-limitations.md).
   other platforms. When the width hides a pane, WinUI has already moved focus to
   the next tab stop by `ModeChanged`, so naui remembers the pane that last raised
   `GotFocus` and moves focus into the pane shown.
+- **`PageStack`**: A `Frame`. A `Frame` goes to a page type and makes the page, so
+  naui goes to `Page` itself and puts the content into the `Page` made. Going back,
+  the `Frame` makes the page under it again, and naui moves that page's content into
+  it. Going deeper plays `DrillInNavigationTransitionInfo`, and going back plays it
+  backward. Pages taken off from code leave the back stack, and nothing is kept
+  to go forward to. The `Frame` draws no back button, so a `Button` with the back
+  arrow (Alt+← presses it) and the title sit above each page. The arrow is a
+  `FontIcon` with `MirroredWhenRightToLeft`, as in `NavigationView`, so it points
+  right in a right-to-left layout. The content of a page taken off is taken out
+  once the page leaves the visual tree (`Unloaded`).
 - **`Label`**: The `TextBlock` is created from XAML with
   `TextTrimming="CharacterEllipsis"` (wrapping is switched with `TextWrapping`).
   `set_rich_text` fills `TextBlock.Inlines` with a `Run` per run, inside a
@@ -432,6 +443,12 @@ collected in [Known limitations](known-limitations.md).
   the other one is hidden, so the minimum width and the content of the hidden pane
   stay as they were. The back button is an `NSButton` with the
   `chevron.backward` symbol.
+- **`PageStack`**: AppKit has no navigation stack. `NSPageController`'s history
+  style goes back and forth with a swipe, showing pictures of the pages while it
+  moves, and has no back button; Apple's own apps with pages deeper in (System
+  Settings, the App Store) swap the content in place under a back button. naui does
+  the same: the page takes the root's place, under a row with an `NSButton` (the
+  `chevron.backward` symbol) and the title.
 - **`Expander`**: AppKit has no collapsible control, so it is built from a
   disclosure `NSButton` (the chevron is an SF Symbol) and an `NSStackView`.
 - **`Separator` / `Group`**: Both are `NSBox`. A separator box takes its direction
@@ -577,6 +594,13 @@ collected in [Known limitations](known-limitations.md).
   (a custom detent on iPhone, `preferredContentSize` on iPad). Swiping it down cancels.
 - **`Toast`**: a `UIVisualEffectView` added to the `UIWindow`, inside the safe area and
   above the keyboard. UIKit has no such control.
+- **`PageStack`**: each page is a view controller of its own, pushed on the
+  `UINavigationController` the stack is in, so the title and the back button are in
+  the navigation bar and swiping from the leading edge goes back. On an iPhone the
+  `Sidebar`'s content is in that navigation controller, so going back from a page
+  shows the content.
+  Elsewhere, and on iOS before the stack is in a window, the page takes the root's
+  place under a row with a back button and the title.
 
 ### Linux construction
 
@@ -622,6 +646,12 @@ collected in [Known limitations](known-limitations.md).
   `go-previous-symbolic`, since `AdwNavigationSplitView` shows one only in an
   `AdwHeaderBar` inside the page. Going back by libadwaita's own means turns
   `show-content` off, which naui follows.
+- **`PageStack`**: An `AdwNavigationView` whose first page holds the root and can
+  never be popped. Each page slides in as an `AdwNavigationPage`, and Escape,
+  Alt+←, the mouse's back button and a swipe go back, which naui follows through
+  `popped`. For the same reason as `AdaptivePanes`, a row with a flat `GtkButton`
+  (`go-previous-symbolic`, the view's `navigation.pop` action) and the title in the
+  `heading` style sits above each page.
 - **Wrapping content**: Since "the height is decided after the width", the
   containers naui wraps content in inherit `GtkSizeRequestMode` from the content.
   `GtkWidget`'s default is `GTK_SIZE_REQUEST_CONSTANT_SIZE`, and with that the
@@ -773,6 +803,10 @@ collected in [Known limitations](known-limitations.md).
   1 px line in `GrayText` separates the panes (the same line as `SplitView`), and
   the back button is a `<button>` with an arrow (naui's `ToolbarIcon::Back`
   drawing) in front of its text, mirrored in a right-to-left layout.
+- **`PageStack`**: HTML has no such element. The page takes the root's place, under
+  a row with a back `<button>` and the title. The page's history (`pushState`)
+  belongs to the app, which may route with it, so the browser's back button does
+  not go back from a page.
 - **`MenuBar`**: Browsers have no OS application menu, so it is assembled from
   elements with WAI-ARIA roles (`role="menubar"` / `"menu"` / `"menuitem"`). naui
   watches `keydown` on `document` to match shortcuts, and also adds the `Ctrl+S`

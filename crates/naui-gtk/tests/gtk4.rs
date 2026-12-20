@@ -412,6 +412,10 @@ fn main() {
             adaptive_panes_follow_their_width,
         ),
         (
+            "ページが根の上へ積まれ、戻るボタンと libadwaita の戻るで on_back が呼ばれ、pop では呼ばれない",
+            pages_go_over_the_root_and_back,
+        ),
+        (
             "置いたあとの set_sizing や列の変更でもグリッドの列の設定が残る",
             grid_track_survives_later_changes,
         ),
@@ -4922,6 +4926,89 @@ fn stack_breakpoint_follows_its_width(ui: &Ui) -> Result<()> {
         380.0,
         Orientation::Horizontal,
         "狭まれば新しい自分の向きになる",
+    );
+    window.close();
+    Ok(())
+}
+
+/// `PageView` pushes each page onto its `AdwNavigationView` with a row of a back
+/// button and the title. The back button and libadwaita's own going back (`pop`, as
+/// Escape and a swipe do) call the page's `on_back`; `PushedPage::pop` takes the page
+/// and those over it off without calling it.
+fn pages_go_over_the_root_and_back(ui: &Ui) -> Result<()> {
+    use std::time::Duration;
+
+    let window = ui.window("ページ", 400.0, 300.0)?;
+    let view = ui.page_view()?;
+    let root = ui.label("根")?;
+    view.set_root(&root);
+    window.set_child(&view);
+    window.show();
+    spin_until(Duration::from_millis(200), || false);
+    let native = view.native_navigation_view();
+    let root_page = native.visible_page().expect("根のページ");
+    assert!(!root_page.can_pop(), "根は外れない");
+
+    let backs = Rc::new(RefCell::new(Vec::new()));
+    let counter = |name: &'static str| -> Box<dyn FnMut()> {
+        let backs = backs.clone();
+        Box::new(move || backs.borrow_mut().push(name))
+    };
+    let settings = ui.label("設定の中身")?;
+    let first = view
+        .push("設定", &settings, counter("設定"))
+        .expect("積める");
+    let page = native.visible_page().expect("積んだページ");
+    assert_eq!(page.title(), "設定");
+    // ページの中身: 戻るボタンと見出しの行、その下に中身。
+    let content = page.child().expect("ページの中身");
+    let header = content.first_child().expect("見出しの行");
+    let back = header
+        .first_child()
+        .and_downcast::<gtk::Button>()
+        .expect("戻るボタン");
+    let heading = back
+        .next_sibling()
+        .and_downcast::<gtk::Label>()
+        .expect("見出し");
+    assert_eq!(heading.text(), "設定");
+    assert!(heading.has_css_class("heading"));
+    assert_eq!(back.icon_name().as_deref(), Some("go-previous-symbolic"));
+
+    back.emit_clicked();
+    assert_eq!(*backs.borrow(), ["設定"], "戻るボタンで on_back");
+    assert!(!first.is_shown());
+    assert_eq!(native.visible_page().as_ref(), Some(&root_page));
+
+    let detail = ui.label("詳細の中身")?;
+    let second = view.push("詳細", &detail, counter("詳細")).expect("積める");
+    // Escape・Alt+←・スワイプは、ビュー自身の pop になる。
+    assert!(native.pop());
+    assert_eq!(
+        *backs.borrow(),
+        ["設定", "詳細"],
+        "libadwaita の戻るで on_back"
+    );
+    assert!(!second.is_shown());
+
+    let a = ui.label("一枚目")?;
+    let b = ui.label("二枚目")?;
+    let lower = view.push("一枚目", &a, counter("一枚目")).expect("積める");
+    let upper = view.push("二枚目", &b, counter("二枚目")).expect("積める");
+    lower.pop();
+    assert!(
+        !lower.is_shown() && !upper.is_shown(),
+        "上のページも一緒に外れる"
+    );
+    assert_eq!(native.visible_page().as_ref(), Some(&root_page));
+    assert_eq!(backs.borrow().len(), 2, "pop では on_back を呼ばない");
+
+    let held = ui.label("別の場所")?;
+    let other = ui.stack(Orientation::Vertical)?;
+    other.append(&held);
+    assert!(
+        view.push("断る", &held, counter("断る")).is_none(),
+        "別のコンテナにある子は断る"
     );
     window.close();
     Ok(())
@@ -16718,6 +16805,48 @@ fn holders(ui: &Ui, host: &naui_gtk::Window, anchor: &dyn Widget) -> Result<Vec<
             finish: nothing(),
         });
     }
+    let view = ui.page_view()?;
+    view.set_root(&ui.label("前の根")?);
+    all.push(Holder {
+        name: "PageView::set_root",
+        put: Box::new({
+            let view = view.clone();
+            move |child| view.set_root(child)
+        }),
+        native: Box::new({
+            let view = view.clone();
+            move || Some(view.native_widget())
+        }),
+        exercise: Box::new({
+            let view = view.clone();
+            let ui = ui.clone();
+            move || {
+                let page = ui.label("上のページ").expect("ラベル");
+                if let Some(pushed) = view.push("上", &page, Box::new(|| {})) {
+                    pushed.pop();
+                }
+            }
+        }),
+        keeps_previous: true,
+        finish: nothing(),
+    });
+    let view = ui.page_view()?;
+    all.push(Holder {
+        name: "PageView::push",
+        put: Box::new({
+            let view = view.clone();
+            move |child| {
+                view.push("ページ", child, Box::new(|| {}));
+            }
+        }),
+        native: Box::new({
+            let view = view.clone();
+            move || Some(view.native_widget())
+        }),
+        exercise: Box::new(|| {}),
+        keeps_previous: false,
+        finish: nothing(),
+    });
     for end in [false, true] {
         let split = ui.split_view(Orientation::Horizontal)?;
         split.set_start(&ui.label("前の始端")?);

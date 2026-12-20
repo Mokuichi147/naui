@@ -20,7 +20,7 @@ use naui_core::{
 use naui_windows::{ListRow, TableCells, Ui, Widget};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     Border, ContentControl, Grid as XamlGrid, ItemsControl, ListView, ListViewItem, Panel,
-    TextBlock, TwoPaneView,
+    TextBlock, TwoPaneView, UserControl,
 };
 use naui_winui3::Microsoft::UI::Xaml::Media::VisualTreeHelper;
 use naui_winui3::Microsoft::UI::Xaml::{DependencyObject, FrameworkElement};
@@ -67,8 +67,8 @@ fn placement(widget: &dyn Widget) -> String {
 }
 
 /// Whether anything under `root` satisfies `found`. Walks the panels' children, a
-/// border's child, a content control's content, a `TwoPaneView`'s panes, an items
-/// control's items and the visual children.
+/// border's child, a content control's or a user control's (a `Page`'s) content, a
+/// `TwoPaneView`'s panes, an items control's items and the visual children.
 fn any_under(root: &IInspectable, found: &dyn Fn(&IInspectable) -> bool, depth: usize) -> bool {
     if found(root) {
         return true;
@@ -89,6 +89,9 @@ fn any_under(root: &IInspectable, found: &dyn Fn(&IInspectable) -> bool, depth: 
     }
     if let Ok(control) = root.cast::<ContentControl>() {
         children.extend(control.Content().ok());
+    }
+    if let Ok(control) = root.cast::<UserControl>() {
+        children.extend(control.Content().ok().and_then(|child| child.cast().ok()));
     }
     if let Ok(panes) = root.cast::<TwoPaneView>() {
         for pane in [panes.Pane1(), panes.Pane2()] {
@@ -242,6 +245,8 @@ const PLACERS: &[(&str, Make)] = &[
     ),
     ("AdaptivePanes::set_list", panes_list),
     ("AdaptivePanes::set_detail", panes_detail),
+    ("PageView::set_root", page_root),
+    ("PageView::push", page_push),
     ("SplitView::set_start", split_start),
     ("SplitView::set_end", split_end),
     ("Tabs::add_tab", tabs_add),
@@ -483,6 +488,33 @@ fn panes_list(ui: &Ui) -> Result<Holder> {
 
 fn panes_detail(ui: &Ui) -> Result<Holder> {
     panes_holder(ui, false)
+}
+
+fn page_root(ui: &Ui) -> Result<Holder> {
+    let view = ui.page_view()?;
+    let (put, root, exercise, ui) = (view.clone(), view.clone(), view, ui.clone());
+    Ok(
+        Holder::new(move |child| put.set_root(child), move || root_of(&root))
+            .exercise(move || {
+                if let Ok(page) = ui.label("上のページ") {
+                    if let Some(pushed) = exercise.push("上", &page, Box::new(|| {})) {
+                        pushed.pop();
+                    }
+                }
+            })
+            .again(),
+    )
+}
+
+fn page_push(ui: &Ui) -> Result<Holder> {
+    let view = ui.page_view()?;
+    let (put, root) = (view.clone(), view);
+    Ok(Holder::new(
+        move |child| {
+            put.push("ページ", child, Box::new(|| {}));
+        },
+        move || root_of(&root),
+    ))
 }
 
 fn split_holder(ui: &Ui, start: bool) -> Result<Holder> {

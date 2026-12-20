@@ -68,6 +68,7 @@ mod menu_bar;
 mod native_host;
 mod navigation;
 mod number_input;
+mod page;
 mod popover;
 mod popup;
 mod radio_group;
@@ -117,6 +118,7 @@ pub use menu_bar::{MenuBar, MenuEntry};
 pub use native_host::NativeHost;
 pub use navigation::{Breadcrumbs, Dock, Link, Menu, Navbar, Pagination, Tabs};
 pub use number_input::NumberInput;
+pub use page::{PageView, PushedPage};
 pub use popover::Popover;
 pub use popup::PopupMenu;
 pub use radio_group::RadioGroup;
@@ -271,6 +273,11 @@ impl Ui {
     /// A list and its detail, side by side when wide and one at a time when narrow.
     pub fn adaptive_panes(&self) -> Result<AdaptivePanes> {
         AdaptivePanes::new()
+    }
+
+    /// Pages shown over a root, each going back to the one under it.
+    pub fn page_view(&self) -> Result<PageView> {
+        PageView::new()
     }
 
     /// A widget that is just empty space. Use it together with a `Grid`'s
