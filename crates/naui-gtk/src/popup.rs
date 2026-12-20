@@ -184,7 +184,7 @@ impl PopupMenu {
     ///
     /// A GTK4 popover can have only one parent, so it is reattached to the current
     /// widget every time it is shown.
-    fn show_at(&self, target: &gtk::Widget, x: f64, y: f64) {
+    pub(crate) fn show_at(&self, target: &gtk::Widget, x: f64, y: f64) {
         let native = &self.0.native;
         if native.parent().as_ref() != Some(target) {
             if native.parent().is_some() {
@@ -203,6 +203,16 @@ impl PopupMenu {
 
     pub fn close(&self) {
         self.0.native.popdown();
+    }
+
+    /// Closes it and takes it off the widget it was last shown on, before that
+    /// widget goes away (a popover left on a destroyed parent warns).
+    pub(crate) fn detach(&self) {
+        let native = &self.0.native;
+        if native.parent().is_some() {
+            native.popdown();
+            native.unparent();
+        }
     }
 
     /// Turns the check mark of the item at `path` on or off, without notifying. Does

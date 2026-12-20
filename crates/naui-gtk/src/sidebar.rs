@@ -8,7 +8,8 @@
 //! | The whole sidebar | `GtkPaned` (the window's content, the same as naui's `SplitView`) |
 //! | Left pane | `AdwToolbarView` + `AdwHeaderBar` + `GtkScrolledWindow` |
 //! | Item list | `GtkListBox` (`.navigation-sidebar`) |
-//! | Item | `GtkListBoxRow` (`GtkImage` + `GtkLabel`) |
+//! | Item | `GtkListBoxRow` (`GtkImage` + `GtkLabel`, the detail under it in `.caption` / `.dim-label`) |
+//! | Item's menu | naui's `PopupMenu` (`GtkPopoverMenu`) on the row, opened by a right-click (`GtkGestureClick`) or a long press on a touch screen (`GtkGestureLongPress`) |
 //! | Group heading | A `GtkLabel` in an unselectable row (`.heading` / `.dim-label`) |
 //! | Between groups | A `GtkSeparator` in an unselectable row |
 //! | Right pane | The window's `AdwToolbarView` (header bar + child) |
@@ -45,11 +46,13 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::glib;
 use naui_core::{
-    sidebar_item, sidebar_len, sidebar_rows, ui_strings, SidebarAutoChange, SidebarAutoCollapse,
-    SidebarItem, SidebarRow, SidebarSection, DEFAULT_SIDEBAR_WIDTH, SIDEBAR_MIN_WIDTH,
+    sidebar_item, sidebar_len, sidebar_menu_can_choose, sidebar_rows, ui_strings,
+    SidebarAutoChange, SidebarAutoCollapse, SidebarItem, SidebarRow, SidebarSection,
+    DEFAULT_SIDEBAR_WIDTH, SIDEBAR_MIN_WIDTH,
 };
 
 use crate::callback::Notifier;
+use crate::popup::PopupMenu;
 use crate::widgets::without_signal;
 
 struct SidebarInner {
@@ -69,6 +72,11 @@ struct SidebarInner {
     rows: RefCell<Vec<gtk::ListBoxRow>>,
     selected: Cell<Option<usize>>,
     on_select: Notifier<usize>,
+    /// The items' context menu, filled with the menu of the row it opens on.
+    menu: PopupMenu,
+    /// The running number of the item whose menu is open (or was last opened).
+    menu_row: Cell<Option<usize>>,
+    on_menu_select: Notifier<(usize, Vec<usize>)>,
     /// The `row-selected` subscription. Blocked only while selecting from code.
     handler: RefCell<Option<glib::SignalHandlerId>>,
     width: Cell<f64>,
@@ -156,6 +164,9 @@ impl Sidebar {
             rows: RefCell::new(Vec::new()),
             selected: Cell::new(None),
             on_select: Notifier::default(),
+            menu: PopupMenu::new(),
+            menu_row: Cell::new(None),
+            on_menu_select: Notifier::default(),
             handler: RefCell::new(None),
             width: Cell::new(DEFAULT_SIDEBAR_WIDTH),
             on_resize: Notifier::default(),
@@ -170,6 +181,17 @@ impl Sidebar {
             after_paint: RefCell::new(None),
         }));
         this.apply_width();
+
+        // メニューで選ばれたら、開いた行の番号と合わせて知らせる。
+        let weak = Rc::downgrade(&this.0);
+        this.0.menu.on_select(move |path| {
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            if let Some(index) = inner.menu_row.get() {
+                inner.on_menu_select.emit((index, path.to_vec()));
+            }
+        });
 
         // 利用者がボタンで開閉したら通知する。`set_collapsed` は先に覚えて
         // おくので、ここでは食い違ったときだけが利用者の操作になる。
@@ -279,6 +301,9 @@ impl Sidebar {
             .get()
             .filter(|&index| sidebar_item(sections, index).is_some_and(|item| item.enabled));
         *self.0.sections.borrow_mut() = sections.to_vec();
+        // 行を作り直す前に、古い行に付いたメニューを外す。
+        self.0.menu.detach();
+        self.0.menu_row.set(None);
         without_signal(&self.0.list, &self.0.handler, || {
             // `remove_all` は GTK 4.12 から。対象の 4.10 でも動くよう 1 つずつ外す。
             while let Some(child) = self.0.list.first_child() {
@@ -301,8 +326,11 @@ impl Sidebar {
                         label.add_css_class("dim-label");
                         self.0.list.append(&inert_row(&label));
                     }
-                    SidebarRow::Item(_, item) => {
+                    SidebarRow::Item(index, item) => {
                         let row = item_row(item);
+                        if item.enabled && !item.menu.is_empty() {
+                            self.attach_menu(&row, index);
+                        }
                         self.0.list.append(&row);
                         rows.push(row);
                     }
@@ -370,6 +398,83 @@ impl Sidebar {
     /// The handler called when an item is chosen. The argument is the running number.
     pub fn on_select(&self, f: impl FnMut(usize) + 'static) {
         self.0.on_select.set(f);
+    }
+
+    /// Called with the item's running number and the chosen entry's path when an
+    /// entry of an item's menu is chosen. The selection does not change.
+    pub fn on_menu_select(&self, mut f: impl FnMut(usize, &[usize]) + 'static) {
+        self.0
+            .on_menu_select
+            .set(move |(index, path): (usize, Vec<usize>)| f(index, &path));
+    }
+
+    /// Chooses the entry at `path` of item `index`'s menu as the user does (for
+    /// tests and automation). Entries and items that cannot be chosen are ignored.
+    pub fn select_menu_item(&self, index: usize, path: &[usize]) {
+        let menu = {
+            let sections = self.0.sections.borrow();
+            if !sidebar_menu_can_choose(&sections, index, path) {
+                return;
+            }
+            sidebar_item(&sections, index).map(|item| item.menu.clone())
+        };
+        let Some(menu) = menu else {
+            return;
+        };
+        self.0.menu_row.set(Some(index));
+        self.0.menu.set_items(&menu);
+        self.0.menu.select(path);
+    }
+
+    /// Opens the menu of a row on a right-click, and on a long press on a touch
+    /// screen. The position is in the row's coordinates.
+    fn attach_menu(&self, row: &gtk::ListBoxRow, index: usize) {
+        // 行がジェスチャーを持ち、ジェスチャーが行を強く持つと循環するので、
+        // 行はジェスチャーから取り出し、サイドバーは弱参照で持つ。
+        let open = {
+            let weak = Rc::downgrade(&self.0);
+            move |gesture: &gtk::Gesture, x: f64, y: f64| {
+                let (Some(inner), Some(row)) = (weak.upgrade(), gesture.widget()) else {
+                    return;
+                };
+                // 一覧の選択に進ませない。
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                Sidebar(inner).open_menu(index, &row, x, y);
+            }
+        };
+
+        let click = gtk::GestureClick::new();
+        click.set_button(gtk::gdk::BUTTON_SECONDARY);
+        {
+            let open = open.clone();
+            click.connect_pressed(move |gesture, _, x, y| open(gesture.upcast_ref(), x, y));
+        }
+        row.add_controller(click);
+
+        let press = gtk::GestureLongPress::new();
+        // マウスは右クリックで開くので、長押しは指だけにする。
+        press.set_touch_only(true);
+        press.connect_pressed(move |gesture, x, y| open(gesture.upcast_ref(), x, y));
+        row.add_controller(press);
+    }
+
+    fn open_menu(&self, index: usize, row: &gtk::Widget, x: f64, y: f64) {
+        let menu = {
+            let sections = self.0.sections.borrow();
+            match sidebar_item(&sections, index) {
+                Some(item) if item.enabled && !item.menu.is_empty() => item.menu.clone(),
+                _ => return,
+            }
+        };
+        self.0.menu_row.set(Some(index));
+        self.0.menu.set_items(&menu);
+        self.0.menu.show_at(row, x, y);
+    }
+
+    /// The popup menu used for the items' menus. Public as a backend-specific escape
+    /// hatch.
+    pub fn native_item_menu(&self) -> gtk::PopoverMenu {
+        self.0.menu.native_popover()
     }
 
     /// The sidebar width (logical pixels). The default is [`DEFAULT_SIDEBAR_WIDTH`].
@@ -649,7 +754,22 @@ fn item_row(item: &SidebarItem) -> gtk::ListBoxRow {
     let label = gtk::Label::new(Some(&item.label));
     label.set_xalign(0.0);
     label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    content.append(&label);
+    match &item.detail {
+        None => content.append(&label),
+        Some(detail) => {
+            // 2 行目は小さく淡く (GNOME の一覧の副題と同じクラス)。
+            let detail = gtk::Label::new(Some(detail));
+            detail.set_xalign(0.0);
+            detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            detail.add_css_class("caption");
+            detail.add_css_class("dim-label");
+            let lines = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            lines.set_valign(gtk::Align::Center);
+            lines.append(&label);
+            lines.append(&detail);
+            content.append(&lines);
+        }
+    }
 
     let row = gtk::ListBoxRow::new();
     row.set_child(Some(&content));
