@@ -251,6 +251,12 @@ building only the `Tree` rows on screen before the dragging, what windows tell
 and take about activation and focus, and the extension crate for widgets no
 platform has.
 
+- [x] **Pages that go back to the one under them (`PageStack`).** A settings
+      page over a document, an item's detail over a list. iOS pushes each page
+      on the `UINavigationController` the content is in, Linux uses an
+      `AdwNavigationView` and Windows a `Frame`; macOS and the Web, with no
+      such control, put the page in the root's place under a back button, as
+      System Settings does.
 - [ ] **Building only the `Tree` rows on screen.** `Tree` builds every item
       when it is passed, including the widgets of every `TreeRow` and items
       inside collapsed branches, while `List` and `Table` build only the rows

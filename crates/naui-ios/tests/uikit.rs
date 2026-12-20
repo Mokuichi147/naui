@@ -74,6 +74,7 @@ mod ios {
         toasts_stay_on_screen,
         dialogs_fit_their_content,
         a_row_shows_the_menu_opened_for_it,
+        a_page_goes_onto_the_navigation_controller,
     ];
 
     pub fn main() {
@@ -968,6 +969,86 @@ mod ios {
         assert!(menu_of(0).is_some());
         assert!(menu_of(1).is_none());
         assert_eq!(*asked.borrow(), [0]);
+        window.close();
+        Ok(())
+    }
+
+    // ------------------------------------------------------------- ページ
+
+    /// The navigation controller `widget` is shown in.
+    fn navigation_of(
+        widget: &dyn Widget,
+    ) -> Option<Retained<objc2_ui_kit::UINavigationController>> {
+        let mut responder = widget.native_view().nextResponder();
+        while let Some(current) = responder {
+            if let Some(controller) = current.downcast_ref::<objc2_ui_kit::UIViewController>() {
+                if let Some(navigation) = controller.navigationController() {
+                    return Some(navigation);
+                }
+            }
+            responder = current.nextResponder();
+        }
+        None
+    }
+
+    /// `push_page` puts a page on the navigation controller its anchor is shown in,
+    /// titled in the navigation bar. Going back as UIKit does (the back button and
+    /// the edge swipe pop the controller) calls the handler once; `pop` takes the page
+    /// and those over it off without calling it. Before the anchor is in a window
+    /// there is nothing to push onto.
+    async fn a_page_goes_onto_the_navigation_controller(ui: Ui) -> Result<()> {
+        let root = ui.label("root")?;
+        let early = ui.label("early")?;
+        assert!(
+            naui_ios::push_page(&root, "early", &early, Box::new(|| {})).is_none(),
+            "窓に入る前は積めない"
+        );
+        let window = show(&ui, &root).await;
+        let navigation = navigation_of(&root).expect("中身はナビゲーションコントローラにある");
+        let depth = || navigation.viewControllers().len();
+        let base = depth();
+
+        let (backs, back) = counter();
+        let settings = ui.label("settings")?;
+        let first =
+            naui_ios::push_page(&root, "Settings", &settings, Box::new(back)).expect("積める");
+        wait(&ui, "ページが積まれる", || depth() == base + 1).await;
+        settle(&ui).await;
+        let top = navigation.topViewController().expect("一番上");
+        assert_eq!(
+            top.navigationItem().title().map(|title| title.to_string()),
+            Some("Settings".to_string())
+        );
+        let top_view = top.view().expect("ページのビュー");
+        assert!(
+            settings.native_view().isDescendantOfView(&top_view),
+            "中身はページのビューの中"
+        );
+
+        // 戻るボタンと端からのスワイプは、UIKit がコントローラを外す。
+        navigation.popViewControllerAnimated(true);
+        wait(&ui, "利用者の戻る", || backs.get() == 1).await;
+        assert!(!first.is_shown());
+        assert_eq!(depth(), base);
+
+        let (code_backs, code_back) = counter();
+        let a = ui.label("a")?;
+        let b = ui.label("b")?;
+        let lower = naui_ios::push_page(&root, "A", &a, Box::new(code_back)).expect("積める");
+        wait(&ui, "1 枚目", || depth() == base + 1).await;
+        settle(&ui).await;
+        let upper = naui_ios::push_page(&root, "B", &b, Box::new(|| {})).expect("積める");
+        wait(&ui, "2 枚目", || depth() == base + 2).await;
+        settle(&ui).await;
+        lower.pop();
+        wait(&ui, "下のページから外れる", || depth() == base).await;
+        settle(&ui).await;
+        assert!(
+            !lower.is_shown() && !upper.is_shown(),
+            "上のページも一緒に外れる"
+        );
+        assert_eq!(code_backs.get(), 0, "pop では呼ばない");
+        assert_eq!(backs.get(), 1);
         window.close();
         Ok(())
     }
