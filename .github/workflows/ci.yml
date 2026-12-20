@@ -11,10 +11,17 @@ on:
   pull_request:
   workflow_dispatch:
 
-# 同じブランチへ続けて push したときは、古い実行を打ち切る。
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+# 同じブランチへ続けて push したときは、古い実行のジョブを打ち切る。
+#
+# concurrency はワークフロー全体ではなく、重いジョブごとに付ける。全体に付けると、
+# 打ち切られた古い実行でも if: always() の「CI 完了」は動き、それが runner の空きを
+# 待つ間 (数分かかることがある)、新しい実行は 1 つ目のジョブすら始まらない。
+# ジョブごとなら、新しい実行の同じジョブが始まるときに古いほうだけが止まり、
+# 「変更箇所の判定」と「CI 完了」は古い実行を待たない。matrix のジョブは
+# 互いを打ち切らないよう、グループ名に matrix の値を入れる。
+#
+# 新しい push で走らなくなったジョブ (変更箇所の判定で飛ばされたもの) は打ち切られず、
+# 古い実行のぶんが最後まで走る。
 
 # 既定は読み取りだけ。Release を作るジョブでだけ書き込みを足す。
 permissions:
@@ -93,6 +100,9 @@ jobs:
     name: 整形と lint
     needs: changes
     if: ${{ needs.changes.outputs.fmt == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-fmt
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     # 最長 1.2 分。
     timeout-minutes: 10
@@ -117,6 +127,9 @@ jobs:
     name: macOS (AppKit)
     needs: changes
     if: ${{ needs.changes.outputs.macos == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-macos
+      cancel-in-progress: true
     runs-on: macos-latest
     # 最長 2.2 分。
     timeout-minutes: 20
@@ -154,6 +167,9 @@ jobs:
     name: iOS (UIKit)
     needs: changes
     if: ${{ needs.changes.outputs.ios == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-ios
+      cancel-in-progress: true
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -191,6 +207,9 @@ jobs:
     name: Windows (WinUI 3)
     needs: changes
     if: ${{ needs.changes.outputs.windows == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-windows
+      cancel-in-progress: true
     runs-on: windows-latest
     # テストは windows-test へ分けた。こちらはビルド・lint・ドキュメントだけで、
     # 分ける前の内訳では 4.5 分ほど。
@@ -237,6 +256,9 @@ jobs:
     name: Windows (WinUI 3) テスト (${{ matrix.label }} ${{ matrix.shard }}/3)
     needs: changes
     if: ${{ needs.changes.outputs.windows == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-windows-test-${{ matrix.runtime }}-${{ matrix.shard }}
+      cancel-in-progress: true
     runs-on: windows-latest
     # 統合テストのシャード 1 つで長くて 3.5 分ほど、準備とコンパイルを足して 6 分ほど。
     timeout-minutes: 20
@@ -320,6 +342,9 @@ jobs:
     name: Windows (最低対応 Rust)
     needs: changes
     if: ${{ needs.changes.outputs.windows == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-windows-msrv
+      cancel-in-progress: true
     runs-on: windows-latest
     # 最長 3.9 分。
     timeout-minutes: 20
@@ -352,6 +377,9 @@ jobs:
     name: Windows Server 2022 (ランタイム同梱、24H2 より前)
     needs: changes
     if: ${{ needs.changes.outputs.windows == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-windows-legacy
+      cancel-in-progress: true
     runs-on: windows-2022
     # 最長 3.9 分。
     timeout-minutes: 20
@@ -400,6 +428,9 @@ jobs:
     name: Linux (GTK4 / libadwaita)
     needs: changes
     if: ${{ needs.changes.outputs.linux == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-linux
+      cancel-in-progress: true
     # ubuntu-latest にしない。latest は予告なく次の版へ移り、GTK の版が変わって
     # 描画のテストが落ちる (2026-11 に 24.04 の GTK 4.14 から 26.04 の 4.22 へ
     # 移った)。版を上げるときは、テストを直してからここを書き換える。
@@ -466,6 +497,9 @@ jobs:
     name: Web (wasm / DOM)
     needs: changes
     if: ${{ needs.changes.outputs.web == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-web
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     # 最長 2.6 分。
     timeout-minutes: 20
