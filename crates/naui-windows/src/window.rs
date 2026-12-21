@@ -251,6 +251,7 @@ impl Window {
             scale_root: RefCell::new(None),
             last_scale: Cell::new(0.0),
         }));
+        this.apply_app_icon();
         this.observe_size();
         this.observe_app_window();
         Ok(this)
@@ -553,7 +554,7 @@ impl Window {
         }
     }
 
-    /// Passes the minimum and the drag region again at the new scale.
+    /// Passes the minimum, the drag region and the icon again at the new scale.
     ///
     /// `XamlRoot.Changed` can arrive before the OS has finished resizing the outer
     /// frame to the new scale with `WM_DPICHANGED`. So that
@@ -571,6 +572,7 @@ impl Window {
                         let window = Window(inner);
                         window.apply_min_size();
                         window.apply_drag_area();
+                        window.apply_app_icon();
                     }
                 });
                 Ok(())
@@ -580,6 +582,14 @@ impl Window {
             // 積めなければ、その場で渡し直す。
             self.apply_min_size();
             self.apply_drag_area();
+            self.apply_app_icon();
+        }
+    }
+
+    /// Gives the window the app's icon (`Settings::icon`) in the sizes for its scale.
+    fn apply_app_icon(&self) {
+        if let (Some(hwnd), Some(dpi)) = (self.hwnd(), self.window_dpi()) {
+            crate::app_icon::apply(hwnd, dpi);
         }
     }
 

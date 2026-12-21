@@ -257,6 +257,11 @@ platform has.
       `AdwNavigationView` and Windows a `Frame`; macOS and the Web, with no
       such control, put the page in the root's place under a back button, as
       System Settings does.
+- [x] **One app icon for every platform (`Settings::icon`).** From one PNG, for the
+      running app: `applicationIconImage` on macOS, `WM_SETICON` on Windows,
+      `gdk_toplevel_set_icon_list` on Linux and `<link rel="icon">` on the Web.
+      iOS takes the icon only from the bundle. What the packages need is in
+      [The app icon](distribution/app-icon.md).
 - [ ] **Building only the `Tree` rows on screen.** `Tree` builds every item
       when it is passed, including the widgets of every `TreeRow` and items
       inside collapsed branches, while `List` and `Table` build only the rows

@@ -9,6 +9,9 @@ of the window.
 cargo run -p gallery
 ```
 
+On macOS, `cargo app -p gallery` starts it from an `.app`, so that its icon also shows in
+Activity Monitor and Mission Control.
+
 Every control on screen is a real OS (or browser) widget: `NSButton` /
 `NSTextField` on macOS, `<button>` / `<input>` on the Web.
 

@@ -37,6 +37,7 @@
 mod activation;
 mod adaptive_panes;
 mod app;
+mod app_icon;
 #[doc(hidden)]
 pub mod automation;
 mod calendar;
@@ -761,6 +762,7 @@ where
     naui_core::set_app_language(settings.language.as_deref());
     naui_core::set_app_layout_direction(settings.resolved_layout_direction());
     desktop_notifications::set_identity(&settings.app_id, &settings.name);
+    app_icon::set(settings.icon.clone());
     let _runtime = sdk::initialize()?;
     // XAML を始める前に、起動のされ方を読み、単一インスタンスなら動いている
     // プロセスへ渡す。渡したらここで終わる。
@@ -853,6 +855,14 @@ where
         });
         Ok(())
     })
+}
+
+/// Gives `icon` to the windows made from now on, as [`run`] does with
+/// `Settings::icon`. The first icon given stays for the whole process. **For
+/// automated tests only.**
+#[doc(hidden)]
+pub fn apply_icon_for_test(icon: Option<naui_core::AppIcon>) {
+    app_icon::set(icon);
 }
 
 /// The settings tests start with: never a single instance (a test left running

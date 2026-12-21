@@ -5,7 +5,7 @@
 pub use naui_core::MenuShortcut;
 pub use naui_core::{
     accept_attribute, clamp_split_position, days_in_month, default_extension, is_leap_year, media,
-    open_targets_from_args, with_default_extension, Align, Bitmap, BitmapData, Breakpoint,
+    open_targets_from_args, with_default_extension, Align, AppIcon, Bitmap, BitmapData, Breakpoint,
     ButtonRole, ChannelCloser, CloseResponse, Color, CursorShape, DatePickerMode, DateTime,
     DesktopNotification, DialogButtons, DialogResponse, DrawCommand, Error, EventResponse,
     FileEntry, FileFilter, FilePickerMode, Fit, Gradient, GradientShape, GradientStop, GridCell,

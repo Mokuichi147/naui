@@ -374,6 +374,21 @@ that shape are covered in
 - Keys pressed in a `Dialog` or `Sheet` do not reach the window's `on_key_down` or
   shortcuts. Keys pressed while an IME is composing reach no shortcut.
 
+### App icon
+
+- `Settings::icon` is the icon of the running app. What shows an app that is not
+  running (the Finder, Explorer, the Start menu, app launchers) reads the icon from
+  the package, which has to carry it as well
+  ([The app icon](distribution/app-icon.md)).
+- On macOS, Activity Monitor and Mission Control show the icon of the `.app`, so an app
+  started as a bare executable has a generic one there. A Cargo runner that wraps it is
+  described in [The app icon](distribution/app-icon.md#cargo-run-in-an-app).
+- It has no effect on iOS, nor in GNOME on Wayland, which takes the icon only from the
+  `.desktop` file named after the app ID. Other Wayland compositors need
+  `xdg-toplevel-icon` and GTK 4.20.
+- It is set once at startup and cannot be changed while the app runs, and all windows
+  share it.
+
 ### Desktop notifications
 
 - Whether a desktop notification appears depends on how the app is installed;
@@ -392,7 +407,8 @@ that shape are covered in
   buttons and no schedule.
 - A click after the app has exited reaches nothing on Linux and the Web. macOS
   and Windows start the app and hand the click to `on_activate`.
-- On Windows, naui has no setting for the icon of an app that is not packaged.
+- On Windows, the notifications of an app that is not packaged show a generic icon:
+  `Settings::icon` is not passed on to them, since Windows reads it from a file.
   The registration Windows App SDK writes for such an app (an AppUserModelID and
   a COM activator under `HKEY_CURRENT_USER\Software\Classes`), and the entries
   Windows itself keeps for the app's notifications, stay after the app exits; an
