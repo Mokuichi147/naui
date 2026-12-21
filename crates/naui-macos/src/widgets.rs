@@ -35,6 +35,7 @@ use objc2_foundation::{
     NSUInteger, NSURL,
 };
 
+use crate::layout::{TailOwner, TailOwners};
 use crate::trampoline::{ActionTarget, FieldHandlers, FieldObserver, SharedSlot, TextViewObserver};
 
 /// The common interface implemented by naui's widgets.
@@ -45,21 +46,15 @@ pub trait Widget: 'static {
     #[doc(hidden)]
     fn boxed_clone(&self) -> Box<dyn Widget>;
 
-    /// Called with the direction (`true` for vertical) when put into a `Stack`, and
-    /// again when that stack changes direction.
+    /// Called with who takes the leftover space around this widget when put into a
+    /// `Stack`, a `Group` or an `Expander`, and again when that changes. Called with the
+    /// default when taken out, so that a `Stack` moved into a `Grid` or a `Scroll`
+    /// absorbs the leftover space again, as one that was never nested does.
     ///
-    /// Used only by nested `Stack`s. To settle that the outer one absorbs leftover
-    /// space, a stack stiffens its own tail spacer when the direction is the same.
-    /// Other widgets do nothing.
+    /// Used only by `Stack`s, to settle that the outer one absorbs the leftover space,
+    /// and by the containers that pass it on to their content. Other widgets do nothing.
     #[doc(hidden)]
-    fn nested_in_stack(&self, _vertical: bool) {}
-
-    /// Called when taken out of a `Stack`, undoing [`nested_in_stack`](Self::nested_in_stack).
-    ///
-    /// A `Stack` moved into a `Grid` or a `Scroll` absorbs leftover space again, as a
-    /// stack that was never nested does.
-    #[doc(hidden)]
-    fn left_stack(&self) {}
+    fn set_tail_owners(&self, _owners: TailOwners) {}
 }
 
 macro_rules! impl_widget {
@@ -1504,9 +1499,11 @@ struct StackInner {
     /// "whether it may absorb leftover space" (strong only when nested). Made again
     /// when the orientation changes.
     tail_zero: RefCell<Retained<NSLayoutConstraint>>,
-    /// The direction of the `Stack` it is in (`true` for vertical), if any. Nested in
-    /// one of the same direction, it leaves the leftover space to the outer one.
-    parent_vertical: Cell<Option<bool>>,
+    /// Who takes the leftover space around it. Nested in a `Stack` of the same
+    /// direction, directly or through other containers, it leaves it to the outer one.
+    tail_owners: Cell<TailOwners>,
+    /// What the children were last told, so that it is passed on only when it changes.
+    children_tail_owners: Cell<TailOwners>,
     /// Its own size specification. `Fill` on the main axis lets it grow even when
     /// nested; which axis that is depends on the orientation.
     sizing: Cell<naui_core::Sizing>,
@@ -1580,14 +1577,10 @@ impl Widget for Stack {
     /// Otherwise, either the outer or the inner one growing would be an equally valid
     /// Auto Layout solution, and the inner one might grow, leaving a large gap in the
     /// middle of a section ([`crate::layout::NESTED_TAIL_PRIORITY`]).
-    fn nested_in_stack(&self, vertical: bool) {
-        self.0.parent_vertical.set(Some(vertical));
+    fn set_tail_owners(&self, owners: TailOwners) {
+        self.0.tail_owners.set(owners);
         self.update_tail_priority();
-    }
-
-    fn left_stack(&self) {
-        self.0.parent_vertical.set(None);
-        self.update_tail_priority();
+        self.pass_tail_owners();
     }
 }
 
@@ -1607,19 +1600,24 @@ impl Stack {
     /// space, and whether to fit the content on the parent's cross axis.
     fn update_tail_priority(&self) {
         let vertical = self.is_vertical();
-        let nested = self.0.parent_vertical.get() == Some(vertical);
+        let owner = self.0.tail_owners.get().along(vertical);
+        let nested = owner == TailOwner::Parent;
         let sizing = self.0.sizing.get();
         let (fill_main, fill_cross) = if vertical {
             (sizing.height.is_fill(), sizing.width.is_fill())
         } else {
             (sizing.width.is_fill(), sizing.height.is_fill())
         };
-        let hold = nested && !fill_main;
-        self.0.tail_zero.borrow().setPriority(if hold {
-            crate::layout::NESTED_TAIL_PRIORITY
-        } else {
-            crate::layout::TAIL_PRIORITY
-        });
+        self.0
+            .tail_zero
+            .borrow()
+            .setPriority(if nested && !fill_main {
+                crate::layout::NESTED_TAIL_PRIORITY
+            } else if owner == TailOwner::Outside {
+                crate::layout::INNER_TAIL_PRIORITY
+            } else {
+                crate::layout::TAIL_PRIORITY
+            });
         // 親の交差軸 (縦並びなら横) では、外側の NSStackView が子を端へ引く力と、
         // この Stack が中身へ縮む力がどちらも `Edge.Min` の 250 で同点になる。
         // 解が一つに決まらず、Fill を外しても前の幅が残ることがあったので、
@@ -1632,6 +1630,22 @@ impl Stack {
         };
         other.setActive(false);
         cross.setActive(nested && !fill_cross);
+    }
+
+    /// Decides again what the children are told about the leftover space, and tells them
+    /// if it changed.
+    fn pass_tail_owners(&self) {
+        let owners = self
+            .0
+            .tail_owners
+            .get()
+            .inside_stack(&self.0.native, self.is_vertical());
+        if self.0.children_tail_owners.replace(owners) == owners {
+            return;
+        }
+        for child in self.held_children() {
+            child.set_tail_owners(owners);
+        }
     }
 
     pub(crate) fn new(mtm: MainThreadMarker, orientation: Orientation) -> Self {
@@ -1689,17 +1703,20 @@ impl Stack {
         native.addArrangedSubview(&tail_spacer);
         // 受け皿は中身を持たないので、放っておくと何の抵抗もなく伸びる。
         // 「主軸で 0 にしたい」を弱い優先度で張っておき、入れ子になったときは
-        // `nested_in_stack` がこれを強める。
+        // `set_tail_owners` がこれを強める。
         let tail_zero =
             crate::layout::tail_zero_constraint(&tail_spacer, orientation.is_vertical());
         tail_zero.setActive(true);
         let cross_hug = crate::layout::nested_cross_hug_constraints(&native);
+        let children_tail_owners =
+            TailOwners::default().inside_stack(&native, orientation.is_vertical());
         let this = Self(Rc::new(StackInner {
             native,
             tail_spacer,
             tail_spacer_active: Cell::new(true),
             tail_zero: RefCell::new(tail_zero),
-            parent_vertical: Cell::new(None),
+            tail_owners: Cell::new(TailOwners::default()),
+            children_tail_owners: Cell::new(children_tail_owners),
             sizing: Cell::new(naui_core::Sizing::AUTO),
             cross_hug,
             align: Cell::new(Align::default()),
@@ -1853,8 +1870,8 @@ impl Stack {
         }
 
         // 子の側は、入れたときと同じ手順で新しい向きに合わせる。
+        self.pass_tail_owners();
         for child in self.held_children() {
-            child.nested_in_stack(vertical);
             self.apply_child_layout(&child.native_view());
         }
         self.update_tail();
@@ -1967,7 +1984,7 @@ impl Stack {
         let index = self.forget_moved(&view, index);
         crate::layout::prepare_child(&view);
         // 入れ子の `Stack` は、余りを吸うのを外側へ譲る。
-        child.nested_in_stack(self.is_vertical());
+        child.set_tail_owners(self.0.children_tail_owners.get());
         // 受け皿は常に末尾にいるので、子の数以下の位置はその手前になる。
         // ネイティブの並びには移っていった子がいないので、その分を詰める。
         let native_index = self.0.children.borrow()[..index]
@@ -2010,7 +2027,7 @@ impl Stack {
         }
         // 入れ子の扱いは、もう新しい親のもの。
         if held {
-            child.left_stack();
+            child.set_tail_owners(TailOwners::default());
             crate::layout::release_align_fill(&view, self.is_vertical());
         }
     }
@@ -2020,15 +2037,18 @@ impl Stack {
     /// Called from [`crate::layout::apply_sizing`] through
     /// [`crate::layout::register_container`]. The child stays in the view hierarchy.
     fn refresh_child(&self, view: &NSView) {
-        let placed = self
+        let child = self
             .0
             .children
             .borrow()
             .iter()
-            .any(|child| std::ptr::eq::<NSView>(&*child.native_view(), view));
-        if !placed {
+            .find(|child| std::ptr::eq::<NSView>(&*child.native_view(), view))
+            .map(|child| child.boxed_clone());
+        let Some(child) = child else {
             return;
-        }
+        };
+        // 子が余りを外側へ譲るかは、子の Fill で変わる。子が中身へ伝え直す。
+        child.set_tail_owners(self.0.children_tail_owners.get());
         self.apply_child_layout(view);
         self.update_tail();
         self.invalidate_natural_size();

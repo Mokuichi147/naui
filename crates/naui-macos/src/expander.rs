@@ -23,8 +23,9 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSString};
 
+use crate::layout::TailOwners;
 use crate::trampoline::{ActionTarget, ValueHandler};
-use crate::widgets::{impl_widget, Widget};
+use crate::widgets::Widget;
 
 /// The gap between the heading and the content.
 const SPACING: f64 = 6.0;
@@ -43,6 +44,8 @@ struct ExpanderInner {
     /// replaced.
     fill_constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
     expanded: Cell<bool>,
+    /// Who takes the leftover space around this, which the content is told about.
+    tail_owners: Cell<TailOwners>,
     handler: ValueHandler<bool>,
     /// AppKit targets are weak references, so they are kept alive here.
     target: RefCell<Option<Retained<ActionTarget>>>,
@@ -58,7 +61,24 @@ impl Drop for ExpanderInner {
 /// A container whose contents are shown and hidden by clicking its heading.
 #[derive(Clone)]
 pub struct Expander(Rc<ExpanderInner>);
-impl_widget!(Expander);
+crate::widgets::impl_sizing!(Expander);
+
+impl Widget for Expander {
+    fn native_view(&self) -> Retained<NSView> {
+        let view: &NSView = self.0.native.as_ref();
+        view.retain()
+    }
+
+    fn boxed_clone(&self) -> Box<dyn Widget> {
+        Box::new(self.clone())
+    }
+
+    // 余りを外側へ譲るかは、中身の `Stack` へそのまま伝える。
+    fn set_tail_owners(&self, owners: TailOwners) {
+        self.0.tail_owners.set(owners);
+        self.0.pass_tail_owners();
+    }
+}
 
 impl Expander {
     pub(crate) fn new(mtm: MainThreadMarker, text: &str) -> Self {
@@ -83,6 +103,7 @@ impl Expander {
             child: RefCell::new(None),
             fill_constraints: RefCell::new(Vec::new()),
             expanded: Cell::new(false),
+            tail_owners: Cell::new(TailOwners::default()),
             handler: ValueHandler::default(),
             target: RefCell::new(None),
         }));
@@ -152,6 +173,7 @@ impl Expander {
             if crate::layout::is_placed_in(&view, &self.0.native) {
                 self.0.native.removeArrangedSubview(&view);
                 view.removeFromSuperview();
+                previous.set_tail_owners(TailOwners::default());
             }
             // 外した中身は、たたんでいたことによる非表示を解く。
             crate::interaction::set_hidden_by_container(&view, false);
@@ -186,6 +208,7 @@ impl Expander {
 
         crate::interaction::set_hidden_by_container(&view, !self.is_expanded());
         *self.0.child.borrow_mut() = Some(child.boxed_clone());
+        self.0.pass_tail_owners();
     }
 
     /// Called with the new state every time the user expands or collapses it.
@@ -208,6 +231,22 @@ impl Expander {
 }
 
 impl ExpanderInner {
+    /// Tells the content whether the leftover space is left to a `Stack` outside, so
+    /// that a `Stack` there does not absorb it
+    /// ([`crate::layout::INNER_TAIL_PRIORITY`]).
+    fn pass_tail_owners(&self) {
+        let owners = self.tail_owners.get().inside(&self.native);
+        // 外さずに別の親へ移った中身の扱いは、もう新しい親のもの。
+        if let Some(child) = self
+            .child
+            .borrow()
+            .as_ref()
+            .filter(|child| crate::layout::is_placed_in(&child.native_view(), &self.native))
+        {
+            child.set_tail_owners(owners);
+        }
+    }
+
     /// Writes the expanded state to the native side.
     fn write_native(&self, expanded: bool) {
         self.header.setState(if expanded {

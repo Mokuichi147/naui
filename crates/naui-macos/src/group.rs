@@ -38,6 +38,7 @@ use objc2_foundation::{NSArray, NSDictionary, NSSize, NSString};
 
 use naui_core::{Orientation, Padding, Sizing};
 
+use crate::layout::TailOwners;
 use crate::widgets::{impl_widget, Widget};
 
 /// How strongly a separator keeps its 1 pt thickness. Above the default compression
@@ -155,6 +156,8 @@ struct GroupInner {
     /// the content is replaced or the padding changes.
     constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
     padding: Cell<Padding>,
+    /// Who takes the leftover space around this, which the content is told about.
+    tail_owners: Cell<TailOwners>,
 }
 
 impl Drop for GroupInner {
@@ -167,7 +170,24 @@ impl Drop for GroupInner {
 /// A frame with a heading around related controls (`NSBox` with `NSBoxPrimary`).
 #[derive(Clone)]
 pub struct Group(Rc<GroupInner>);
-impl_widget!(Group);
+crate::widgets::impl_sizing!(Group);
+
+impl Widget for Group {
+    fn native_view(&self) -> Retained<NSView> {
+        let view: &NSView = self.0.native.as_ref();
+        view.retain()
+    }
+
+    fn boxed_clone(&self) -> Box<dyn Widget> {
+        Box::new(self.clone())
+    }
+
+    // 余りを外側へ譲るかは、中身の `Stack` へそのまま伝える。
+    fn set_tail_owners(&self, owners: TailOwners) {
+        self.0.tail_owners.set(owners);
+        self.0.pass_tail_owners();
+    }
+}
 
 impl Group {
     pub(crate) fn new(mtm: MainThreadMarker, text: &str) -> Self {
@@ -190,6 +210,7 @@ impl Group {
             child: RefCell::new(None),
             constraints: RefCell::new(Vec::new()),
             padding: Cell::new(naui_core::DEFAULT_GROUP_PADDING),
+            tail_owners: Cell::new(TailOwners::default()),
         }));
         this.set_text(text);
         this.0.place_child();
@@ -246,20 +267,37 @@ impl Group {
         };
         if let Some(previous) = self.0.child.borrow_mut().take() {
             // 外さずに別の親へ移った前の中身は、新しい親から抜かない。
-            let previous = previous.native_view();
-            if crate::layout::is_placed_in(&previous, &content) {
-                previous.removeFromSuperview();
+            let view = previous.native_view();
+            if crate::layout::is_placed_in(&view, &content) {
+                view.removeFromSuperview();
+                previous.set_tail_owners(TailOwners::default());
             }
         }
         let view = child.native_view();
         crate::layout::prepare_child(&view);
         content.addSubview(&view);
         *self.0.child.borrow_mut() = Some(child.boxed_clone());
+        self.0.pass_tail_owners();
         self.0.place_child();
     }
 }
 
 impl GroupInner {
+    /// Tells the content whether the leftover space is left to a `Stack` outside, so
+    /// that a `Stack` there does not absorb it
+    /// ([`crate::layout::INNER_TAIL_PRIORITY`]).
+    fn pass_tail_owners(&self) {
+        let owners = self.tail_owners.get().inside(&self.native);
+        // 外さずに別の親へ移った中身の扱いは、もう新しい親のもの。
+        if let Some(child) = self.child.borrow().as_ref().filter(|child| {
+            self.native
+                .contentView()
+                .is_some_and(|content| crate::layout::is_placed_in(&child.native_view(), &content))
+        }) {
+            child.set_tail_owners(owners);
+        }
+    }
+
     /// Ties the content to the inside of the box, `padding` away from its edges.
     ///
     /// `start` is on the leading side, which is the right in a right-to-left
