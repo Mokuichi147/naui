@@ -662,6 +662,26 @@ fn main() {
             frame_alone_keeps_the_window_height,
         ),
         (
+            "余りは浅いほうの Stack が吸い、何段も奥の枠は伸びない",
+            deeper_stack_leaves_the_slack_to_the_nearer_one,
+        ),
+        (
+            "隣に合わせて伸びた列の中の枠が余りを吸わない",
+            stretched_column_takes_its_own_slack,
+        ),
+        (
+            "大きさか最小を付けた入れ子の Stack は、中の Stack と枠を伸ばさない",
+            sized_nested_stack_takes_its_own_slack,
+        ),
+        (
+            "大きさか最小を付けた入れ子の Stack を置いてもウィンドウの大きさが変わらない",
+            sized_nested_stack_keeps_the_window_size,
+        ),
+        (
+            "Tabs の中の Stack が余りを吸わない",
+            stack_in_tabs_does_not_take_the_slack,
+        ),
+        (
             "グリッドの Auto 行が後からの高さ変化に追従する",
             grid_auto_row_follows_later_growth,
         ),
@@ -18841,6 +18861,221 @@ fn frame_alone_keeps_the_window_height(ui: &Ui) -> Result<()> {
         assert!(
             height > 400.0,
             "{frame}: 中身が枠の内側いっぱいになること: {height}"
+        );
+    }
+    Ok(())
+}
+
+/// `size` as the fixed size, or as the minimum, along `orientation`.
+fn sized_along(orientation: Orientation, size: f64, minimum: bool) -> Sizing {
+    let sizing = Sizing::new();
+    match (orientation.is_vertical(), minimum) {
+        (true, false) => sizing.height(Length::Fixed(size)),
+        (true, true) => sizing.min_height(size),
+        (false, false) => sizing.width(Length::Fixed(size)),
+        (false, true) => sizing.min_width(size),
+    }
+}
+
+/// The size of `widget` along `orientation`.
+fn size_along(widget: &dyn Widget, orientation: Orientation) -> f64 {
+    let size = widget.native_view().frame().size;
+    if orientation.is_vertical() {
+        size.height
+    } else {
+        size.width
+    }
+}
+
+/// When a frame is larger than its content for a reason of its own (a fixed size or a
+/// minimum), the `Stack` nearest to it absorbs the difference, however deep the frames
+/// inside it are. All of them already leave the slack to the pane outside, so they have
+/// to be told apart from each other too.
+fn deeper_stack_leaves_the_slack_to_the_nearer_one(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        for outer in FRAMES {
+            for inner in FRAMES {
+                for minimum in [false, true] {
+                    // 大きさを決めた枠の中で、枠と Stack を 4 段重ねる。どの段も伸びない。
+                    let what = format!("{orientation:?} {outer} (最小 {minimum}) の中の {inner}");
+                    let mut frames: Vec<Box<dyn Widget>> = Vec::new();
+                    let mut content = two_labels(ui, orientation)?;
+                    for _ in 0..4 {
+                        let frame = framed(ui, inner, &content, Sizing::new())?;
+                        content = ui.stack(orientation)?;
+                        content.append(&*frame);
+                        frames.push(frame);
+                    }
+                    // 奥の枠から順に、同点なら勝つ側にして確かめる。
+                    let sizing = sized_along(orientation, 500.0, minimum);
+                    let sized = framed(ui, outer, &content, sizing)?;
+                    let pane = ui.stack(orientation)?;
+                    pane.append(&*sized);
+                    for (depth, frame) in frames.iter().enumerate() {
+                        win_ties(&**frame, orientation);
+                        lay_out(&pane);
+                        assert_natural(&**frame, orientation, &format!("{what} (奥から {depth})"));
+                    }
+                    let size = size_along(&*sized, orientation);
+                    assert!(
+                        (size - 500.0).abs() < 1.0,
+                        "{what}: 外の枠は決めた大きさのままであること: {size}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A column stretched to a taller neighbor in a row absorbs the difference itself: a
+/// frame inside it stays at its content's size.
+fn stretched_column_takes_its_own_slack(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        for frame in FRAMES {
+            let deep = framed(ui, frame, &two_labels(ui, orientation)?, Sizing::new())?;
+            win_ties(&*deep, orientation);
+            let column = ui.stack(orientation)?;
+            column.append(&*deep);
+            let tall = ui.label("隣")?;
+            tall.set_sizing(sized_along(orientation, 300.0, false));
+            let row = ui.stack(across(orientation))?;
+            row.append(&tall);
+            row.append(&column);
+            let pane = ui.stack(orientation)?;
+            pane.append(&row);
+            lay_out(&pane);
+            let what = format!("{orientation:?} 伸びた列の中の {frame}");
+            assert_natural(&*deep, orientation, &what);
+            let size = size_along(&column, orientation);
+            assert!(
+                (size - 300.0).abs() < 1.0,
+                "{what}: 列は隣に合わせて伸びたままであること: {size}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A nested `Stack` made larger than its content by a fixed size or a minimum absorbs
+/// the difference itself, and takes nothing more from the outer one.
+fn sized_nested_stack_takes_its_own_slack(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        for inner in [None, Some("Group"), Some("Expander")] {
+            for minimum in [false, true] {
+                for sized_after in [false, true] {
+                    let what =
+                        format!("{orientation:?} {inner:?} 最小 {minimum} あとから {sized_after}");
+                    let body = two_labels(ui, orientation)?;
+                    let child = match inner {
+                        Some(frame) => framed(ui, frame, &body, Sizing::new())?,
+                        None => Box::new(body),
+                    };
+                    let section = ui.stack(orientation)?;
+                    section.append(&*child);
+                    let pane = ui.stack(orientation)?;
+                    let sizing = sized_along(orientation, 300.0, minimum);
+                    if !sized_after {
+                        section.set_sizing(sizing);
+                    }
+                    pane.append(&section);
+                    if sized_after {
+                        lay_out(&pane);
+                        section.set_sizing(sizing);
+                    }
+                    win_ties(&*child, orientation);
+                    // 最小は「それ以上」なので、外の余りまで取らないことも確かめる。
+                    win_ties(&section, orientation);
+                    lay_out(&pane);
+                    assert_natural(&*child, orientation, &what);
+                    let size = size_along(&section, orientation);
+                    assert!(
+                        (size - 300.0).abs() < 1.0,
+                        "{what}: 決めた大きさのままであること: {size}"
+                    );
+
+                    // 指定を外すと、また中身の大きさへ戻る。
+                    section.set_sizing(Sizing::new());
+                    lay_out(&pane);
+                    assert_natural(&section, orientation, &format!("{what} を外した"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A nested `Stack` with a fixed size or a minimum neither shrinks nor grows the window
+/// it is in, though its tail spacer shrinks less strongly than that of other nested ones.
+fn sized_nested_stack_keeps_the_window_size(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        for minimum in [false, true] {
+            let window = ui.window("入れ子", 500.0, 500.0)?;
+            let section = two_labels(ui, orientation)?;
+            section.set_sizing(sized_along(orientation, 300.0, minimum));
+            let pane = ui.stack(orientation)?;
+            pane.append(&section);
+            pane.append(&ui.label("次の節")?);
+            let before = window.native_window().frame().size;
+            window.set_child(&pane);
+            window.native_window().layoutIfNeeded();
+            let after = window.native_window().frame().size;
+            let what = format!("{orientation:?} 最小 {minimum}");
+            assert_eq!(
+                (before.width, before.height),
+                (after.width, after.height),
+                "{what}: ウィンドウの大きさが変わらないこと"
+            );
+            let size = size_along(&section, orientation);
+            assert!(
+                (size - 300.0).abs() < 1.0,
+                "{what}: 決めた大きさのままであること: {size}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A `Stack` in a tab leaves the leftover space to the `Stack` the tabs are in, and
+/// absorbs it when the tabs ask for it with `Fill`.
+fn stack_in_tabs_does_not_take_the_slack(ui: &Ui) -> Result<()> {
+    let vertical = Orientation::Vertical;
+    for tabs_first in [false, true] {
+        let what = format!("Tabs を先に入れる {tabs_first}");
+        let tabs = ui.tabs()?;
+        let pane = ui.stack(vertical)?;
+        if tabs_first {
+            pane.append(&tabs);
+        }
+        let contents = [two_labels(ui, vertical)?, two_labels(ui, vertical)?];
+        for content in &contents {
+            tabs.add_tab("タブ", content);
+        }
+        if !tabs_first {
+            pane.append(&tabs);
+        }
+        pane.append(&ui.label("次の節")?);
+        win_ties(&tabs, vertical);
+        for (selected, content) in contents.iter().enumerate() {
+            tabs.set_selected(selected);
+            lay_out(&pane);
+            // NSTabView は中身に要る高さを何回かの配置をかけて求めるので、Tabs の
+            // 高さは途中の値になりうる。余りを取っていないことだけを見る。
+            assert_natural(content, vertical, &format!("{what}: {selected} 番目"));
+            let height = size_along(&tabs, vertical);
+            assert!(
+                height < 200.0,
+                "{what}: Tabs が余りを受け取らないこと: {height}"
+            );
+        }
+
+        // Fill の Tabs は余りを受け取る。
+        tabs.set_sizing(Sizing::fill());
+        lay_out(&pane);
+        let height = size_along(&tabs, vertical);
+        assert!(
+            height > 500.0,
+            "{what}: Fill なら余りを受け取ること: {height}"
         );
     }
     Ok(())
