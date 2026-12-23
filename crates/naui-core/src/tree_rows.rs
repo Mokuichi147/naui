@@ -322,10 +322,8 @@ mod tests {
         let rows: TreeRowSource<()> = TreeRowSource::default();
         rows.set_builder(|path| panic!("{path:?} を組み立てた"));
         assert_eq!(
-            SelectionMode::Multiple.normalize_paths(
-                &items,
-                &[vec![999, 99], vec![999, 100], vec![500, 1]]
-            ),
+            SelectionMode::Multiple
+                .normalize_paths(&items, &[vec![999, 99], vec![999, 100], vec![500, 1]]),
             vec![vec![500, 1], vec![999, 99]]
         );
         assert_eq!(TreeItem::count(&items), 101_000);
