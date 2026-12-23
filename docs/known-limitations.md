@@ -21,6 +21,7 @@ that shape are covered in
 | Restoring a saved window (`set_placement`) | Size, position and state | Size, position and state | Fullscreen only (the system decides the size) | Size and state | Size only (fullscreen needs a user action) |
 | Maximizing and minimizing | Possible | Possible | Not possible | Possible (minimizing cannot be detected on Wayland) | Not possible |
 | Full screen | Possible | Possible | Possible (hides the bars) | Possible | Only from within a user action |
+| What makes a window inactive (`on_active_change`) | Another window or app, a file dialog | Another window or app, a file dialog | Another window on top, leaving the app, a system alert | Another window or app, a file dialog | Another tab or app (all windows of the page together) |
 | `Sender::send` from `std::thread::spawn` | Possible | Possible | Possible | Possible | Not possible (no threads) |
 | Where dragged `List` rows will land | The rows open a gap | A line between the rows | The rows open a gap | A line in the accent color | A line in the `Highlight` system color |
 | Scrolling while dragging `List` rows near the edge | No | Yes | Yes | No | As the browser does |
@@ -339,6 +340,13 @@ that shape are covered in
   position for when the window returns to the normal state. A requested position
   takes effect when it returns to the normal state. `set_size` does the same with
   the size on Windows, macOS and Linux.
+- `on_active_change` tells which window the user is working in, not whether it can be
+  seen: a window beside another app's is inactive while that app is in use, and no
+  platform is asked whether a window is covered. A file dialog makes the window
+  inactive on Windows, macOS and Linux, where it is a window of its own (macOS's
+  `NSOpenPanel` becomes the main window; on Linux it may belong to another process,
+  the portal, so naui cannot tell it from another app). When the last window closes,
+  the app may end before `false` arrives.
 - `placement` / `set_placement` restore only the size and state on Linux, and only
   the size on the Web (the size requested with `set_size`, not the browser's;
   fullscreen is refused outside a user action). naui does not store the placement
@@ -467,6 +475,9 @@ that shape are covered in
 - `Canvas::send_pointer` and `send_wheel` make no native event: the event goes to
   `on_pointer` or `on_wheel` as given, so an outer scroll view does not scroll on
   `Continue`, and a right-click opens no context menu.
+- `Window::simulate_active` moves nothing on screen: it replaces the platform's
+  answer for that window from then on, so it does not check that the platform tells
+  about the switch.
 - `Window::request_close` does nothing on the Web, where `on_close_request` is
   never called. On macOS it goes through `performClose:`, as ⌘W does, so AppKit
   plays the alert sound when `on_close_request` keeps the window open. On Windows
@@ -658,6 +669,9 @@ that shape are covered in
   screen whose scale differs from the primary one, it differs from `position`.
   Restoring across screens with different DPI has not been checked on a real
   device.
+- `Window::is_active` follows `WM_ACTIVATE`. Whether an open `Popover` or menu, which
+  WinUI may draw in a window of its own, leaves the window active has not been checked
+  on a real device.
 - `on_file_drop` is called a moment after the drop, once
   `GetStorageItemsAsync` has read the files. Files without a path (such as the
   inside of a zip shown by Explorer) are left out. Drops onto the title bar go to
@@ -759,6 +773,8 @@ that shape are covered in
   (`Fullscreen`). `isZoomed` is decided by whether the frame matches the screen's
   work area, so it may return `Maximized` even when the user has manually enlarged
   the window to fill the screen.
+- `Window::is_active` follows AppKit's main window. Switching to another app and back
+  has not been checked on a real device.
 - Entering and leaving full screen completes after an animation, so `state` right
   after `set_state` is still the previous state. A state requested during the
   transition is applied after the animation ends.
@@ -840,6 +856,9 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
 - A `Sidebar` sits beside the content on iPad. On an iPhone, and where the window is
   narrower than about 640, UIKit shows the list and the content one at a time or hides
   the list, whatever `set_auto_collapse` says. Before iOS 26 it hides the list earlier.
+- `Window::is_active` is `true` only for the window on top while the scene is active.
+  UIKit also makes the scene inactive for what covers the app for a moment, such as a
+  system alert, so `on_active_change` may arrive while the app stays on screen.
 - `run` does not return: `UIApplicationMain` ends only with the process. Put what must
   happen at the end in the app's own callbacks.
 - `naui::ios` has no `run_for_test`, which the other backends offer: UIKit makes views
@@ -927,6 +946,9 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   window manager (Xvfb and so on), nobody responds to requests made after showing,
   and the state does not change (maximizing and full screen requested before
   showing do take effect when the window appears).
+- `Window::is_active` follows the focus the compositor or window manager gives, so
+  without a window manager (Xvfb and so on) a window may never become active. Whether
+  an open popover or menu keeps the window active has not been checked on X11.
 - `on_file_drop` passes only files with a local path. Files offered only as URIs
   (remote locations that GVFS does not mount) are left out.
 
@@ -1037,6 +1059,12 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   full screen from within a user action (a click or key press), so
   `set_state(WindowState::Fullscreen)` at startup or from a timer is refused, and
   the state does not change. Safari on iPhone has no Fullscreen API.
+- `Window::is_active` is `document.hasFocus()` of a visible page, so all the windows of
+  a page are active or inactive together. It stays `true` while the focus is in an
+  `<iframe>` (such as a naui-webview), although `window` gets `blur` then. From there
+  the browser does not tell the page that the user switched to another app:
+  `on_active_change` passes `false` only once the page is hidden (another tab, or the
+  browser minimized), while `is_active` already answers `false`.
 - `on_file_drop` receives contents, not paths. Each file's `source` is a `blob:`
   URL that stays valid until the next drop onto the same widget or window, or
   until that widget or window is dropped. A dropped folder comes with only its

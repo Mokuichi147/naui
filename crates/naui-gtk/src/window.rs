@@ -19,7 +19,8 @@ use std::rc::{Rc, Weak};
 use adw::prelude::*;
 use gtk::glib;
 use naui_core::{
-    CloseHandler, CloseResponse, Result, StateHandler, Theme, WindowPlacement, WindowState,
+    ActiveHandler, CloseHandler, CloseResponse, Result, StateHandler, Theme, WindowPlacement,
+    WindowState,
 };
 
 use crate::callback::Notifier;
@@ -81,6 +82,7 @@ pub(crate) struct WindowInner {
     fit: Cell<Option<Fit>>,
     /// A per-frame callback for refitting is attached.
     fitting: Cell<bool>,
+    on_active_change: ActiveHandler,
     on_state_change: StateHandler,
     /// Whether [`Window::show`] has ever been called. `set_state` before showing is
     /// remembered and applied when shown.
@@ -207,6 +209,7 @@ impl Window {
             was_out_of_frame: Cell::new(false),
             fit: Cell::new(None),
             fitting: Cell::new(false),
+            on_active_change: ActiveHandler::default(),
             on_state_change: StateHandler::default(),
             shown: Cell::new(false),
             initial_state: Cell::new(WindowState::Normal),
@@ -424,6 +427,25 @@ impl Window {
                 glib::Propagation::Proceed
             } else {
                 glib::Propagation::Stop
+            }
+        });
+        let weak = Rc::downgrade(&self.0);
+        self.0.native.connect_is_active_notify(move |_| {
+            if let Some(inner) = weak.upgrade() {
+                Window(inner).report_active_soon();
+            }
+        });
+        // 閉じた窓に `is-active` の変化が届くとは限らないので、出入りでも読み直す。
+        let weak = Rc::downgrade(&self.0);
+        self.0.native.connect_map(move |_| {
+            if let Some(inner) = weak.upgrade() {
+                Window(inner).report_active_soon();
+            }
+        });
+        let weak = Rc::downgrade(&self.0);
+        self.0.native.connect_unmap(move |_| {
+            if let Some(inner) = weak.upgrade() {
+                Window(inner).report_active_soon();
             }
         });
         // 中身の大きさが配られるのはレイアウトの中なので、描き終わった後に
@@ -823,6 +845,48 @@ impl Window {
     /// so on) and for [`set_state`](Self::set_state).
     pub fn on_state_change(&self, f: impl FnMut(WindowState) + 'static) {
         self.0.on_state_change.set(f);
+    }
+
+    /// Whether this is the window the user is working in: shown, and in front of the
+    /// app's other windows and of other apps.
+    ///
+    /// Reads `gtk_window_is_active`. A `Dialog` and a `Sheet` are drawn inside the
+    /// window, so it stays active under them. A file dialog is a window of its own.
+    pub fn is_active(&self) -> bool {
+        self.is_visible()
+            && self
+                .0
+                .on_active_change
+                .resolve(|| self.0.native.is_mapped() && GtkWindowExt::is_active(&self.0.native))
+    }
+
+    /// Notified when the window becomes active (`true`) or inactive (`false`). Receives
+    /// the new [`is_active`](Self::is_active).
+    ///
+    /// It arrives on the event loop's next turn, so the window may be closed from inside
+    /// it. Closing an active window notifies `false` too.
+    pub fn on_active_change(&self, f: impl FnMut(bool) + 'static) {
+        self.0.on_active_change.set(f);
+    }
+
+    /// Makes the window active or inactive whatever the platform says, from now on.
+    /// For tests and automation.
+    pub fn simulate_active(&self, active: bool) {
+        self.0.on_active_change.simulate(active);
+        self.report_active_soon();
+    }
+
+    /// Reports the activity once the main loop is idle.
+    fn report_active_soon(&self) {
+        if !self.0.on_active_change.schedule() {
+            return;
+        }
+        let weak = self.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(window) = weak.upgrade() {
+                window.0.on_active_change.report(window.is_active());
+            }
+        });
     }
 
     /// Calls `on_state_change` if the current state differs from the one last

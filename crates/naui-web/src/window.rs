@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use naui_core::{Error, Result, StateHandler, Theme, WindowPlacement, WindowState};
+use naui_core::{ActiveHandler, Error, Result, StateHandler, Theme, WindowPlacement, WindowState};
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, HtmlElement};
 
@@ -48,7 +48,10 @@ struct WindowInner {
     /// rows' heights change, the window element's height setting is re-added.
     bars_observer: RefCell<Option<web_sys::ResizeObserver>>,
     bars_callback: RefCell<Option<ObserverCallback>>,
+    on_active_change: ActiveHandler,
     on_state_change: StateHandler,
+    /// The page's `focus`, `blur` and `visibilitychange` subscriptions.
+    activity: RefCell<Vec<Listener>>,
     /// The document's `fullscreenchange` subscription. Reports entering and leaving
     /// fullscreen.
     fullscreen_change: RefCell<Option<Listener>>,
@@ -155,7 +158,9 @@ impl Window {
             min_size: Cell::new(None),
             bars_observer: RefCell::new(None),
             bars_callback: RefCell::new(None),
+            on_active_change: ActiveHandler::default(),
             on_state_change: StateHandler::default(),
+            activity: RefCell::new(Vec::new()),
             fullscreen_change: RefCell::new(None),
             wanted: Cell::new(None),
             in_flight: Cell::new(None),
@@ -164,6 +169,7 @@ impl Window {
             file_drop: Default::default(),
         }));
         this.observe_fullscreen();
+        this.observe_activity();
         this.set_title(title);
         this.observe_bars();
         this.apply_size();
@@ -240,6 +246,31 @@ impl Window {
             },
         );
         *self.0.settled.borrow_mut() = Some(settled);
+    }
+
+    /// Follows the page gaining and losing the user's attention.
+    fn observe_activity(&self) {
+        let document: &web_sys::EventTarget = self.0.document.as_ref();
+        let page = web_sys::window();
+        let page = page.as_ref().map(|page| page.as_ref());
+        let listeners = [
+            (page, "focus"),
+            (page, "blur"),
+            (Some(document), "visibilitychange"),
+        ]
+        .into_iter()
+        .filter_map(|(target, event)| {
+            let weak = Rc::downgrade(&self.0);
+            Listener::attach(target?, event, move || {
+                if let Some(inner) = weak.upgrade() {
+                    Window(inner).report_active_soon();
+                }
+            })
+            .ok()
+        })
+        .collect();
+        *self.0.activity.borrow_mut() = listeners;
+        self.report_active_soon();
     }
 
     /// Re-adds the height when the rows' heights change (from attaching or detaching,
@@ -470,6 +501,54 @@ impl Window {
     /// the user leaves fullscreen with Esc.
     pub fn on_state_change(&self, f: impl FnMut(WindowState) + 'static) {
         self.0.on_state_change.set(f);
+    }
+
+    /// Whether this is the window the user is working in: shown, and in front of the
+    /// app's other windows and of other apps.
+    ///
+    /// The browser's window and tab decide: the page is visible and
+    /// `document.hasFocus()`, which stays `true` while the focus is in an `<iframe>` of
+    /// the page. Every window shown on the page is active along with it.
+    pub fn is_active(&self) -> bool {
+        self.is_visible()
+            && self.0.on_active_change.resolve(|| {
+                !self.0.document.hidden() && self.0.document.has_focus().unwrap_or(false)
+            })
+    }
+
+    /// Notified when the window becomes active (`true`) or inactive (`false`). Receives
+    /// the new [`is_active`](Self::is_active).
+    ///
+    /// It arrives on the event loop's next turn, so the window may be closed from inside
+    /// it. Closing an active window notifies `false` too.
+    ///
+    /// While the focus is in an `<iframe>`, the browser does not tell the page that the
+    /// user switched to another app, so `false` then arrives only when the page is
+    /// hidden (another tab, or the browser minimized).
+    pub fn on_active_change(&self, f: impl FnMut(bool) + 'static) {
+        self.0.on_active_change.set(f);
+    }
+
+    /// Makes the window active or inactive whatever the platform says, from now on.
+    /// For tests and automation.
+    pub fn simulate_active(&self, active: bool) {
+        self.0.on_active_change.simulate(active);
+        self.report_active_soon();
+    }
+
+    /// Reports the activity in a task of its own. While `blur` is being dispatched, the
+    /// focus has not arrived in the `<iframe>` it is moving to.
+    fn report_active_soon(&self) {
+        if !self.0.on_active_change.schedule() {
+            return;
+        }
+        let weak = self.downgrade();
+        let report = move || {
+            if let Some(window) = weak.upgrade() {
+                window.0.on_active_change.report(window.is_active());
+            }
+        };
+        crate::main_thread::next_task(report);
     }
 
     /// Whether the user can resize it. Returns the value requested with
@@ -769,6 +848,7 @@ impl Window {
     pub fn show(&self) {
         // 中身を縦に積む flex コンテナへ戻す (`none` からの復帰)。
         let _ = self.0.element.style().set_property("display", "flex");
+        self.report_active_soon();
     }
 
     pub fn close(&self) {
@@ -780,6 +860,7 @@ impl Window {
         // top layer にあるポップオーバーは、ウィンドウを隠しても残る。
         crate::popover::dismiss_within(self.0.element.as_ref());
         let _ = self.0.element.style().set_property("display", "none");
+        self.report_active_soon();
     }
 
     pub fn is_visible(&self) -> bool {

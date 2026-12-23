@@ -828,9 +828,15 @@ define_class!(
             }
         }
 
+        #[unsafe(method(sceneDidBecomeActive:))]
+        fn scene_did_become_active(&self, _scene: &UIScene) {
+            window::set_scene_active(true);
+        }
+
         #[unsafe(method(sceneWillResignActive:))]
         fn scene_will_resign_active(&self, _scene: &UIScene) {
             crate::keys::forget_presses();
+            window::set_scene_active(false);
         }
 
         #[unsafe(method(sceneDidEnterBackground:))]

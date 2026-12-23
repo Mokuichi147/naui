@@ -136,7 +136,8 @@ pub use tree::TreeItem;
 pub use ui_text::{app_language, set_app_language, set_ui_languages, ui_strings, UiStrings};
 pub use weak::WeakWidget;
 pub use window::{
-    is_on_screen, CloseHandler, CloseResponse, StateHandler, WindowPlacement, WindowState,
+    is_on_screen, ActiveHandler, ChangeHandler, CloseHandler, CloseResponse, StateHandler,
+    WindowPlacement, WindowState,
 };
 
 use std::fmt;

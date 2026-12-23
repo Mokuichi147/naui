@@ -213,53 +213,65 @@ pub fn is_on_screen(position: (f64, f64), width: f64, screens: &[crate::Rect]) -
 
 /// The `on_state_change` handler and the state last reported. Shared by all
 /// backends.
+pub type StateHandler = ChangeHandler<WindowState>;
+
+/// The handler for a value that changes, and the value last reported. Shared by all
+/// backends.
 ///
 /// Native notifications can arrive several times for one change (a size change and
 /// a state change arriving separately, for example), so the handler is called only
-/// when the state differs from the one last reported. The closure is taken out
+/// when the value differs from the one last reported. The closure is taken out
 /// while it is called, so you may operate on the same window from inside the
 /// notification.
 ///
-/// When the state changes again inside the notification (by calling `set_state`
+/// When the value changes again inside the notification (by calling `set_state`
 /// from it, for example), it is not reported on the spot but remembered, and the
-/// final state is reported after the handler returns. If it has returned to the
-/// original state by then, nothing is reported.
-#[derive(Default)]
-pub struct StateHandler {
-    /// The state last received.
-    last: std::cell::Cell<WindowState>,
-    /// The state last passed to the handler (or set by `reset`).
-    delivered: std::cell::Cell<WindowState>,
+/// final value is reported after the handler returns. If it has returned to the
+/// original value by then, nothing is reported.
+pub struct ChangeHandler<T> {
+    /// The value last received.
+    last: std::cell::Cell<T>,
+    /// The value last passed to the handler (or set by `reset`).
+    delivered: std::cell::Cell<T>,
     /// In the middle of calling the handler.
     notifying: std::cell::Cell<bool>,
-    callback: std::cell::RefCell<crate::Slot<StateCallback>>,
+    callback: std::cell::RefCell<crate::Slot<dyn FnMut(T)>>,
 }
 
-type StateCallback = dyn FnMut(WindowState);
+impl<T: Default> Default for ChangeHandler<T> {
+    fn default() -> Self {
+        Self {
+            last: Default::default(),
+            delivered: Default::default(),
+            notifying: Default::default(),
+            callback: Default::default(),
+        }
+    }
+}
 
-impl StateHandler {
-    pub fn set(&self, f: impl FnMut(WindowState) + 'static) {
+impl<T: Copy + PartialEq> ChangeHandler<T> {
+    pub fn set(&self, f: impl FnMut(T) + 'static) {
         *self.callback.borrow_mut() = Some(Box::new(f));
     }
 
-    /// The state last received.
-    pub fn last(&self) -> WindowState {
+    /// The value last received.
+    pub fn last(&self) -> T {
         self.last.get()
     }
 
-    /// Records the current state without reporting it (the state before showing, for
+    /// Records the current value without reporting it (the state before showing, for
     /// example).
-    pub fn reset(&self, state: WindowState) {
-        self.last.set(state);
-        self.delivered.set(state);
+    pub fn reset(&self, value: T) {
+        self.last.set(value);
+        self.delivered.set(value);
     }
 
-    /// Calls the handler if `state` differs from what was last reported.
+    /// Calls the handler if `value` differs from what was last reported.
     ///
-    /// When called from inside the handler, it only records the state and reports it
+    /// When called from inside the handler, it only records the value and reports it
     /// after the outer call returns from the handler.
-    pub fn update(&self, state: WindowState) {
-        self.last.set(state);
+    pub fn update(&self, value: T) {
+        self.last.set(value);
         if self.notifying.replace(true) {
             return;
         }
@@ -283,6 +295,53 @@ impl StateHandler {
                 *slot = Some(f);
             }
         }
+    }
+}
+
+/// The `on_active_change` handler. Shared by all backends.
+///
+/// Native notifications come in the middle of the platform's own work, and moving
+/// between an app's windows takes the activity from one before giving it to the
+/// other. So a backend answers each of them by asking [`schedule`](Self::schedule),
+/// and calls [`report`](Self::report) with what it reads on the event loop's next
+/// turn. What was gained and lost again in between is not reported, and the app may
+/// close the window from inside the notification.
+///
+/// A window starts out inactive.
+#[derive(Default)]
+pub struct ActiveHandler {
+    change: ChangeHandler<bool>,
+    /// A report is already waiting for the next turn.
+    scheduled: std::cell::Cell<bool>,
+    /// What a test said instead of the platform.
+    simulated: std::cell::Cell<Option<bool>>,
+}
+
+impl ActiveHandler {
+    pub fn set(&self, f: impl FnMut(bool) + 'static) {
+        self.change.set(f);
+    }
+
+    /// Whether to post a report for the next turn. `false` while one is waiting.
+    pub fn schedule(&self) -> bool {
+        !self.scheduled.replace(true)
+    }
+
+    /// The scheduled report has come round. Calls the handler if `active` (as
+    /// [`resolve`](Self::resolve) returned it) differs from what was last reported.
+    pub fn report(&self, active: bool) {
+        self.scheduled.set(false);
+        self.change.update(active);
+    }
+
+    /// From now on the window is `active` whatever the platform says, for tests.
+    pub fn simulate(&self, active: bool) {
+        self.simulated.set(Some(active));
+    }
+
+    /// Whether the window is active: what a test said, or else `native`.
+    pub fn resolve(&self, native: impl FnOnce() -> bool) -> bool {
+        self.simulated.get().unwrap_or_else(native)
     }
 }
 
@@ -401,6 +460,66 @@ mod tests {
         });
         handler.update(WindowState::Normal);
         assert_eq!(seen.borrow().as_slice(), [WindowState::Normal]);
+    }
+
+    /// Several native notifications make one report, of what holds when it comes round.
+    #[test]
+    fn activity_is_reported_once_per_change() {
+        let handler = ActiveHandler::default();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        handler.set({
+            let seen = seen.clone();
+            move |active| seen.borrow_mut().push(active)
+        });
+        assert!(handler.schedule());
+        assert!(!handler.schedule(), "待っている間は積まない");
+        handler.report(true);
+        assert!(handler.schedule(), "届いたら、また積める");
+        handler.report(true);
+        assert_eq!(*seen.borrow(), [true], "同じ値は重ねない");
+        assert!(handler.schedule());
+        handler.report(false);
+        assert_eq!(*seen.borrow(), [true, false]);
+    }
+
+    /// A window starts out inactive, so an inactive one reports nothing.
+    #[test]
+    fn activity_starts_inactive() {
+        let handler = ActiveHandler::default();
+        handler.set(|_| panic!("変わっていない"));
+        handler.report(false);
+    }
+
+    /// Closing the window inside the notification asks for another report, which is
+    /// not lost.
+    #[test]
+    fn activity_can_change_inside_the_callback() {
+        let handler = Rc::new(ActiveHandler::default());
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        handler.set({
+            let seen = seen.clone();
+            let handler = Rc::downgrade(&handler);
+            move |active| {
+                seen.borrow_mut().push(active);
+                if active {
+                    assert!(handler.upgrade().unwrap().schedule());
+                }
+            }
+        });
+        assert!(handler.schedule());
+        handler.report(true);
+        handler.report(false);
+        assert_eq!(*seen.borrow(), [true, false]);
+    }
+
+    #[test]
+    fn a_test_speaks_for_the_platform() {
+        let handler = ActiveHandler::default();
+        assert!(handler.resolve(|| true));
+        handler.simulate(false);
+        assert!(!handler.resolve(|| true));
+        handler.simulate(true);
+        assert!(handler.resolve(|| false));
     }
 
     #[test]
