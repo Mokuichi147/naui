@@ -8940,6 +8940,9 @@ fn list_reorder_by_a_real_drag(ui: &Ui) -> Result<()> {
     })
 }
 
+/// The rows and the gap of each drop on a list.
+type RowDrops = Rc<RefCell<Vec<(Vec<usize>, usize)>>>;
+
 /// `set_row_drag` gives the rows data, which goes to `on_row_drop` of another list or
 /// `on_drop` of the nearest widget that accepts it. The rows stay where they are.
 fn rows_are_dropped_on_other_widgets(ui: &Ui) -> Result<()> {
@@ -8973,7 +8976,7 @@ fn rows_are_dropped_on_other_widgets(ui: &Ui) -> Result<()> {
     assert_eq!(data.get::<Vec<usize>>(), Some(&vec![0]));
 
     assert!(!to.drop_data_at(&data, 1), "受け口が無ければ断る");
-    let drops: Rc<RefCell<Vec<(Vec<usize>, usize)>>> = Rc::default();
+    let drops: RowDrops = Rc::default();
     to.on_row_drop(|_, gap| gap > 0, {
         let drops = drops.clone();
         move |data, gap| {
@@ -9004,6 +9007,7 @@ fn rows_are_dropped_on_other_widgets(ui: &Ui) -> Result<()> {
 /// The texts of the items the `TreeView` shows, collapsed branches left out.
 fn tree_view_texts(tree: &naui_windows::Tree) -> Vec<String> {
     use naui_winui3::Microsoft::UI::Xaml::Controls::TreeViewNode;
+    use windows_collections::IVector;
 
     fn collect(nodes: &IVector<TreeViewNode>, texts: &mut Vec<String>) {
         for index in 0..nodes.Size().expect("Size") {
@@ -9113,7 +9117,7 @@ fn rows_with_data_by_a_real_drag(ui: &Ui) -> Result<()> {
             let moves = moves.clone();
             move |moved| moves.borrow_mut().push(moved.clone())
         });
-        let drops: Rc<RefCell<Vec<(Vec<usize>, usize)>>> = Rc::default();
+        let drops: RowDrops = Rc::default();
         list.on_row_drop(|_, _| true, {
             let drops = drops.clone();
             move |data, gap| {
