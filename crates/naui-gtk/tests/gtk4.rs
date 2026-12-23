@@ -670,6 +670,10 @@ fn main() {
             split_view_minimums_reach_the_panes,
         ),
         ("ウィンドウを設定して閉じられる", window_lifecycle),
+        (
+            "アプリのアイコンを大きさごとに窓へ渡し、GTK が警告しない",
+            app_icon_goes_to_the_windows,
+        ),
         ("ウィンドウにヘッダーバーが付く", window_has_a_header_bar),
         ("ナビバーの選択がネイティブと往復する", navbar_selection),
         (
@@ -6161,6 +6165,37 @@ fn split_view_minimums_reach_the_panes(ui: &Ui) -> Result<()> {
         "start 側の最小より内側へは行かない"
     );
     assert!(log.borrow().is_empty(), "押し戻しは通知しないこと");
+    Ok(())
+}
+
+/// `Settings::icon` is scaled to the sizes a window's icon is shown at, and windows
+/// take them when they are shown. GDK has no way to read them back.
+fn app_icon_goes_to_the_windows(ui: &Ui) -> Result<()> {
+    let icon = |size: u32| {
+        let pixels = vec![200; (size * size * 4) as usize];
+        naui_core::AppIcon::from_png(&naui_core::media::encode_png(size, size, &pixels)?)
+    };
+    assert_eq!(
+        naui_gtk::apply_icon_for_test(Some(&icon(300)?)),
+        [16, 24, 32, 48, 64, 128, 256]
+    );
+    assert_eq!(
+        naui_gtk::apply_icon_for_test(Some(&icon(40)?)),
+        [16, 24, 32, 40],
+        "元より大きくはしない"
+    );
+    let window = ui.window("icon", 320.0, 200.0)?;
+    let ((), log) = watch_log(|| {
+        window.show();
+        pump();
+    });
+    window.close();
+    assert!(naui_gtk::apply_icon_for_test(None).is_empty());
+    let warnings: Vec<&LogEntry> = log
+        .iter()
+        .filter(|entry| entry.level != glib::LogLevel::Debug)
+        .collect();
+    assert!(warnings.is_empty(), "GTK4 が警告しない: {warnings:?}");
     Ok(())
 }
 

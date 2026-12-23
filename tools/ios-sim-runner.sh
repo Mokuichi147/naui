@@ -97,15 +97,50 @@ done
 # 始まっていないので、そのときに限って起動し直す。始まってから落ちたものは
 # 繰り返さない。
 log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+started=$(mktemp)
+trap 'rm -f "$log" "$started"' EXIT
+
+# 集計を出さずにアプリが消えたときに、理由の手がかりを出す。simctl launch は
+# クラッシュもシステムによる終了も伝えないので、テストの出力だけでは見分けられない。
+explain_disappearance() {
+    echo "ios-sim-runner: 集計の前にアプリが消えました。システムの記録:" >&2
+    # simctl launch は、アプリが終わると「<アプリの ID>: <pid>」を出す。同じ ID の
+    # ほかのテストの記録と混ざらないよう、pid で絞る。
+    pid=$(tr -d '\r' <"$log" | sed -n "s/.*$id: \([0-9][0-9]*\)\$/\1/p" | tail -1)
+    reason=$(xcrun simctl spawn "$device" log show --last 2m --style compact --predicate \
+        "process == 'runningboardd' AND eventMessage CONTAINS '[app<$id(' AND eventMessage CONTAINS '>:$pid]'" 2>/dev/null |
+        grep -E 'Terminating with context|that process \[app<.* exited with context' | tail -4) || true
+    printf '%s\n' "${reason:-(見つかりません)}" >&2
+    case "$reason" in
+        *domain:signal*) ;;
+        *) return 0 ;;
+    esac
+    # クラッシュの記録は Mac 側に、30 秒ほど遅れて書かれる。
+    waited=0
+    while [ "$waited" -lt 60 ]; do
+        report=$(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 \
+            -name "$name-*.ips" -newer "$started" 2>/dev/null | head -1)
+        if [ -n "$report" ]; then
+            echo "ios-sim-runner: クラッシュの記録 $report" >&2
+            cat "$report" >&2
+            echo >&2
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    echo "ios-sim-runner: クラッシュの記録は見つかりませんでした" >&2
+}
 attempts=3
 attempt=1
 while :; do
+    touch "$started"
     xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" "$@" | tee "$log"
     if grep -q '^test result: ok' "$log"; then
         exit 0
     fi
     if grep -Eq '^test result:|^running [0-9]+ tests?' "$log"; then
+        grep -q '^test result:' "$log" || explain_disappearance
         echo "ios-sim-runner: テストが失敗したか、途中で終わりました" >&2
         exit 1
     fi

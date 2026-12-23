@@ -47,9 +47,9 @@ pub trait Widget: 'static {
     fn boxed_clone(&self) -> Box<dyn Widget>;
 
     /// Called with who takes the leftover space around this widget when put into a
-    /// `Stack`, a `Group` or an `Expander`, and again when that changes. Called with the
-    /// default when taken out, so that a `Stack` moved into a `Grid` or a `Scroll`
-    /// absorbs the leftover space again, as one that was never nested does.
+    /// `Stack`, a `Group`, an `Expander` or `Tabs`, and again when that changes. Called
+    /// with the default when taken out, so that a `Stack` moved into a `Grid` or a
+    /// `Scroll` absorbs the leftover space again, as one that was never nested does.
     ///
     /// Used only by `Stack`s, to settle that the outer one absorbs the leftover space,
     /// and by the containers that pass it on to their content. Other widgets do nothing.
@@ -1629,23 +1629,18 @@ impl Stack {
     fn update_tail_priority(&self) {
         let vertical = self.is_vertical();
         let owner = self.0.tail_owners.get().along(vertical);
-        let nested = owner == TailOwner::Parent;
+        let nested = matches!(owner, TailOwner::Parent(_));
         let sizing = self.0.sizing.get();
-        let (fill_main, fill_cross) = if vertical {
-            (sizing.height.is_fill(), sizing.width.is_fill())
+        let (main, fill_cross, min_main) = if vertical {
+            (sizing.height, sizing.width.is_fill(), sizing.min_height)
         } else {
-            (sizing.width.is_fill(), sizing.height.is_fill())
+            (sizing.width, sizing.height.is_fill(), sizing.min_width)
         };
+        let sized = main.fixed_value().is_some() || min_main.is_some();
         self.0
             .tail_zero
             .borrow()
-            .setPriority(if nested && !fill_main {
-                crate::layout::NESTED_TAIL_PRIORITY
-            } else if owner == TailOwner::Outside {
-                crate::layout::INNER_TAIL_PRIORITY
-            } else {
-                crate::layout::TAIL_PRIORITY
-            });
+            .setPriority(owner.tail_priority(main.is_fill(), sized));
         // 親の交差軸 (縦並びなら横) では、外側の NSStackView が子を端へ引く力と、
         // この Stack が中身へ縮む力がどちらも `Edge.Min` の 250 で同点になる。
         // 解が一つに決まらず、Fill を外しても前の幅が残ることがあったので、

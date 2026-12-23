@@ -697,6 +697,9 @@ where
     let document = document()?;
     document.set_title(&settings.name);
     apply_theme(&document, settings.theme)?;
+    if let Some(icon) = &settings.icon {
+        apply_icon(icon);
+    }
     naui_core::set_app_language(settings.language.as_deref());
     apply_language(settings.language.as_deref());
     let direction = settings.resolved_layout_direction();
@@ -741,6 +744,37 @@ pub(crate) fn is_rtl() -> bool {
         .flatten()
         .and_then(|style| style.get_property_value("direction").ok())
         .is_some_and(|direction| direction == "rtl")
+}
+
+/// Shows `icon` in the browser's tab with a `<link rel="icon">`, unless the page has
+/// one of its own. Public for tests.
+#[doc(hidden)]
+pub fn apply_icon(icon: &naui_core::AppIcon) {
+    const OWN: &str = "data-naui-app-icon";
+
+    let (Some(window), Ok(document)) = (web_sys::window(), document()) else {
+        return;
+    };
+    let link = match document.query_selector("link[rel~='icon' i]") {
+        Ok(Some(link)) if link.has_attribute(OWN) => link,
+        Ok(None) => {
+            let (Some(head), Ok(link)) = (document.head(), document.create_element("link")) else {
+                return;
+            };
+            let _ = link.set_attribute("rel", "icon");
+            let _ = link.set_attribute("type", "image/png");
+            let _ = link.set_attribute(OWN, "");
+            let _ = head.append_child(&link);
+            link
+        }
+        // ページが自分のアイコンを持っている。
+        _ => return,
+    };
+    // `btoa` は 1 文字を 1 バイトとして読む。
+    let binary: String = icon.png().iter().copied().map(char::from).collect();
+    if let Ok(base64) = window.btoa(&binary) {
+        let _ = link.set_attribute("href", &format!("data:image/png;base64,{base64}"));
+    }
 }
 
 /// Writes the app's language to `lang` on `<html>`, which the browser uses to choose

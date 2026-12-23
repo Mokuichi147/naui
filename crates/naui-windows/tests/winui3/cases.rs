@@ -894,6 +894,10 @@ const CASES: &[Case] = &[
         "右から左ではツリーの閉じた枝の山形が左を向き、開いた枝は下向きのまま",
         tree_chevrons_point_along_a_right_to_left_layout,
     ),
+    (
+        "アプリのアイコンが、大小それぞれ窓に付く (WM_GETICON)",
+        app_icon_goes_to_the_windows,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -5731,6 +5735,49 @@ fn windows_are_per_monitor_v2_dpi_aware(ui: &Ui) -> Result<()> {
     if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);
     }
+    Ok(())
+}
+
+/// `Settings::icon` is given to windows made after it, in the small and large sizes of
+/// the window's scale. Windows without an app icon are sent none.
+fn app_icon_goes_to_the_windows(ui: &Ui) -> Result<()> {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, ICON_BIG, ICON_SMALL, WM_GETICON};
+
+    let icons = |title: &str| -> Result<[isize; 2]> {
+        let window = ui.window(title, 320.0, 240.0)?;
+        let native = window
+            .native_window()
+            .cast::<naui_winui3::IWindowNative>()
+            .expect("IWindowNative");
+        // SAFETY: HWND は window が閉じるまで有効で、UI スレッドから尋ねるだけ。
+        let icons = unsafe {
+            let hwnd = native.WindowHandle().expect("HWND");
+            [ICON_SMALL, ICON_BIG].map(|kind| {
+                SendMessageW(
+                    hwnd,
+                    WM_GETICON,
+                    Some(WPARAM(kind as usize)),
+                    Some(LPARAM(0)),
+                )
+                .0
+            })
+        };
+        window.close();
+        Ok(icons)
+    };
+
+    let before = icons("アイコンなし")?;
+    let png = naui_core::media::encode_png(64, 64, &[200; 64 * 64 * 4])?;
+    naui_windows::apply_icon_for_test(Some(naui_core::AppIcon::from_png(&png)?));
+    let given = icons("アイコンあり")?;
+    let again = icons("2 つ目の窓")?;
+    naui_windows::apply_icon_for_test(None);
+
+    assert!(given.iter().all(|icon| *icon != 0), "{given:?}");
+    assert_ne!(given[0], given[1], "大きさごとに別のアイコン");
+    assert_ne!(given, before, "既定のアイコンではない");
+    assert_eq!(given, again, "どの窓も同じアイコンを使い回す");
     Ok(())
 }
 

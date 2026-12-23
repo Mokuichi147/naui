@@ -142,6 +142,7 @@
 #![deny(unsafe_code)]
 
 mod adaptive_panes;
+mod app_icon;
 mod bin;
 mod calendar;
 mod callback;
@@ -942,6 +943,13 @@ pub fn apply_layout_direction(direction: Option<LayoutDirection>) {
     });
 }
 
+/// Gives `icon` to the windows made from now on, as [`run`] does with
+/// `Settings::icon`, and returns the sizes they get. **For automated tests only.**
+#[doc(hidden)]
+pub fn apply_icon_for_test(icon: Option<&naui_core::AppIcon>) -> Vec<i32> {
+    app_icon::set(icon)
+}
+
 /// Starts the app and builds the UI inside `build`.
 ///
 /// `build` is called exactly once, inside the `GtkApplication`'s `activate`. This
@@ -1016,6 +1024,7 @@ where
     }
 
     let theme = settings.theme;
+    let icon = settings.icon.clone();
     let direction = settings.resolved_layout_direction();
     naui_core::set_app_layout_direction(direction);
     let failure: Rc<RefCell<Option<Error>>> = Rc::new(RefCell::new(None));
@@ -1036,6 +1045,9 @@ where
             let build = build.borrow_mut().take()?;
             apply_theme(theme);
             apply_layout_direction(direction);
+            if let Some(icon) = &icon {
+                app_icon::apply(app, icon);
+            }
             let ui = Ui::new(app.clone(), theme);
             // コマンドラインのファイルは、アプリが on_open を置くまで待たせる。
             ui.0.open_requests.open(targets.take());
