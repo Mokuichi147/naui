@@ -2,7 +2,8 @@
 //!
 //! GTK4's `GtkTreeExpander` can only be used together with `GtkListView` +
 //! `GtkTreeListModel`, and `GtkTreeView` was deprecated in 4.10. So naui builds it
-//! on the same `GtkListBox` as `List`.
+//! on the same `GtkListBox` as `List`, which is also the widget apps reach through
+//! [`Widget::native_widget`].
 //!
 //! | Part | Built from |
 //! | --- | --- |
@@ -10,11 +11,17 @@
 //! | Indentation | Left margin of the row's content |
 //! | Expand/collapse | A `GtkButton` at the left end of the row (`pan-end` / `pan-down` icons) |
 //!
-//! Rows are **built in advance for every item**, and expanding or collapsing only
-//! toggles visibility (`set_visible`). The clicked expander button itself is never
-//! destroyed by a rebuild, so rows need not be discarded in the middle of a signal.
+//! **Only the rows on screen are built.** Items inside collapsed branches have no row,
+//! and with more than [`ROW_WINDOW_THRESHOLD`](naui_core::ROW_WINDOW_THRESHOLD) visible
+//! items neither do those scrolled away: two spacers around the `GtkListBox` carry their
+//! height, as in `List`. Expanding, collapsing and scrolling add and remove rows and leave
+//! the others as they are, so the clicked expander button itself is never destroyed in
+//! the middle of its signal.
+//!
 //! Selection, keyboard navigation and scrolling are done by `GtkListBox` and
-//! `GtkScrolledWindow` (GTK4 skips invisible rows).
+//! `GtkScrolledWindow` among the rows that are built. The selection itself is remembered
+//! here by path, and the keys that go beyond the built rows (Page Up / Down, Home, End,
+//! Ctrl + A) are handled as in `List`.
 //!
 //! Items made from widgets ([`TreeRow`]) follow the same rules as `List` rows
 //! ([`crate::handover`]): the tree takes each widget when it is handed over, and a new
@@ -28,7 +35,10 @@ use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
-use naui_core::{SelectionMode, Sizing, TreeItem};
+use naui_core::{
+    keeps_row_window, merge_hidden_paths, row_window, Result, RowWindow, SelectionGesture,
+    SelectionMode, Sizing, TreeItem, TreeRowSource, VisibleItems, ROW_WINDOW_OVERSCAN,
+};
 
 use crate::bin::{Placement, SizeBin};
 use crate::callback::{ExpandNotifier, SelectionNotifier};
@@ -51,7 +61,7 @@ const ICON_EXPANDED: &str = "pan-down-symbolic";
 const CELL_CLASS: &str = "naui-tree-cell";
 
 /// The widgets of items made from [`TreeRow`]s, by path.
-type Contents = HashMap<Vec<usize>, Box<dyn Widget>>;
+type Contents = HashMap<Vec<usize>, Rc<dyn Widget>>;
 
 /// One item to put in a tree, with a widget as its content.
 ///
@@ -155,33 +165,61 @@ impl TreeRow {
     fn collect(rows: &[TreeRow], path: &mut Vec<usize>, out: &mut Contents) {
         for (index, row) in rows.iter().enumerate() {
             path.push(index);
-            out.insert(path.clone(), row.content.boxed_clone());
+            out.insert(path.clone(), Rc::from(row.content.boxed_clone()));
             TreeRow::collect(&row.children, path, out);
             path.pop();
         }
     }
 }
 
+/// A row in the `GtkListBox`.
+struct BuiltRow {
+    path: Vec<usize>,
+    row: gtk::ListBoxRow,
+    /// The expander button. Leaf rows have none. Used to swap icons.
+    twisty: Option<gtk::Button>,
+    /// The widget shown in the row. A built one lives as long as its row.
+    _content: Option<Rc<dyn Widget>>,
+}
+
 struct TreeInner {
     native: gtk::ListBox,
     /// `GtkListBox` does not scroll by itself, so it is placed in a scroll area.
-    _scroller: gtk::ScrolledWindow,
+    scroller: gtk::ScrolledWindow,
+    /// Fill in for the rows before and after the built ones.
+    top_spacer: gtk::Box,
+    bottom_spacer: gtk::Box,
     bin: SizeBin,
     items: RefCell<Vec<TreeItem>>,
-    /// The widgets of items made from [`TreeRow`]s, by path. Empty for text items.
-    contents: RefCell<Contents>,
+    /// Where the content of the rows comes from: the items' text or widgets.
+    rows: TreeRowSource<Rc<dyn Widget>>,
     /// The mark this tree leaves on the widgets it takes ([`crate::handover`]).
     owner: Owner,
-    /// The paths of the items made into rows. Depth-first (parents first), in the same
-    /// order as the `GtkListBox` rows. Invisible rows stay here too.
-    rows: RefCell<Vec<Vec<usize>>>,
-    /// The expander buttons placed in rows. Leaf rows have none. Used to swap icons.
-    twisties: RefCell<Vec<Option<gtk::Button>>>,
+    /// The items whose ancestors are all expanded, that is, those that have a row.
+    shown: RefCell<Rc<VisibleItems>>,
+    /// The range of `shown` that is built. With many rows, only those around the screen.
+    window: Cell<RowWindow>,
+    /// The rows in the `GtkListBox`, in the same order.
+    built: RefCell<Vec<BuiltRow>>,
+    /// Whether rows are being built right now. Prevents nested rebuilds.
+    rebuilding: Cell<bool>,
+    /// Whether moving the window waits for the next frame ([`Tree::queue_window_update`]).
+    window_update_queued: Cell<bool>,
+    /// How the selection was changed (modifier keys), as inferred from the last input.
+    gesture: Cell<SelectionGesture>,
+    /// The anchor of a Shift range selection. `GtkListBox` remembers it as a row, so it
+    /// forgets it when the row is removed.
+    anchor: RefCell<Option<Vec<usize>>>,
+    /// The height of one row (logical pixels), measured from the built rows.
+    row_height: Cell<f64>,
+    /// Whether `row_height` is from rows that are gone, so the next measurement replaces
+    /// it instead of only growing it.
+    row_height_stale: Cell<bool>,
     /// The items remembered as expanded. Those inside collapsed branches remain too.
     expanded: RefCell<HashSet<Vec<usize>>>,
     /// The selected items, normalized ([`SelectionMode::normalize_paths`]). Those
-    /// inside collapsed branches remain too (their rows stay selected while
-    /// invisible).
+    /// inside collapsed branches and off screen remain too, so this is the source of
+    /// truth, not the `GtkListBox`.
     selected: RefCell<Vec<Vec<usize>>>,
     mode: Cell<SelectionMode>,
     on_select: SelectionNotifier,
@@ -208,18 +246,38 @@ impl Tree {
         let scroller = gtk::ScrolledWindow::new();
         scroller.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
         scroller.set_has_frame(true);
-        scroller.set_child(Some(&native));
+        // 詰め物は一覧の外に置く (`List` と同じ)。行として入れると、キーボード操作や
+        // 行の番号に混ざってしまう。
+        let top_spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let bottom_spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&top_spacer);
+        // 行が少ないときも、一覧の背景を枠いっぱいに出す。広がりは枠の外へ伝えない。
+        native.set_vexpand(true);
+        content.set_vexpand(false);
+        content.append(&native);
+        content.append(&bottom_spacer);
+        scroller.set_child(Some(&content));
 
         let bin = SizeBin::wrap(&scroller);
         let inner = Rc::new(TreeInner {
             native,
-            _scroller: scroller,
+            scroller,
+            top_spacer,
+            bottom_spacer,
             bin,
             items: RefCell::new(Vec::new()),
-            contents: RefCell::new(Contents::new()),
+            rows: TreeRowSource::default(),
             owner: Owner::new(),
-            rows: RefCell::new(Vec::new()),
-            twisties: RefCell::new(Vec::new()),
+            shown: RefCell::default(),
+            window: Cell::new(RowWindow::default()),
+            built: RefCell::new(Vec::new()),
+            rebuilding: Cell::new(false),
+            window_update_queued: Cell::new(false),
+            gesture: Cell::new(SelectionGesture::Unknown),
+            anchor: RefCell::new(None),
+            row_height: Cell::new(0.0),
+            row_height_stale: Cell::new(false),
             expanded: RefCell::new(HashSet::new()),
             selected: RefCell::new(Vec::new()),
             mode: Cell::new(SelectionMode::Single),
@@ -237,14 +295,88 @@ impl Tree {
             })
         };
         *inner.handler.borrow_mut() = Some(id);
-        Self(inner)
+        let this = Self(inner);
+        this.watch_input();
+        this.watch_scrolling();
+        this
+    }
+
+    /// Reads the modifier keys before the `GtkListBox` changes the selection, and takes
+    /// over the keys that go beyond the built rows. The same as `List`.
+    fn watch_input(&self) {
+        let controller = gtk::EventControllerLegacy::new();
+        controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(&self.0);
+        controller.connect_event(move |_, event| {
+            if let Some(inner) = weak.upgrade() {
+                inner
+                    .gesture
+                    .set(crate::table::gesture_of(event.modifier_state()));
+            }
+            glib::Propagation::Proceed
+        });
+        self.0.native.add_controller(controller);
+
+        // キーでの移動は、クラスのハンドラより先にここへ来る。
+        let weak = Rc::downgrade(&self.0);
+        self.0
+            .native
+            .connect_move_cursor(move |native, step, count, extend, modify| {
+                let Some(tree) = weak.upgrade().map(Tree) else {
+                    return;
+                };
+                tree.0.gesture.set(match extend {
+                    true => SelectionGesture::Extend,
+                    false => SelectionGesture::Plain,
+                });
+                let moved = match step {
+                    gtk::MovementStep::Pages => tree.move_by_pages(count, extend, modify),
+                    gtk::MovementStep::BufferEnds => tree.move_to_the_end(count, extend, modify),
+                    _ => false,
+                };
+                if moved {
+                    native.stop_signal_emission_by_name("move-cursor");
+                }
+            });
+        // Ctrl + A と Ctrl + Shift + A。`GtkListBox` は持っている行しか扱えない。
+        let weak = Rc::downgrade(&self.0);
+        self.0.native.connect_select_all(move |native| {
+            if let Some(inner) = weak.upgrade() {
+                Tree(inner).select_every_row();
+            }
+            native.stop_signal_emission_by_name("select-all");
+        });
+        let weak = Rc::downgrade(&self.0);
+        self.0.native.connect_unselect_all(move |native| {
+            let Some(tree) = weak.upgrade().map(Tree) else {
+                return;
+            };
+            if tree.selection_mode().is_multiple() {
+                tree.change_selection(Vec::new());
+                native.stop_signal_emission_by_name("unselect-all");
+            }
+        });
+    }
+
+    /// Moves the built range along with scrolling and resizing.
+    fn watch_scrolling(&self) {
+        let weak = Rc::downgrade(&self.0);
+        let update = move |_: &gtk::Adjustment| {
+            if let Some(inner) = weak.upgrade() {
+                Tree(inner).queue_window_update();
+            }
+        };
+        let adjustment = self.0.scroller.vadjustment();
+        adjustment.connect_value_changed(update.clone());
+        adjustment.connect_page_size_notify(update);
     }
 
     /// Rebuilds the items. Paths change meaning, so the selection is cleared.
     ///
     /// Expansion returns to what [`TreeItem::expanded`] says.
     pub fn set_items(&self, items: &[TreeItem]) {
-        self.load(items, Contents::new());
+        self.0.rows.set_text();
+        self.load(items);
     }
 
     /// Rebuilds the items with widgets as their content. Paths change meaning, so the
@@ -258,22 +390,75 @@ impl Tree {
         TreeRow::collect(rows, &mut Vec::new(), &mut contents);
         // 古い行がまだあるうちに引き取る (自分の行の中にあれば引き取れる)。
         for content in contents.values() {
-            let bin = content.size_bin();
-            let in_own_cell = bin.parent().is_some_and(|cell| self.is_own_cell(&cell));
-            self.0.owner.claim(&bin, in_own_cell, "Tree");
+            self.claim(&**content);
         }
-        self.load(&TreeRow::skeleton(rows), contents);
+        self.0.rows.set_rows(contents);
+        self.load(&TreeRow::skeleton(rows));
     }
 
-    /// Replaces the items and their widgets, and builds the rows anew.
-    fn load(&self, items: &[TreeItem], contents: Contents) {
-        *self.0.contents.borrow_mut() = contents;
+    /// Rebuilds the items with widgets **built when their row becomes visible**.
+    ///
+    /// `items` is the shape of the tree (nesting, [`TreeItem::expanded`],
+    /// [`TreeItem::enabled`]); its text is not shown. `build` receives the path of an item
+    /// and returns the row, of which only the widget is used. It is called for the rows on
+    /// screen (and a few before and after), never for items inside collapsed branches, so
+    /// the widgets may be recreated every time: keep per-item state in the app's data.
+    /// Paths change meaning, so the selection is cleared.
+    ///
+    /// ```no_run
+    /// # use naui_core::TreeItem;
+    /// # use naui_gtk::{Tree, TreeRow, Ui};
+    /// # fn fill(ui: &Ui, tree: &Tree, folders: Vec<(String, Vec<String>)>) {
+    /// let shape: Vec<TreeItem> = folders
+    ///     .iter()
+    ///     .map(|(_, files)| TreeItem::new("").children(files.iter().map(|_| TreeItem::new(""))))
+    ///     .collect();
+    /// let ui = ui.clone();
+    /// tree.set_row_builder(&shape, move |path| {
+    ///     let (name, files) = &folders[path[0]];
+    ///     let text = path.get(1).map_or(name, |&file| &files[file]);
+    ///     Ok(TreeRow::new(&ui.label(text)?))
+    /// });
+    /// # }
+    /// ```
+    pub fn set_row_builder(
+        &self,
+        items: &[TreeItem],
+        mut build: impl FnMut(&[usize]) -> Result<TreeRow> + 'static,
+    ) {
+        self.0
+            .rows
+            .set_builder(move |path| build(path).map(|row| Rc::from(row.content)));
+        self.load(items);
+    }
+
+    /// Builds the visible rows again. The items, their expansion and the selection stay.
+    ///
+    /// Use it when what the function passed to [`Tree::set_row_builder`] returns has
+    /// changed.
+    pub fn refresh(&self) {
+        self.0.rows.hand_over_again();
+        self.0.row_height_stale.set(true);
+        self.show_rows(false);
+    }
+
+    /// Takes the widget the app handed over, or refuses it ([`crate::handover`]).
+    fn claim(&self, content: &dyn Widget) {
+        let bin = content.size_bin();
+        let in_own_cell = bin.parent().is_some_and(|cell| self.is_own_cell(&cell));
+        self.0.owner.claim(&bin, in_own_cell, "Tree");
+    }
+
+    /// Replaces the items and builds the rows anew. Where their content comes from has
+    /// been set already.
+    fn load(&self, items: &[TreeItem]) {
         {
             let mut stored = self.0.items.borrow_mut();
             stored.clear();
             stored.extend_from_slice(items);
         }
         self.0.selected.borrow_mut().clear();
+        *self.0.anchor.borrow_mut() = None;
         let mut expanded = HashSet::new();
         TreeItem::walk(items, |path, item| {
             if item.expanded && !item.is_leaf() {
@@ -281,7 +466,8 @@ impl Tree {
             }
         });
         *self.0.expanded.borrow_mut() = expanded;
-        self.rebuild();
+        self.0.row_height_stale.set(true);
+        self.show_rows(false);
     }
 
     /// The total number of items, descendants included.
@@ -309,6 +495,7 @@ impl Tree {
         // `GtkListBox` は「1 クリックで確定」(既定) の間、クリックに付いている
         // Ctrl / Shift を読まず、必ず「その行だけを選ぶ」に倒す (`List` と同じ)。
         self.0.native.set_activate_on_single_click(!multiple);
+        *self.0.anchor.borrow_mut() = None;
         self.write_selection(&[]);
     }
 
@@ -337,13 +524,50 @@ impl Tree {
             return;
         }
         self.write_expanded(&path[..path.len().saturating_sub(1)], true);
-        let index = self.0.rows.borrow().iter().position(|row| row == path);
-        let row = index
-            .and_then(|index| i32::try_from(index).ok())
-            .and_then(|index| self.0.native.row_at_index(index));
-        if let Some(row) = row {
-            crate::list::reveal_widget(&self.0._scroller, &row, true);
+        self.reveal(path);
+    }
+
+    /// Scrolls to the row of a visible item.
+    fn reveal(&self, path: &[usize]) {
+        let Some(index) = self.shown().index_of(path) else {
+            return;
+        };
+        if self.0.window.get().is_complete() {
+            let row = self
+                .0
+                .built
+                .borrow()
+                .get(index)
+                .map(|built| built.row.clone());
+            if let Some(row) = row {
+                crate::list::reveal_widget(&self.0.scroller, &row, true);
+            }
+            return;
         }
+        // まだ無い行へは、行の高さから求めた位置へ送る。
+        if self.reveal_computed(index) {
+            self.update_window();
+            return;
+        }
+        // 開いた直後や表示の前は、スクロールの範囲がまだ伸びていない。レイアウトを
+        // 待って送る。
+        let weak = Rc::downgrade(&self.0);
+        let path = path.to_vec();
+        let frames = Cell::new(0u8);
+        self.0.scroller.add_tick_callback(move |_, _| {
+            let Some(tree) = weak.upgrade().map(Tree) else {
+                return glib::ControlFlow::Break;
+            };
+            frames.set(frames.get() + 1);
+            let index = tree.shown().index_of(&path);
+            match index.is_none_or(|index| tree.reveal_computed(index)) || frames.get() >= 5 {
+                true => {
+                    tree.update_window();
+                    glib::ControlFlow::Break
+                }
+                false => glib::ControlFlow::Continue,
+            }
+        });
     }
 
     /// Selects one item without notifying.
@@ -426,50 +650,287 @@ impl Tree {
 
     // ------------------------------------------------------------ 組み立て
 
-    /// Builds rows for every item. [`Tree::paint`] decides which are visible.
-    fn rebuild(&self) {
-        let mut paths = Vec::new();
-        TreeItem::walk(&self.0.items.borrow(), |path, _| paths.push(path.to_vec()));
-
-        let mut twisties = Vec::with_capacity(paths.len());
-        without_signal(&self.0.native, &self.0.handler, || {
-            while let Some(row) = self.0.native.first_child() {
-                // 中身を先に放す。続けて組み立てる行へ同じ中身を入れるため、古い行に
-                // 親として残っていると入れられない。行が書いた広げ方も消す
-                // (`Placement::Loose` は作ったときと同じ)。たどるのは自分のセルだけで、
-                // アプリがよそへ移した中身には触れない。
-                if let Some(cell) = cell_of(&row) {
-                    while let Some(content) = cell.first_child() {
-                        cell.remove(&content);
-                        if let Ok(content) = content.downcast::<SizeBin>() {
-                            content.set_placement(Placement::Loose);
-                        }
-                    }
-                }
-                self.0.native.remove(&row);
-            }
-            for path in &paths {
-                // パスは木から作っているので、行が作れないことはない。
-                // それでも数がずれないよう、作れなければ場所だけ空けておく。
-                match self.build_row(path) {
-                    Some((row, twisty)) => {
-                        self.0.native.append(&row);
-                        twisties.push(twisty);
-                    }
-                    None => twisties.push(None),
-                }
-            }
-            self.0.native.unselect_all();
-        });
-        *self.0.rows.borrow_mut() = paths;
-        *self.0.twisties.borrow_mut() = twisties;
-        self.paint();
+    /// Works out which items have a row now, and builds those on screen. With `keep`, the
+    /// rows already built stay as they are: a control inside one keeps the focus, and an
+    /// expander button is not destroyed by its own click.
+    fn show_rows(&self, keep: bool) {
+        // 行を組み立てる関数の中から呼ばれたら、組み立てている側が最初からやり直す。
+        if self.0.rebuilding.get() {
+            self.0.rows.invalidate();
+            return;
+        }
+        self.collect_shown();
+        self.build_window(keep);
+        self.settle_row_height();
+        self.update_window();
     }
 
-    /// Builds one row. For branches, also returns the expander button.
-    fn build_row(&self, path: &[usize]) -> Option<(gtk::ListBoxRow, Option<gtk::Button>)> {
+    /// Lists the visible items again, and chooses the window over them.
+    fn collect_shown(&self) {
+        let shown = {
+            let expanded = self.0.expanded.borrow();
+            VisibleItems::new(&self.0.items.borrow(), |path| expanded.contains(path))
+        };
+        *self.0.shown.borrow_mut() = Rc::new(shown);
+        self.0.window.set(self.compute_window(ROW_WINDOW_OVERSCAN));
+    }
+
+    /// The items that have a row now.
+    fn shown(&self) -> Rc<VisibleItems> {
+        self.0.shown.borrow().clone()
+    }
+
+    /// Builds the current window, and shows the expansion, the selection and the focus on
+    /// it.
+    fn build_window(&self, keep: bool) {
+        // 組み立ての途中でアプリのコードが動くので、そこから呼ばれても
+        // 二重に作り直さない。
+        if self.0.rebuilding.replace(true) {
+            return;
+        }
+        let focused = self.focused_path();
+        self.0.rows.build_until_settled(|again| {
+            if again {
+                self.collect_shown();
+            }
+            without_signal(&self.0.native, &self.0.handler, || {
+                self.build_window_once(keep && !again);
+            });
+        });
+        self.0.rebuilding.set(false);
+
+        // `GtkListBox` の Page Up / Down は自分の座標をそのままスクロール位置として
+        // 使う。上に詰め物があるとずれるので、そのときは渡さない (`List` と同じ)。
+        let window = self.0.window.get();
+        let adjustment = self.0.scroller.vadjustment();
+        self.0
+            .native
+            .set_adjustment((window.start == 0).then_some(&adjustment));
+        self.write_spacers();
+        for (offset, built) in self.0.built.borrow().iter().enumerate() {
+            crate::list::report_row_position(&built.row, window.start + offset, window.count);
+        }
+        self.paint();
+        self.show_selection();
+        if let Some(path) = focused {
+            self.restore_focus(&path);
+        }
+    }
+
+    fn build_window_once(&self, keep: bool) {
+        let generation = self.0.rows.generation();
+        let shown = self.shown();
+        let wanted = shown.slice(self.0.window.get().indices());
+        let mut kept = Vec::new();
+        for built in self.0.built.take() {
+            if keep && wanted.binary_search(&built.path).is_ok() {
+                kept.push(built);
+                continue;
+            }
+            // 中身を先に放す。続けて組み立てる行へ同じ中身を入れるため、古い行に
+            // 親として残っていると入れられない。行が書いた広げ方も消す
+            // (`Placement::Loose` は作ったときと同じ)。たどるのは自分のセルだけで、
+            // アプリがよそへ移した中身には触れない。
+            if let Some(cell) = cell_of(built.row.upcast_ref()) {
+                while let Some(content) = cell.first_child() {
+                    cell.remove(&content);
+                    if let Ok(content) = content.downcast::<SizeBin>() {
+                        content.set_placement(Placement::Loose);
+                    }
+                }
+            }
+            self.0.native.remove(&built.row);
+        }
+        // 残した行も並べる行も木の順なので、順に突き合わせて間へ入れていく。
+        let mut rows = Vec::with_capacity(wanted.len());
+        let mut kept = kept.into_iter().peekable();
+        for path in wanted {
+            if let Some(built) = kept.next_if(|built| &built.path == path) {
+                rows.push(built);
+                continue;
+            }
+            // アプリの関数が動くので、何も借りずに呼ぶ。
+            let content = self.0.rows.row(path);
+            // 差し替えられたら、この行も残りの窓ももう古い。
+            if self.0.rows.generation() != generation {
+                break;
+            }
+            // 組み立てに失敗した行は、空の行にする。
+            let content = content.and_then(Result::ok);
+            if let Some(content) = content.as_ref().filter(|_| self.0.rows.is_built()) {
+                // 見えるところへ戻ってきたための組み立てでは引き取らない。
+                if self.0.rows.is_first(path) {
+                    self.claim(&**content);
+                }
+            }
+            let built = self.build_row(path, content);
+            self.0.native.insert(&built.row, rows.len() as i32);
+            rows.push(built);
+        }
+        rows.extend(kept);
+        *self.0.built.borrow_mut() = rows;
+    }
+
+    /// Puts the focus back in the rows if the row of `path`, which had it, was removed.
+    /// Left on a removed row, keys would reach nothing.
+    fn restore_focus(&self, path: &[usize]) {
+        if self.focused_path().is_some() {
+            return;
+        }
+        let shown = self.shown();
+        let window = self.0.window.get();
+        // 枝を閉じて隠れたときは、見えているいちばん近い祖先から続ける。
+        let index = (1..=path.len())
+            .rev()
+            .find_map(|depth| shown.index_of(&path[..depth]))
+            .filter(|&index| window.contains(index))
+            // スクロールバーで遠くへ送ったときは、見えている先頭の行から続ける。窓の
+            // 先頭は画面より上にあり、次のキーでそこまで戻ってしまう。
+            .unwrap_or_else(|| self.first_visible_row());
+        let row = self.native_row(index);
+        if let Some(row) = row {
+            self.grab_focus_in_place(&row);
+        }
+    }
+
+    /// The row of the visible item `index`, if it is built.
+    fn native_row(&self, index: usize) -> Option<gtk::ListBoxRow> {
+        let offset = index.checked_sub(self.0.window.get().start)?;
+        let built = self.0.built.borrow();
+        built.get(offset).map(|built| built.row.clone())
+    }
+
+    /// Writes the height of the rows outside the window into the spacers.
+    fn write_spacers(&self) {
+        let window = self.0.window.get();
+        let height = self.0.row_height.get();
+        crate::list::set_spacer_height(&self.0.top_spacer, window.leading(height));
+        crate::list::set_spacer_height(&self.0.bottom_spacer, window.trailing(height));
+    }
+
+    /// Computes the range of rows to build from the current scroll position.
+    ///
+    /// The tree never follows the height of its rows, so there is always a height to
+    /// limit them by.
+    fn compute_window(&self, overscan: usize) -> RowWindow {
+        let adjustment = self.0.scroller.vadjustment();
+        row_window(
+            self.0.shown.borrow().len(),
+            adjustment.value(),
+            adjustment.page_size(),
+            self.0.row_height.get(),
+            overscan,
+        )
+    }
+
+    /// Moves the window at the start of the next frame.
+    ///
+    /// **The scroll position can change from inside `GtkListBox`'s own handling.** Moving
+    /// the cursor focuses the next row, `GtkViewport` scrolls to it, and only then does
+    /// `GtkListBox` select that row. Rebuilding the rows in the middle removes the row it
+    /// is about to select, so the selection lands on the wrong row.
+    ///
+    /// It waits for a frame rather than just for the handling to finish, because the
+    /// frame lays the new rows out right after this, before any more input. A key
+    /// arriving while a new row has no position yet would make `GtkViewport` scroll to
+    /// the top of the list.
+    fn queue_window_update(&self) {
+        // 表示されていなければフレームが来ない。キーの処理の途中でもない。
+        if !self.0.scroller.is_mapped() {
+            self.update_window();
+            return;
+        }
+        if self.0.window_update_queued.replace(true) {
+            return;
+        }
+        let weak = Rc::downgrade(&self.0);
+        self.0.scroller.add_tick_callback(move |_, _| {
+            if let Some(inner) = weak.upgrade() {
+                inner.window_update_queued.set(false);
+                Tree(inner).update_window();
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
+    /// Moves the built range along with scrolling, building only the rows that were not
+    /// there. The window is reused until half of the extra rows
+    /// ([`ROW_WINDOW_OVERSCAN`]) have been scrolled through.
+    fn update_window(&self) {
+        if self.0.rebuilding.get() {
+            return;
+        }
+        let current = self.0.window.get();
+        let needed = self.compute_window(ROW_WINDOW_OVERSCAN / 2);
+        let next = self.compute_window(ROW_WINDOW_OVERSCAN);
+        if next == current || keeps_row_window(current, needed, next) {
+            return;
+        }
+        self.0.window.set(next);
+        self.build_window(true);
+        if self.settle_row_height() {
+            self.update_window();
+        }
+    }
+
+    /// Finds the height of one row from the built rows. `true` if it changed.
+    ///
+    /// As in `List`, the tallest built row is used, and while rows are left out every
+    /// built row is given that height: the spacers are "row count × this height", so rows
+    /// of differing height would make the scroll bar drift.
+    fn settle_row_height(&self) -> bool {
+        let rows: Vec<gtk::ListBoxRow> = self
+            .0
+            .built
+            .borrow()
+            .iter()
+            .map(|built| built.row.clone())
+            .collect();
+        let tallest = rows
+            .iter()
+            .map(|row| f64::from(row.measure(gtk::Orientation::Vertical, -1).1))
+            .fold(0.0, f64::max);
+        if tallest <= 0.0 {
+            return false;
+        }
+        let previous = self.0.row_height.get();
+        let measured = match self.0.row_height_stale.replace(false) {
+            true => tallest,
+            false => tallest.max(previous),
+        };
+        // 行が少なければ行ごとの高さのまま (窓の外の行が無いので、ずれない)。
+        let height = match self.0.window.get().is_complete() {
+            true => -1,
+            false => measured as i32,
+        };
+        for row in &rows {
+            row.set_size_request(-1, height);
+        }
+        self.0.row_height.set(measured);
+        self.write_spacers();
+        (previous - measured).abs() >= 0.5
+    }
+
+    /// Scrolls to the position computed from the row height. `false` if the height is
+    /// not known or the scroll range does not reach the row yet.
+    fn reveal_computed(&self, index: usize) -> bool {
+        let height = self.0.row_height.get();
+        if height <= 0.0 {
+            return false;
+        }
+        let top = index as f64 * height;
+        if top + height > self.0.scroller.vadjustment().upper() + 0.5 {
+            return false;
+        }
+        crate::list::reveal_range(&self.0.scroller, top, top + height);
+        true
+    }
+
+    /// Builds the row of one item, showing `content` if the items are widgets.
+    fn build_row(&self, path: &[usize], content: Option<Rc<dyn Widget>>) -> BuiltRow {
         let items = self.0.items.borrow();
-        let item = TreeItem::at(&items, path)?;
+        let blank = TreeItem::default();
+        let item = TreeItem::at(&items, path).unwrap_or(&blank);
         let selectable = TreeItem::selectable(&items, path);
 
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -503,25 +964,26 @@ impl Tree {
             Some(twisty)
         };
 
-        let widget = self.0.contents.borrow().get(path).map(|w| w.size_bin());
-        match widget {
+        match self.0.rows.holds_widgets() {
             // ウィジェットの項目は、開閉ボタンの右のセルに置く。置いてよいのは、
             // どこにも無く、ほかの持ち主が後から引き取っていないときだけ。
             // そうでなければセルは空のままにし、中身には何も書かない。
             // 淡くもしない (中のコントロールは選べない項目でも動く)。
-            Some(content) => {
+            true => {
                 let cell = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 cell.add_css_class(CELL_CLASS);
                 // 開閉ボタンの右の残り幅をぜんぶ使い、縦は中身の高さで中央にそろえる。
                 cell.set_hexpand(true);
                 cell.set_valign(gtk::Align::Center);
-                if self.0.owner.may_place(&content) {
-                    content.set_placement(Placement::FillParent);
-                    cell.append(&content);
+                if let Some(content) = content.as_ref().map(|content| content.size_bin()) {
+                    if self.0.owner.may_place(&content) {
+                        content.set_placement(Placement::FillParent);
+                        cell.append(&content);
+                    }
                 }
                 line.append(&cell);
             }
-            None => {
+            false => {
                 // 文字は `List` と同じ組み方 (補助があれば 2 行目に小さく出す)。
                 let content = crate::list::item_content(&item.label, item.detail.as_deref());
                 let content = content.size_bin();
@@ -542,7 +1004,12 @@ impl Tree {
         row.set_child(Some(&line));
         row.set_selectable(selectable);
         row.set_activatable(selectable);
-        Some((row, twisty))
+        BuiltRow {
+            path: path.to_vec(),
+            row,
+            twisty,
+            _content: content,
+        }
     }
 
     /// Whether `widget` is the cell of one of this tree's rows.
@@ -557,98 +1024,85 @@ impl Tree {
 
     // --------------------------------------------------------- 状態の反映
 
-    /// Applies the expansion state to row visibility and icons.
-    ///
-    /// Only rows whose ancestors are all expanded are visible.
+    /// Shows the expansion on the expander buttons of the built rows.
     fn paint(&self) {
         let expanded = self.0.expanded.borrow();
-        let rows = self.0.rows.borrow();
-        let twisties = self.0.twisties.borrow();
-        for (index, path) in rows.iter().enumerate() {
-            let visible = path[..path.len() - 1]
-                .iter()
-                .enumerate()
-                .all(|(depth, _)| expanded.contains(&path[..=depth]));
-            if let Some(row) = self.0.native.row_at_index(index as i32) {
-                row.set_visible(visible);
-            }
-            if let Some(Some(twisty)) = twisties.get(index) {
-                twisty.set_icon_name(if expanded.contains(path) {
-                    ICON_EXPANDED
-                } else {
-                    ICON_COLLAPSED
+        for built in self.0.built.borrow().iter() {
+            if let Some(twisty) = &built.twisty {
+                twisty.set_icon_name(match expanded.contains(&built.path) {
+                    true => ICON_EXPANDED,
+                    false => ICON_COLLAPSED,
                 });
             }
         }
     }
 
-    /// Applies the selection to the native side.
-    ///
-    /// Rows inside collapsed branches are selected too: `GtkListBox` keeps
-    /// invisible rows selected, so they show as selected again when reopened.
+    /// Applies the selection to the built rows. Rows built later get it the same way.
     fn show_selection(&self) {
-        let selected: HashSet<Vec<usize>> = self.0.selected.borrow().iter().cloned().collect();
-        let indices: Vec<usize> = self
+        let selected = self.0.selected.borrow().clone();
+        let rows: Vec<gtk::ListBoxRow> = self
             .0
-            .rows
+            .built
             .borrow()
             .iter()
-            .enumerate()
-            .filter(|(_, row)| selected.contains(*row))
-            .map(|(index, _)| index)
+            // 選択は木の順に並んでいる。
+            .filter(|built| selected.binary_search(&built.path).is_ok())
+            .map(|built| built.row.clone())
             .collect();
         without_signal(&self.0.native, &self.0.handler, || {
             self.0.native.unselect_all();
-            for index in indices {
-                if let Some(row) = self.0.native.row_at_index(index as i32) {
-                    self.0.native.select_row(Some(&row));
-                }
+            for row in &rows {
+                self.0.native.select_row(Some(row));
             }
         });
     }
 
-    /// Remembers and writes the selection (no notification).
+    /// Remembers and writes the selection (no notification). A Shift range then starts
+    /// from its last item.
     fn write_selection(&self, paths: &[Vec<usize>]) {
-        let picked = self
-            .0
-            .mode
-            .get()
-            .normalize_paths(&self.0.items.borrow(), paths);
+        let picked = self.normalize(paths);
+        let mut opened = false;
         for path in &picked {
             // 見えていないと選んだことが分からないので、祖先を開く。
             // 葉には開閉が無いので、開くのは親から上だけ。
-            self.write_expanded(&path[..path.len().saturating_sub(1)], true);
+            opened |= self.mark_expanded(&path[..path.len().saturating_sub(1)], true);
         }
+        *self.0.anchor.borrow_mut() = picked.last().cloned();
         *self.0.selected.borrow_mut() = picked;
-        self.show_selection();
+        match opened {
+            true => self.show_rows(true),
+            false => self.show_selection(),
+        }
     }
 
-    /// Whether the item at `path` is visible now (all its ancestors are expanded).
-    fn is_shown(&self, path: &[usize]) -> bool {
-        let expanded = self.0.expanded.borrow();
-        (1..path.len()).all(|depth| expanded.contains(&path[..depth]))
+    /// Normalizes the requested selection into a form meaningful for this tree.
+    fn normalize(&self, paths: &[Vec<usize>]) -> Vec<Vec<usize>> {
+        let mode = self.0.mode.get();
+        mode.normalize_paths(&self.0.items.borrow(), paths)
     }
 
-    /// Remembers the expansion state and redraws (no notification). Expanding also
-    /// expands the ancestors.
+    /// Remembers the expansion state and shows the rows for it (no notification).
+    /// Expanding also expands the ancestors.
     fn write_expanded(&self, path: &[usize], expanded: bool) {
+        if self.mark_expanded(path, expanded) {
+            self.show_rows(true);
+        }
+    }
+
+    /// Remembers the expansion state. Returns whether anything changed.
+    fn mark_expanded(&self, path: &[usize], expanded: bool) -> bool {
         if TreeItem::at(&self.0.items.borrow(), path).is_none_or(|item| item.is_leaf()) {
-            return;
+            return false;
         }
-        {
-            let mut set = self.0.expanded.borrow_mut();
-            match expanded {
-                true => {
-                    for depth in 1..=path.len() {
-                        set.insert(path[..depth].to_vec());
-                    }
-                }
-                false => {
-                    set.remove(path);
-                }
+        let mut set = self.0.expanded.borrow_mut();
+        match expanded {
+            true => {
+                let before = set.len();
+                set.extend((1..=path.len()).map(|depth| path[..depth].to_vec()));
+                set.len() != before
             }
+            false => set.remove(path),
         }
-        self.paint();
     }
 
     /// Changes the expansion state and notifies once.
@@ -673,41 +1127,217 @@ impl Tree {
                 });
             }
         }
-        self.paint();
+        self.show_rows(true);
+    }
+
+    // --------------------------------------------------------- 操作の受け口
+
+    /// The item whose row holds the keyboard focus (itself, or a control inside it).
+    fn focused_path(&self) -> Option<Vec<usize>> {
+        let focus = self.0.native.root()?.focus()?;
+        self.0
+            .built
+            .borrow()
+            .iter()
+            .find(|built| {
+                let row: &gtk::Widget = built.row.upcast_ref();
+                focus == *row || focus.is_ancestor(row)
+            })
+            .map(|built| built.path.clone())
+    }
+
+    /// The row of [`Tree::focused_path`] among the visible items.
+    fn focused_index(&self) -> Option<usize> {
+        self.shown().index_of(&self.focused_path()?)
+    }
+
+    /// The first row wholly on screen, as far as the window has it.
+    fn first_visible_row(&self) -> usize {
+        let window = self.0.window.get();
+        let height = self.0.row_height.get();
+        if height <= 0.0 || window.is_empty() {
+            return window.start;
+        }
+        let top = self.0.scroller.vadjustment().value();
+        ((top / height).ceil() as usize).clamp(window.start, window.end - 1)
+    }
+
+    /// Moves the focus to a row just built, without scrolling.
+    fn grab_focus_in_place(&self, row: &gtk::ListBoxRow) {
+        self.without_scroll_to_focus(|| {
+            row.grab_focus();
+        });
+    }
+
+    /// Runs `f`, which moves the focus to a row that may have just been built.
+    ///
+    /// Such a row has no position yet, and `GtkViewport` would scroll to where it believes
+    /// the focused widget is (`scroll-to-focus`), jumping to the top of the list.
+    fn without_scroll_to_focus(&self, f: impl FnOnce()) {
+        let viewport = self.0.scroller.child().and_downcast::<gtk::Viewport>();
+        if let Some(viewport) = &viewport {
+            viewport.set_scroll_to_focus(false);
+        }
+        f();
+        if let Some(viewport) = &viewport {
+            viewport.set_scroll_to_focus(true);
+        }
+    }
+
+    /// Moves the cursor by whole pages, scrolling with it. `false` if `GtkListBox` should
+    /// do it, which is when every row is built or no row has the focus.
+    ///
+    /// `GtkListBox` stops at the last row it has, and with no adjustment to read a page
+    /// from, it moves by a fixed 100 px. It is stopped before it starts, so the rows can be
+    /// rebuilt here, and then it moves the rest of the way to select as usual.
+    fn move_by_pages(&self, pages: i32, extend: bool, modify: bool) -> bool {
+        let height = self.0.row_height.get();
+        if self.0.window.get().is_complete() || height <= 0.0 {
+            return false;
+        }
+        let Some(from) = self.focused_index() else {
+            return false;
+        };
+        let adjustment = self.0.scroller.vadjustment();
+        let page = adjustment.page_size();
+        let distance = (page / height).floor().max(1.0) as usize * pages.unsigned_abs() as usize;
+        let target = match pages < 0 {
+            true => from.saturating_sub(distance),
+            false => from.saturating_add(distance).min(self.shown().len() - 1),
+        };
+        adjustment.set_value(adjustment.value() + page * f64::from(pages));
+        self.land_cursor(from, target, extend, modify);
+        true
+    }
+
+    /// Moves the cursor to the first or last of all the rows for Home and End. `false` if
+    /// `GtkListBox` should do it, which is when every row is built or no row has the focus.
+    fn move_to_the_end(&self, count: i32, extend: bool, modify: bool) -> bool {
+        if self.0.window.get().is_complete() || self.0.row_height.get() <= 0.0 {
+            return false;
+        }
+        let Some(from) = self.focused_index() else {
+            return false;
+        };
+        let target = match count < 0 {
+            true => 0,
+            false => self.shown().len() - 1,
+        };
+        self.land_cursor(from, target, extend, modify);
+        true
+    }
+
+    /// Scrolls to `target`, builds the rows there, and lets `GtkListBox` move the rest of
+    /// the way to select as usual.
+    fn land_cursor(&self, from: usize, target: usize, extend: bool, modify: bool) {
+        // 範囲の起点は、選択を変える前の行。
+        if extend && self.0.anchor.borrow().is_none() {
+            *self.0.anchor.borrow_mut() = self.shown().path(from).map(<[usize]>::to_vec);
+        }
+        self.reveal_computed(target);
+        self.update_window();
+
+        // 作り直しで元の行が窓から外れると、フォーカスも移っている。
+        let Some(from) = self.focused_index() else {
+            return;
+        };
+        let window = self.0.window.get();
+        let target = target.clamp(window.start, window.end - 1);
+        let count = i32::try_from(target as i64 - from as i64).unwrap_or(0);
+        // すでにその行にいると、`GtkListBox` は動いた先が無いとみなして何も選ばない。
+        if count == 0 {
+            if !extend && !modify {
+                let path = self.shown().path(target).map(<[usize]>::to_vec);
+                self.change_selection(self.normalize(&Vec::from_iter(path)));
+            }
+            return;
+        }
+        self.without_scroll_to_focus(|| {
+            self.0
+                .native
+                .emit_move_cursor(gtk::MovementStep::DisplayLines, count, extend, modify);
+        });
+    }
+
+    /// Selects every visible item for Ctrl + A, including those not built. Items selected
+    /// inside collapsed branches stay selected.
+    fn select_every_row(&self) {
+        if self.selection_mode().is_multiple() {
+            let mut every = self.selection();
+            every.extend_from_slice(self.shown().paths());
+            self.change_selection(self.normalize(&every));
+        }
+    }
+
+    /// Changes the selection for an operation of the user's, notifying if it changed.
+    /// Expands nothing: the user can only pick visible items.
+    fn change_selection(&self, picked: Vec<Vec<usize>>) {
+        if picked == self.selection() {
+            return;
+        }
+        *self.0.anchor.borrow_mut() = picked.last().cloned();
+        *self.0.selected.borrow_mut() = picked;
+        self.show_selection();
+        self.notify();
+    }
+
+    /// Notifies the first selected item (an empty path for none).
+    fn notify(&self) {
+        let actual = self.selected().unwrap_or_default();
+        self.0.on_select.emit(&actual);
     }
 
     /// When the selection changes on the GTK side.
     ///
-    /// `GtkListBox` already follows naui's rules for hidden rows: a plain click and a
-    /// Shift range unselect every row first, invisible ones included, and Ctrl leaves
-    /// them alone. Its ranges and Ctrl + A pick only visible rows; rows that were
-    /// hidden and not selected before are still left out here, in case a version
-    /// reaches into collapsed branches.
+    /// The `GtkListBox` knows only the built rows, so what happens to the items without
+    /// one is decided here ([`merge_hidden_paths`]), and a Shift range is made from the
+    /// anchor remembered here.
     fn on_native_selection(&self) {
-        let before: HashSet<Vec<usize>> = self.0.selected.borrow().iter().cloned().collect();
+        let multiple = self.selection_mode().is_multiple();
+        // `GtkListBox` はカーソルを動かしてから選択を変えるので、フォーカスの行が
+        // いま操作された行になる。
+        let cursor = self.focused_path();
+        let shown = self.shown();
+        let range = self
+            .0
+            .anchor
+            .borrow()
+            .as_deref()
+            .and_then(|anchor| shown.index_of(anchor))
+            .zip(cursor.as_deref().and_then(|cursor| shown.index_of(cursor)))
+            .filter(|_| multiple && self.0.gesture.get() == SelectionGesture::Extend);
+        if let Some((anchor, cursor)) = range {
+            let range = shown.slice(anchor.min(cursor)..anchor.max(cursor) + 1);
+            *self.0.selected.borrow_mut() = self.normalize(range);
+            // `GtkListBox` が広げた範囲は、覚えている行が起点なので合っているとは限らない。
+            self.show_selection();
+            self.notify();
+            return;
+        }
+        *self.0.anchor.borrow_mut() = cursor;
         let picked: Vec<Vec<usize>> = {
-            let rows = self.0.rows.borrow();
-            self.0
-                .native
-                .selected_rows()
+            let built = self.0.built.borrow();
+            built
                 .iter()
-                .filter_map(|row| rows.get(row.index().max(0) as usize).cloned())
+                .filter(|built| built.row.is_selected())
+                .map(|built| built.path.clone())
                 .collect()
         };
-        let (kept, stray): (Vec<_>, Vec<_>) = picked
-            .into_iter()
-            .partition(|path| self.is_shown(path) || before.contains(path));
-        let picked = self
-            .0
-            .mode
-            .get()
-            .normalize_paths(&self.0.items.borrow(), &kept);
-        *self.0.selected.borrow_mut() = picked;
-        if !stray.is_empty() {
-            self.show_selection();
-        }
-        let actual = self.selected().unwrap_or_default();
-        self.0.on_select.emit(&actual);
+        // 単一選択では、行の無い項目を残すと 2 つ選ばれてしまう。
+        let gesture = match multiple {
+            true => self.0.gesture.get(),
+            false => SelectionGesture::Plain,
+        };
+        let window = self.0.window.get();
+        let previous = self.selection();
+        let picked = merge_hidden_paths(
+            |path| shown.index_of(path).is_some_and(|i| window.contains(i)),
+            &previous,
+            picked,
+            gesture,
+        );
+        *self.0.selected.borrow_mut() = self.normalize(&picked);
+        self.notify();
     }
 }
 
