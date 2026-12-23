@@ -739,6 +739,10 @@ that shape are covered in
 - Dragging a branch of a `Tree` collapses it, except with multiple selection.
   `TreeView` does so before naui is asked whether the item can be dragged, and
   `Tree::on_expand` is called.
+- The pointer shows a copy while items are moved within a `Tree`, or rows that carry
+  data within a `List`. Drops are accepted as copies there (see
+  [Widget implementations](widgets.md)), and the type that changes what the pointer
+  shows (`DragUIOverride`) is not in the projection.
 - Rows dragged from a `List` or `Tree` are taken at the window's root, like dropped
   files, so `Dialog` contents, which are outside it, do not take them.
 - `on_file_drop` is called a moment after the drop, once

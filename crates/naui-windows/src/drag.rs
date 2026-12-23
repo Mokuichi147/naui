@@ -29,7 +29,8 @@ use naui_winui3::Microsoft::UI::Dispatching::{
     DispatcherQueue, DispatcherQueueHandler, DispatcherQueueTimer,
 };
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    AutoSuggestBox, Border, Grid as XamlGrid, NumberBox, PasswordBox, ScrollViewer, TextBox,
+    AutoSuggestBox, Border, ComboBox, Grid as XamlGrid, NumberBox, PasswordBox, ScrollViewer,
+    TextBox,
 };
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use naui_winui3::Microsoft::UI::Xaml::{
@@ -381,6 +382,10 @@ pub(crate) fn drop_data(element: &UIElement, data: &DragData) -> bool {
         || element.cast::<PasswordBox>().is_ok()
         || element.cast::<AutoSuggestBox>().is_ok()
         || element.cast::<NumberBox>().is_ok()
+        || element
+            .cast::<ComboBox>()
+            .and_then(|combo| combo.IsEditable())
+            .unwrap_or(false)
     {
         return false;
     }

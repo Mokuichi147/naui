@@ -9043,7 +9043,11 @@ fn tree_drag_items_moves_items_and_their_state(ui: &Ui) -> Result<()> {
         let moves = moves.clone();
         move |moved| moves.borrow_mut().push(moved.clone())
     });
-    tree.on_select(|_| panic!("選ばれている項目は同じなので来ない"));
+    let selections = Rc::new(Cell::new(0));
+    tree.on_select({
+        let selections = selections.clone();
+        move |_| selections.set(selections.get() + 1)
+    });
     tree.set_selected(&[0, 1]);
     let native = tree.native_tree_view();
     assert!(!native.CanDragItems().expect("CanDragItems"));
@@ -9092,6 +9096,11 @@ fn tree_drag_items_moves_items_and_their_state(ui: &Ui) -> Result<()> {
     tree.drag_items(&[vec![0, 0]], &TreePosition::new([], 0));
     assert_eq!(tree.selection(), [vec![0]]);
     assert_eq!(list.Items().and_then(|items| items.Size()), Ok(6));
+    assert_eq!(
+        selections.get(),
+        0,
+        "選ばれている項目は同じなので on_select は来ない"
+    );
     Ok(())
 }
 
