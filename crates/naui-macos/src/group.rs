@@ -284,8 +284,7 @@ impl Group {
 
 impl GroupInner {
     /// Tells the content whether the leftover space is left to a `Stack` outside, so
-    /// that a `Stack` there does not absorb it
-    /// ([`crate::layout::INNER_TAIL_PRIORITY`]).
+    /// that a `Stack` there does not absorb it ([`TailOwners`]).
     fn pass_tail_owners(&self) {
         let owners = self.tail_owners.get().inside(&self.native);
         // 外さずに別の親へ移った中身の扱いは、もう新しい親のもの。

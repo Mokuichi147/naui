@@ -30,6 +30,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSString, NSURL};
 
+use crate::layout::TailOwners;
 use crate::trampoline::{ActionTarget, SelectHandler, TabObserver, ValueHandler};
 use crate::widgets::{impl_sizing, impl_widget, Widget};
 
@@ -175,6 +176,8 @@ struct TabsInner {
     /// Stops notifications only during `set_selected`, since AppKit calls the delegate
     /// even for selection from code.
     silent: Rc<Cell<bool>>,
+    /// Who takes the leftover space around this, which the contents are told about.
+    tail_owners: Cell<TailOwners>,
     /// The delegate is a weak reference, so it is held.
     _observer: Retained<TabObserver>,
 }
@@ -182,7 +185,31 @@ struct TabsInner {
 /// Tabs (NSTabView). Holds each tab's content widget.
 #[derive(Clone)]
 pub struct Tabs(Rc<TabsInner>);
-impl_widget!(Tabs);
+impl_sizing!(Tabs);
+
+impl Widget for Tabs {
+    fn native_view(&self) -> Retained<NSView> {
+        let view: &NSView = self.0.native.as_ref();
+        view.retain()
+    }
+
+    fn boxed_clone(&self) -> Box<dyn Widget> {
+        Box::new(self.clone())
+    }
+
+    // 余りを外側へ譲るかは、すべてのタブの中身へそのまま伝える。
+    fn set_tail_owners(&self, owners: TailOwners) {
+        self.0.tail_owners.set(owners);
+        let owners = owners.inside(&self.0.native);
+        for (index, child) in self.0.children.borrow().iter().enumerate() {
+            let item = self.0.native.tabViewItemAtIndex(index as isize);
+            // 外さずに別の親へ移った中身の扱いは、もう新しい親のもの。
+            if Self::holds(&item, &**child) {
+                child.set_tail_owners(owners);
+            }
+        }
+    }
+}
 
 impl Tabs {
     pub(crate) fn new(mtm: MainThreadMarker) -> Self {
@@ -209,6 +236,7 @@ impl Tabs {
             children: RefCell::new(Vec::new()),
             handler,
             silent,
+            tail_owners: Cell::new(TailOwners::default()),
             _observer: observer,
         }))
     }
@@ -249,17 +277,23 @@ impl Tabs {
         item.setView(Some(&host));
         self.0.native.addTabViewItem(&item);
         self.0.children.borrow_mut().push(child.boxed_clone());
+        child.set_tail_owners(self.0.tail_owners.get().inside(&self.0.native));
+    }
+
+    /// Whether `child` is still the content of that tab (see
+    /// [`crate::layout::is_placed_in`]).
+    fn holds(item: &NSTabViewItem, child: &dyn Widget) -> bool {
+        let view = child.native_view();
+        item.view(MainThreadMarker::from(&*view))
+            .is_some_and(|host| crate::layout::is_placed_in(&view, &host))
     }
 
     /// Takes the content out of a removed tab's view, unless it has moved to another
-    /// parent (see [`crate::layout::is_placed_in`]).
+    /// parent (see [`holds`](Self::holds)).
     fn release_content(item: &NSTabViewItem, child: &dyn Widget) {
-        let view = child.native_view();
-        let placed = item
-            .view(MainThreadMarker::from(&*view))
-            .is_some_and(|host| crate::layout::is_placed_in(&view, &host));
-        if placed {
-            view.removeFromSuperview();
+        if Self::holds(item, child) {
+            child.native_view().removeFromSuperview();
+            child.set_tail_owners(TailOwners::default());
         }
     }
 
