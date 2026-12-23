@@ -5,6 +5,10 @@
 //! visible item, and expanding or collapsing a branch inserts or deletes the rows of
 //! what is inside it.
 //!
+//! The table asks only for the cells on screen, so the widgets of a tree whose rows are
+//! built by the app ([`Tree::set_row_builder`]) are built then, and dropped when their cell
+//! leaves the screen.
+//!
 //! Items hidden inside a collapsed branch keep their own expansion, and stay selected,
 //! as on the other platforms.
 
@@ -12,7 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
-use naui_core::{Align, SelectionMode, TreeItem};
+use naui_core::{Align, Result, SelectionMode, TreeItem, TreeRowSource, VisibleItems};
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol as _;
 use objc2::MainThreadMarker;
@@ -44,7 +48,11 @@ const DISCLOSURE: f64 = 28.0;
 const LEADING: f64 = 8.0;
 
 /// The widgets of items made from [`TreeRow`]s, by path.
-type Contents = HashMap<Vec<usize>, Box<dyn Widget>>;
+type Contents = HashMap<Vec<usize>, Rc<dyn Widget>>;
+
+/// What was built for a row, and the number of its building ([`RowCell::stamp_of`]). The
+/// widget is `None` if it could not be built.
+type Built = (u64, Option<Rc<dyn Widget>>);
 
 /// One item to put in a tree, with a widget as its content.
 ///
@@ -148,7 +156,7 @@ impl TreeRow {
     fn collect(rows: &[TreeRow], path: &mut Vec<usize>, out: &mut Contents) {
         for (index, row) in rows.iter().enumerate() {
             path.push(index);
-            out.insert(path.clone(), row.content.boxed_clone());
+            out.insert(path.clone(), Rc::from(row.content.boxed_clone()));
             TreeRow::collect(&row.children, path, out);
             path.pop();
         }
@@ -164,9 +172,15 @@ struct TreeInner {
     view: RowsView,
     owner: CellOwner,
     items: RefCell<Vec<TreeItem>>,
-    contents: RefCell<Contents>,
+    /// Where the content of the rows comes from: the items' text or widgets.
+    rows: TreeRowSource<Rc<dyn Widget>>,
+    /// The widgets the app's function built, until their cells leave the screen.
+    built: RefCell<HashMap<Vec<usize>, Built>>,
+    stamp: Cell<u64>,
+    /// Whether the app's function is building a row right now.
+    building: Cell<bool>,
     /// The items that have a row now, from the top.
-    shown: RefCell<Vec<Vec<usize>>>,
+    shown: RefCell<Rc<VisibleItems>>,
     /// The branches that are expanded, those hidden inside collapsed ones included.
     expanded: RefCell<HashSet<Vec<usize>>>,
     /// The selected items (normalized, in tree order), hidden ones included.
@@ -220,26 +234,63 @@ fn content_start(depth: usize) -> f64 {
 
 impl TreeInner {
     fn path_at(&self, row: usize) -> Option<Vec<usize>> {
-        self.shown.borrow().get(row).cloned()
+        self.shown.borrow().path(row).map(<[usize]>::to_vec)
     }
 
     fn row_of(&self, path: &[usize]) -> Option<usize> {
-        self.shown.borrow().iter().position(|shown| shown == path)
+        self.shown.borrow().index_of(path)
     }
 
     fn is_branch(&self, path: &[usize]) -> bool {
         TreeItem::at(&self.items.borrow(), path).is_some_and(|item| !item.is_leaf())
     }
 
-    fn visible(&self) -> Vec<Vec<usize>> {
+    fn visible(&self) -> VisibleItems {
         let expanded = self.expanded.borrow();
-        TreeItem::visible(&self.items.borrow(), |path| expanded.contains(path))
+        VisibleItems::new(&self.items.borrow(), |path| expanded.contains(path))
+    }
+
+    /// The widget of an item and the number of its building, building it if it is not
+    /// built yet.
+    ///
+    /// `None` if the items were replaced while building it: the table reloads afterwards.
+    fn content(&self, path: &[usize]) -> Option<Built> {
+        if !self.rows.is_built() {
+            return Some((0, self.rows.row(path).and_then(Result::ok)));
+        }
+        if let Some(built) = self.built.borrow().get(path) {
+            return Some(built.clone());
+        }
+        let generation = self.rows.generation();
+        let was_building = self.building.replace(true);
+        let content = self.rows.row(path);
+        self.building.set(was_building);
+        if self.rows.generation() != generation {
+            return None;
+        }
+        // 組み立てに失敗した行は、空の行にする。
+        let content = content?.ok();
+        if let Some(content) = &content {
+            // 見えるところへ戻ってきたための組み立てでは引き取らない。
+            if self.rows.is_first(path) {
+                claim(&content.native_view(), self.owner);
+            }
+        }
+        let built = (self.stamp.get() + 1, content);
+        self.stamp.set(built.0);
+        self.built.borrow_mut().insert(path.to_vec(), built.clone());
+        Some(built)
+    }
+
+    fn forget_built(&self) {
+        // 行のウィジェットの後始末が行へ戻ってきてもよいよう、借りたまま捨てない。
+        drop(self.built.take());
     }
 
     /// The height of the content of a row, its padding included.
     fn height_of(&self, path: &[usize], width: f64) -> f64 {
-        let contents = self.contents.borrow();
-        let height = match contents.get(path) {
+        let content = self.content(path).and_then(|(_, content)| content);
+        let height = match content {
             Some(content) => {
                 let view = content.native_view();
                 let height = if self.owner.may_take(&view) && layout::takes_space(&view) {
@@ -250,6 +301,7 @@ impl TreeInner {
                 };
                 height + ROW_PADDING * 2.0
             }
+            None if self.rows.holds_widgets() => MIN_ROW_HEIGHT,
             None => text_height(
                 TreeItem::at(&self.items.borrow(), path).is_some_and(|item| item.detail.is_some()),
             ),
@@ -259,34 +311,43 @@ impl TreeInner {
 
     /// The rows of the selected items that are visible now.
     fn selected_rows(&self) -> Vec<usize> {
+        let shown = self.shown.borrow();
         let selection = self.selection.borrow();
-        self.shown
-            .borrow()
+        selection
             .iter()
-            .enumerate()
-            .filter(|(_, path)| selection.contains(path))
-            .map(|(row, _)| row)
+            .filter_map(|path| shown.index_of(path))
             .collect()
     }
 
-    /// Reads all rows again.
+    /// Reads all rows again. While a row is being built the table is in the middle of
+    /// asking, so it reads them once that is over.
     fn reload(&self) {
-        *self.shown.borrow_mut() = self.visible();
-        self.view.reload(&self.selected_rows(), false, || {});
+        *self.shown.borrow_mut() = Rc::new(self.visible());
+        let weak = self.this.clone();
+        self.view
+            .reload(&self.selected_rows(), self.building.get(), move || {
+                if let Some(inner) = weak.upgrade() {
+                    if inner.view.is_stale() {
+                        inner.reload();
+                    }
+                }
+            });
     }
 
     /// Makes the rows match the expansion, inserting and deleting only those that
     /// change.
     fn update_rows(&self) {
         let after = self.visible();
-        if *self.shown.borrow() == after {
+        if **self.shown.borrow() == after {
             return;
         }
         let table = &self.native;
-        if table.window().is_none() {
+        // 行を組み立てている間と読み直しを待っている間、表は前の行のまま。
+        if table.window().is_none() || self.building.get() || self.view.is_stale() {
             self.reload();
             return;
         }
+        let after = Rc::new(after);
         let before = self.shown.replace(after.clone());
         // 残る行の順番は変わらないので、無くなった行と増えた行だけで足りる。
         let missing = |from: &[Vec<usize>], there: &[Vec<usize>]| {
@@ -299,7 +360,10 @@ impl TreeInner {
                 .collect();
             NSArray::from_retained_slice(&paths)
         };
-        let (gone, new) = (missing(&before, &after), missing(&after, &before));
+        let (gone, new) = (
+            missing(before.paths(), after.paths()),
+            missing(after.paths(), before.paths()),
+        );
         let updates = block2::RcBlock::new({
             let table = table.clone();
             move || {
@@ -369,6 +433,8 @@ impl TreeInner {
 enum Content {
     Text(TextLines),
     Widget(Slot),
+    /// The widget could not be built.
+    Empty,
 }
 
 impl RowModel for TreeInner {
@@ -379,12 +445,15 @@ impl RowModel for TreeInner {
     fn cell(&self, index: usize) -> Option<Retained<UITableViewCell>> {
         let path = self.path_at(index)?;
         let mtm = self.view.mtm;
+        // アプリの関数が動くので、何も借りずに呼ぶ。
+        let (stamp, widget) = self.content(&path)?;
         let items = self.items.borrow();
         let item = TreeItem::at(&items, &path)?;
         // 選べるかどうかは祖先まで見て決まる。淡い見た目もそれにそろえる。
         let enabled = TreeItem::selectable(&items, &path);
-        let content = match self.contents.borrow().get(&path) {
+        let content = match &widget {
             Some(content) => Content::Widget(Slot::new(mtm, &**content, Align::Fill, self.owner)),
+            None if self.rows.holds_widgets() => Content::Empty,
             None => Content::Text(TextLines::new(
                 mtm,
                 &item.label,
@@ -395,6 +464,7 @@ impl RowModel for TreeInner {
         let mut views: Vec<Retained<UIView>> = match &content {
             Content::Text(lines) => lines.views().map(|view| view.retain_view()).collect(),
             Content::Widget(slot) => vec![slot.view()],
+            Content::Empty => Vec::new(),
         };
         let disclosure = (!item.is_leaf()).then(|| self.disclosure(&path));
         if let Some((button, _)) = &disclosure {
@@ -436,11 +506,26 @@ impl RowModel for TreeInner {
                         let size = CGSize::new(room, (height - ROW_PADDING * 2.0).max(0.0));
                         layout::place(host, &slot.view(), CGRect::new(origin, size));
                     }
+                    Content::Empty => {}
                 }
             }),
             height: Some(Box::new(height)),
         };
-        Some(RowCell::create(mtm, self.owner, 0, enabled, content))
+        Some(RowCell::create(mtm, self.owner, stamp, enabled, content))
+    }
+
+    fn ended(&self, cell: &UITableViewCell) {
+        let Some(stamp) = RowCell::stamp_of(cell) else {
+            return;
+        };
+        let mut built = self.built.borrow_mut();
+        let path = built
+            .iter()
+            .find(|(_, (at, _))| *at == stamp)
+            .map(|(path, _)| path.clone());
+        let content = path.and_then(|path| built.remove(&path));
+        drop(built);
+        drop(content);
     }
 
     fn can_select(&self, index: usize) -> bool {
@@ -484,8 +569,11 @@ impl Tree {
             view,
             owner: CellOwner::default(),
             items: RefCell::new(Vec::new()),
-            contents: RefCell::default(),
-            shown: RefCell::new(Vec::new()),
+            rows: TreeRowSource::default(),
+            built: RefCell::default(),
+            stamp: Cell::new(0),
+            building: Cell::new(false),
+            shown: RefCell::default(),
             expanded: RefCell::default(),
             selection: RefCell::new(Vec::new()),
             mode: Cell::new(SelectionMode::Single),
@@ -507,10 +595,16 @@ impl Tree {
                 inner.view.width()
             };
             let shown = inner.shown.borrow().clone();
+            // 行を組み立てている最中に別の行を組み立てない。
+            if inner.building.get() {
+                return (width, MIN_ROW_HEIGHT * shown.len() as f64);
+            }
             let height = inner
                 .view
                 .natural_height(shown.len(), available.height, |row| {
-                    inner.height_of(&shown[row], width)
+                    shown
+                        .path(row)
+                        .map_or(0.0, |path| inner.height_of(path, width))
                 });
             (width, height)
         });
@@ -521,7 +615,8 @@ impl Tree {
     ///
     /// Expansion returns to what [`TreeItem::expanded`] says.
     pub fn set_items(&self, items: &[TreeItem]) {
-        self.load(items, Contents::new());
+        self.0.rows.set_text();
+        self.load(items);
     }
 
     /// Rebuilds the items with widgets as their content. Paths change meaning, so the
@@ -536,12 +631,63 @@ impl Tree {
         for content in contents.values() {
             claim(&content.native_view(), self.0.owner);
         }
-        self.load(&TreeRow::skeleton(rows), contents);
+        self.0.rows.set_rows(contents);
+        self.load(&TreeRow::skeleton(rows));
     }
 
-    /// Replaces the items and their widgets, and shows them anew.
-    fn load(&self, items: &[TreeItem], contents: Contents) {
-        let previous = self.0.contents.replace(contents);
+    /// Rebuilds the items with widgets **built when their row becomes visible**.
+    ///
+    /// `items` is the shape of the tree (nesting, [`TreeItem::expanded`],
+    /// [`TreeItem::enabled`]); its text is not shown. `build` receives the path of an item
+    /// and returns the row, of which only the widget is used. It is called for the rows on
+    /// screen (and a few before and after), never for items inside collapsed branches, so
+    /// the widgets may be recreated every time: keep per-item state in the app's data.
+    /// Paths change meaning, so the selection is cleared.
+    ///
+    /// With its height left to the content, rows are built from the top to measure it,
+    /// for a few screens at most.
+    ///
+    /// ```no_run
+    /// # use naui_core::TreeItem;
+    /// # use naui_ios::{Tree, TreeRow, Ui};
+    /// # fn fill(ui: &Ui, tree: &Tree, folders: Vec<(String, Vec<String>)>) {
+    /// let shape: Vec<TreeItem> = folders
+    ///     .iter()
+    ///     .map(|(_, files)| TreeItem::new("").children(files.iter().map(|_| TreeItem::new(""))))
+    ///     .collect();
+    /// let ui = ui.clone();
+    /// tree.set_row_builder(&shape, move |path| {
+    ///     let (name, files) = &folders[path[0]];
+    ///     let text = path.get(1).map_or(name, |&file| &files[file]);
+    ///     Ok(TreeRow::new(&ui.label(text)?))
+    /// });
+    /// # }
+    /// ```
+    pub fn set_row_builder(
+        &self,
+        items: &[TreeItem],
+        mut build: impl FnMut(&[usize]) -> Result<TreeRow> + 'static,
+    ) {
+        self.0
+            .rows
+            .set_builder(move |path| build(path).map(|row| Rc::from(row.content)));
+        self.load(items);
+    }
+
+    /// Builds the visible rows again. The items, their expansion and the selection stay.
+    ///
+    /// Use it when what the function passed to [`Tree::set_row_builder`] returns has
+    /// changed.
+    pub fn refresh(&self) {
+        self.0.rows.hand_over_again();
+        self.0.forget_built();
+        self.0.reload();
+    }
+
+    /// Replaces the items and shows them anew. Where their content comes from has been
+    /// set already.
+    fn load(&self, items: &[TreeItem]) {
+        self.0.forget_built();
         *self.0.items.borrow_mut() = items.to_vec();
         self.0.selection.borrow_mut().clear();
         let mut expanded = HashSet::new();
@@ -555,7 +701,6 @@ impl Tree {
         });
         *self.0.expanded.borrow_mut() = expanded;
         self.0.reload();
-        drop(previous);
     }
 
     /// The total number of items, descendants included.
@@ -601,6 +746,18 @@ impl Tree {
         }
         self.0.mark(&path[..path.len().saturating_sub(1)], true);
         self.0.update_rows();
+        // 行を組み立てている間は、表が並べている途中なので送れない。
+        if self.0.building.get() {
+            let (weak, path) = (self.0.this.clone(), path.to_vec());
+            let generation = self.0.rows.generation();
+            crate::main_thread::defer(self.0.view.mtm, move || {
+                let tree = weak.upgrade().map(Tree);
+                if let Some(tree) = tree.filter(|tree| tree.0.rows.generation() == generation) {
+                    tree.scroll_to_item(&path);
+                }
+            });
+            return;
+        }
         if let Some(row) = self.0.row_of(path) {
             self.0.view.scroll_to(row);
         }
