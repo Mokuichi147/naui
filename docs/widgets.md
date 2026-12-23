@@ -323,11 +323,16 @@ collected in [Known limitations](known-limitations.md).
   growing). `TreeView`'s multiple selection is check boxes that also select a
   branch's descendants (and its parent once all children are), which cannot be
   turned off, so with `SelectionMode::Multiple` the same frame holds a `ListView`
-  with `Extended` selection instead. Its rows are built in advance for every item,
+  with `Extended` selection instead. Its rows are
   indented 16 px per level, with a borderless `Button` carrying `TreeViewItem`'s
   chevron glyphs (`\u{E76C}` / `\u{E70D}`); collapsing a branch takes its rows out
   of the `ListView` and expanding puts them back, and naui keeps the selection of
-  the hidden ones.
+  the hidden ones. In both, the inside of a branch is made when it is first expanded
+  (`TreeViewNode.HasUnrealizedChildren` shows the chevron until then). With more than
+  200 items, or with `set_row_builder`, a row's content goes into a slot; with more than
+  200 the slot is filled on its `Loading`, when WinUI puts the row on screen, and emptied
+  on `Unloaded`. `ContainerContentChanging`, WinUI's own event for this, is not in the
+  projection.
 - **`PopupMenu`**: A `MenuFlyout`. Positioning, shadow, rounded corners, light
   dismiss, keyboard operation (arrows and Esc) and wrapping at screen edges all come
   from WinUI. Right-click is delegated to `UIElement.ContextFlyout`, so long press
@@ -523,7 +528,10 @@ collected in [Known limitations](known-limitations.md).
   causes, and writes it back when the branch is expanded again. Whether a change by
   the user keeps the hidden ones is read from the modifier keys of the event AppKit
   is handling (`NSApp.currentEvent`): ⌘ keeps them, ⇧ and plain clicks or keys drop
-  them.
+  them. The outline view asks for children, heights and cells only as it needs them, so
+  a row's content is built when it asks for the cell and dropped with it. A row not built
+  yet reports an estimated height, corrected with
+  `noteHeightOfRowsWithIndexesChanged:` once its content is known.
 - **`Popover`**: `NSPopover` with `NSPopoverBehaviorTransient` (closes on a click
   outside or Esc). The content is placed with a 12 pt margin in the view of its
   `contentViewController`, and the popover's size follows that view's constraints,
@@ -583,7 +591,8 @@ collected in [Known limitations](known-limitations.md).
   through `buildMenuWithBuilder:`.
 - **`List` / `Table` / `Tree`**: `UITableView`, with each row a self-sizing cell that
   measures its content with naui's layout. `UITableView` has one column, so the cells
-  of a `Table` lay out naui's columns and the headings are a row of buttons above.
+  of a `Table` lay out naui's columns and the headings are a row of buttons above. The
+  content of a `Tree` row is built when `UITableView` asks for its cell.
 - **`Checkbox` / `RadioGroup`**: `UIButton`s with the symbols `checkmark.square.fill`,
   `circle` and so on, reported to VoiceOver with their state.
 - **`PopupMenu`**: attached to a widget it is a `UIContextMenuInteraction`. Opened from
@@ -741,10 +750,12 @@ collected in [Known limitations](known-limitations.md).
   decide it (as in a windowed table), so the column can be made narrower than its text.
 - **`Tree`**: Instead of `GtkTreeExpander` (only for `GtkListView`), it is built
   from `GtkListBox` rows and disclosure buttons. Rows inside collapsed branches are
-  only made invisible, so they keep their selection; with `SelectionMode::Multiple`
+  not built, and naui keeps their selection; with `SelectionMode::Multiple`
   the `GtkListBox` selects with Ctrl / Shift as for `List` (its Shift ranges and
   Ctrl + A pick only visible rows, and a plain click or a Shift range unselects the
-  invisible ones too).
+  invisible ones too). With many visible rows, only those on screen are in the
+  `GtkListBox`, between two spacers as in `List`; naui then handles Page Up / Down,
+  Home / End, Ctrl + A and Shift ranges itself, so they reach rows not built.
 - **`Window` state**: On X11, the window manager sometimes does not restore a window
   with `unminimize` alone, so restoring from minimized also asks for it to be brought
   to the front with `present`. Minimizing requested before showing is applied after
@@ -862,7 +873,10 @@ collected in [Known limitations](known-limitations.md).
   WAI-ARIA's tree view pattern (↑ / ↓ move, → expands or moves to the first child,
   ← collapses or moves to the parent). Multiple selection sets
   `aria-multiselectable` and takes clicks with ⌘ / Ctrl / Shift, Shift + arrows,
-  Ctrl + arrows with Space, and Ctrl + A, as the composed `List` does.
+  Ctrl + arrows with Space, and Ctrl + A, as the composed `List` does. The visible
+  items are laid out flat, with their place told by `aria-level`, `aria-posinset` and
+  `aria-setsize` rather than nested `role="group"`s, so that with many of them only the
+  rows on screen are in the document, between two spacers as in `List`.
 - **`Dialog` and `Sheet`**: The same `<dialog>`; a sheet leaves the body text
   empty and has a minimum width of 320 px (`SHEET_MIN_WIDTH`, but no wider than the
   viewport allows). Enter in a text field (an `<input>` other than check boxes,

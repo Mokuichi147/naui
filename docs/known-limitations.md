@@ -249,9 +249,23 @@ that shape are covered in
     the browser can handle (about 33 million px in Chromium), the mapping between
     the scroll bar position and rows drifts (around 1 million rows for 30 px rows).
     Selection by index and `set_rows` work even with more than that.
-- `Tree` builds every item when it is passed (`set_items` / `set_rows`), including
-  items inside collapsed branches; unlike `List` and `Table`, it does not build only
-  the rows on screen. Items are addressed by paths
+- `Tree` takes the shape of the whole tree at once (`&[TreeItem]`), so branches
+  cannot ask the app for their children when they are expanded. Only the content of
+  the rows is built as they come on screen: nothing inside a collapsed branch is
+  built, and with more than 200 items (visible rows on Linux and the Web) nothing off
+  screen either. This leads to the following rules.
+  - The widgets of `set_rows` are created by the app beforehand; `set_row_builder`
+    creates them as their rows come on screen, and may create them again each time.
+  - On Linux and the Web, **all rows are assumed to have the same height** once there
+    are more than 200, as in `List`; a taller row appearing later moves the scroll
+    position. Elsewhere a row's height is estimated until it is built, so the scroll
+    bar can move a little.
+  - A control inside a row loses the keyboard focus when its row leaves the screen.
+  - If `build` returns an error, that row stays empty.
+  - On Windows, a row that has come up once in the multiple selection `ListView`
+    keeps its empty `ListViewItem`, so expanding a branch with very many items takes
+    time and memory for each of them, though not for their content.
+- `Tree` items are addressed by paths
   (`&[usize]`), and they cannot be rearranged by dragging. Keys typed into a field
   inside a `TreeRow` are kept from the tree only on the Web; elsewhere keys the field
   does not use itself (an arrow key in a one-line field, for example) may move the
