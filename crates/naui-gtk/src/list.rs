@@ -24,13 +24,14 @@ use std::rc::{Rc, Weak};
 use gtk::prelude::*;
 use gtk::{gdk, glib, graphene};
 use naui_core::{
-    keeps_row_window, list_row_window, merge_hidden_selection, Align, ListItem, Orientation, Point,
-    Result, RowMove, RowSource, RowWindow, SelectionGesture, SelectionMode, Sizing, TextColor,
-    TextStyle, ROW_WINDOW_OVERSCAN,
+    finish_active_drag, keeps_row_window, list_row_window, merge_hidden_selection, Align, DragData,
+    ListItem, Orientation, Point, Result, RowDragging, RowDropAction, RowMove, RowSource,
+    RowWindow, SelectionGesture, SelectionMode, Sizing, TextColor, TextStyle, ROW_WINDOW_OVERSCAN,
 };
 
 use crate::bin::{Placement, SizeBin};
 use crate::callback::{Notifier, SelectionNotifier, Slot};
+use crate::drag::{drop_above, install_drop_style, EdgeScroll};
 use crate::handover::Owner;
 use crate::widgets::{impl_widget, without_signal, Label, Stack, Widget};
 
@@ -206,28 +207,18 @@ struct ListInner {
     /// Whether the user can drag rows ([`List::set_reorderable`]).
     reorderable: Cell<bool>,
     /// The rows being dragged out of this list, from the start of the drag to the drop.
-    ///
-    /// This is what a drag carries within the app; the drag's own value
-    /// ([`RowDrag`]) only says which list it came from.
     dragging: RefCell<Option<Vec<usize>>>,
     /// The row showing where a drop would land, and the class drawing the line.
     drop_marker: RefCell<Option<(gtk::ListBoxRow, &'static str)>>,
     /// The handler told about rows the user moved ([`List::on_reorder`]).
     reorder: Notifier<RowMove>,
+    /// The data the rows carry to other widgets, and the data dropped between rows.
+    row_drag: RowDragging<[usize], usize>,
+    /// Scrolls while a drag is held near an edge.
+    edge_scroll: Rc<EdgeScroll>,
 }
 
-/// The value a drag of rows carries: which list the rows come from. The rows
-/// themselves stay in that list ([`ListInner::dragging`]).
-///
-/// It is a boxed type that exists only in this process, so drags from other apps
-/// never carry it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, glib::Boxed)]
-#[boxed_type(name = "NauiListRowDrag")]
-pub(crate) struct RowDrag {
-    list: usize,
-}
-
-/// The classes that draw where dropped rows would land (see [`install_drop_style`]).
+/// The classes that draw where dropped rows would land (see [`crate::drag::install_drop_style`]).
 const DROP_BEFORE: &str = "naui-drop-before";
 const DROP_AFTER: &str = "naui-drop-after";
 
@@ -291,6 +282,8 @@ impl List {
             dragging: RefCell::new(None),
             drop_marker: RefCell::new(None),
             reorder: Notifier::default(),
+            row_drag: RowDragging::default(),
+            edge_scroll: Rc::default(),
         });
         inner
             .native
@@ -702,13 +695,10 @@ impl List {
     /// drags a row, or the selection when the row pressed is selected, a line in the
     /// accent color shows where the rows will land, and naui moves the rows when they
     /// are dropped ([`List::on_reorder`]). Rows that cannot be selected cannot be
-    /// dragged. Drops from other widgets and other apps are refused. The list does not
-    /// scroll by itself while the pointer is near its edge.
+    /// dragged. The list scrolls while the pointer is held near its top or bottom edge.
+    /// Drops from other widgets go to [`List::on_row_drop`].
     pub fn set_reorderable(&self, reorderable: bool) {
         self.0.reorderable.set(reorderable);
-        if reorderable {
-            install_drop_style(&self.0.native);
-        }
     }
 
     pub fn is_reorderable(&self) -> bool {
@@ -737,6 +727,67 @@ impl List {
     /// Moves rows without notifying. The selection stays on the rows it was on.
     pub fn move_rows(&self, moved: &RowMove) {
         self.apply_move(moved, false);
+    }
+
+    /// Lets the user drag rows to other widgets and applications, carrying the data
+    /// `f` returns.
+    ///
+    /// `f` receives the dragged rows (ascending) when a drag starts: the row pressed, or
+    /// the selection when that row is selected. Return `None` for rows that cannot leave
+    /// the list. Rows that cannot be selected cannot be dragged. Widgets of this app
+    /// receive the data with [`List::on_row_drop`], `Tree::on_item_drop` and `on_drop`;
+    /// other applications get a copy of [`DragData::text`] and [`DragData::files`]. A
+    /// list that is also reorderable moves the rows by itself when they are dropped on
+    /// it.
+    pub fn set_row_drag(&self, f: impl FnMut(&[usize]) -> Option<DragData> + 'static) {
+        self.0.row_drag.set_source(f);
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped between the
+    /// rows.
+    ///
+    /// `accepts` is asked while the drag is over the list, with the gap it would land in
+    /// (0 above the first row, the number of rows below the last one), and `f` runs when
+    /// it is dropped. naui changes no rows: put the data into the app's own and set the
+    /// rows again. Rows dragged from this list itself arrive here only while it is not
+    /// [reorderable](List::set_reorderable). What is refused here goes to `on_drop` of
+    /// the list and of the widgets around it.
+    pub fn on_row_drop(
+        &self,
+        accepts: impl Fn(&DragData, usize) -> bool + 'static,
+        mut f: impl FnMut(&DragData, usize) + 'static,
+    ) {
+        self.0.row_drag.target.set(
+            move |data, gap| accepts(data, *gap),
+            move |data, gap| f(data, *gap),
+        );
+    }
+
+    /// The data dragging `rows` would carry ([`List::set_row_drag`]), for tests and
+    /// automation. Rows that cannot be selected are left out.
+    pub fn row_drag_data(&self, rows: &[usize]) -> Option<DragData> {
+        let rows = self.draggable_rows(rows);
+        (!rows.is_empty())
+            .then(|| self.0.row_drag.data_of(&rows))
+            .flatten()
+    }
+
+    /// Drops `data` into the gap `to` through the same path as the user's drop
+    /// ([`List::on_row_drop`]). `false` if it is refused.
+    pub fn drop_data_at(&self, data: &DragData, to: usize) -> bool {
+        self.0.row_drag.target.deliver(data, &to.min(self.len()))
+    }
+
+    /// The rows of `rows` that can be dragged, ascending.
+    fn draggable_rows(&self, rows: &[usize]) -> Vec<usize> {
+        let mut rows: Vec<usize> = rows
+            .iter()
+            .copied()
+            .filter(|&row| self.is_selectable(row))
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows
     }
 
     /// Moves the rows the user dropped, and notifies.
@@ -797,6 +848,86 @@ impl List {
             .compute_bounds(&self.0.native)
             .is_some_and(|bounds| y >= f64::from(bounds.y() + bounds.height() / 2.0));
         start + offset + usize::from(below)
+    }
+
+    /// Starts dragging the row at `index`, or the selection when it is in it. `None` if
+    /// it cannot be dragged; the data inside is `None` for a drag that only reorders.
+    fn begin_drag(&self, index: usize) -> Option<Option<DragData>> {
+        let can_drag = self.is_reorderable() || self.0.row_drag.has_source();
+        if !can_drag || !self.is_selectable(index) {
+            return None;
+        }
+        let selection = self.selection();
+        let rows = match selection.contains(&index) {
+            true => self.draggable_rows(&selection),
+            false => vec![index],
+        };
+        let data = self.0.row_drag.data_of(&rows);
+        if data.is_none() && !self.is_reorderable() {
+            return None;
+        }
+        install_drop_style(&self.0.native);
+        self.0.dragging.replace(Some(rows));
+        self.0.row_drag.begin(data.clone());
+        Some(data)
+    }
+
+    /// What dropping the drag under way at `y` (in the `GtkListBox`'s coordinates) would
+    /// do, and the gap it lands in.
+    fn drop_at(&self, y: f64) -> Option<(RowDropAction, usize)> {
+        let gap = self.drop_gap(y);
+        let dragged = self.0.dragging.borrow().clone();
+        let action = self
+            .0
+            .row_drag
+            .action(self.is_reorderable(), dragged, gap)?;
+        Some((action, gap))
+    }
+
+    /// The drag is at `x`, `y` of the `GtkListBox`. Whether it can be dropped there.
+    fn drag_moved(&self, x: f64, y: f64) -> bool {
+        if !self.0.row_drag.takes_part(self.is_reorderable()) {
+            self.leave_drag();
+            return false;
+        }
+        let weak = Rc::downgrade(&self.0);
+        self.0
+            .edge_scroll
+            .update(&self.0.scroller, &self.0.native, (x, y), move |x, y| {
+                if let Some(inner) = weak.upgrade() {
+                    List(inner).drag_moved(x, y);
+                }
+            });
+        let drop = self.drop_at(y);
+        if drop.is_some() {
+            install_drop_style(&self.0.native);
+        }
+        self.show_drop_marker(drop.as_ref().map(|(_, gap)| *gap));
+        drop.is_some()
+    }
+
+    /// The drag is not over the list any more.
+    fn leave_drag(&self) {
+        self.0.edge_scroll.stop();
+        self.show_drop_marker(None);
+    }
+
+    /// Drops the drag under way at `y`. Whether something took it.
+    fn drag_dropped(&self, y: f64) -> bool {
+        self.leave_drag();
+        let Some((action, gap)) = self.drop_at(y) else {
+            // ここでは受けられない場所なら、外側の受け取り手へ回す。
+            return drop_above(&self.0.native);
+        };
+        finish_active_drag();
+        self.0.dragging.take();
+        match action {
+            RowDropAction::Move(rows) => {
+                self.drop_rows(&rows, gap);
+                true
+            }
+            RowDropAction::Data(data) => self.0.row_drag.target.deliver(&data, &gap),
+        }
     }
 
     /// Draws the line where a drop into `gap` lands: at the top of the row below it, or
@@ -1417,126 +1548,57 @@ fn build_row(item: &ListRow, list: Weak<ListInner>, owner: Owner) -> gtk::ListBo
     row
 }
 
-/// The drag source of a row. It starts a drag only while the list is reorderable and
-/// the row can be selected; the drag takes the selection when the row is in it.
+/// The drag source of a row.
 fn row_drag_source(list: Weak<ListInner>) -> gtk::DragSource {
-    let source = gtk::DragSource::new();
-    source.set_actions(gdk::DragAction::MOVE);
-    source.connect_prepare({
-        let list = list.clone();
-        move |source, _, _| {
+    let ended = list.clone();
+    crate::drag::row_source(
+        move |row| {
             let inner = list.upgrade()?;
-            let row = source.widget().and_downcast::<gtk::ListBoxRow>()?;
             let index = inner.built_start.get() + usize::try_from(row.index()).ok()?;
-            let list = List(inner);
-            if !list.is_reorderable() || !list.is_selectable(index) {
-                return None;
+            List(inner).begin_drag(index)
+        },
+        move || {
+            if let Some(inner) = ended.upgrade() {
+                inner.dragging.take();
+                inner.row_drag.end();
             }
-            let selection = list.selection();
-            let rows = match selection.contains(&index) {
-                true => selection
-                    .into_iter()
-                    .filter(|&row| list.is_selectable(row))
-                    .collect(),
-                false => vec![index],
-            };
-            list.0.dragging.replace(Some(rows));
-            let value = RowDrag {
-                list: Rc::as_ptr(&list.0) as usize,
-            };
-            Some(gdk::ContentProvider::for_value(&value.to_value()))
-        }
-    });
-    // つかんだ行の見た目をそのままドラッグの絵にする。
-    source.connect_drag_begin(|source, _| {
-        if let Some(row) = source.widget() {
-            let paintable = gtk::WidgetPaintable::new(Some(&row));
-            source.set_icon(Some(&paintable), 0, 0);
-        }
-    });
-    source.connect_drag_end(move |_, _, _| {
-        if let Some(inner) = list.upgrade() {
-            inner.dragging.take();
-        }
-    });
-    source
+        },
+    )
 }
 
-/// The drop target on the `GtkListBox`. It takes only drags of this list's own rows.
+/// The drop target on the `GtkListBox`. It takes this list's own rows while it is
+/// reorderable, and the data of other widgets' rows.
 fn drop_target(list: Weak<ListInner>) -> gtk::DropTarget {
-    let target = gtk::DropTarget::new(RowDrag::static_type(), gdk::DragAction::MOVE);
+    let target = crate::drag::row_target();
+    target.connect_accept({
+        let list = list.clone();
+        move |_, drop| {
+            crate::drag::carries_rows(drop)
+                && list
+                    .upgrade()
+                    .is_some_and(|inner| inner.row_drag.takes_part(inner.reorderable.get()))
+        }
+    });
     target.connect_motion({
         let list = list.clone();
-        move |_, _, y| {
-            let Some(inner) = list.upgrade() else {
-                return gdk::DragAction::empty();
-            };
-            let list = List(inner);
-            if !list.is_reorderable() || list.0.dragging.borrow().is_none() {
-                list.show_drop_marker(None);
-                return gdk::DragAction::empty();
-            }
-            list.show_drop_marker(Some(list.drop_gap(y)));
-            gdk::DragAction::MOVE
+        move |target, x, y| match list.upgrade().map(List) {
+            Some(list) if list.drag_moved(x, y) => crate::drag::action_for(target),
+            _ => gdk::DragAction::empty(),
         }
     });
     target.connect_leave({
         let list = list.clone();
         move |_| {
             if let Some(inner) = list.upgrade() {
-                List(inner).show_drop_marker(None);
+                List(inner).leave_drag();
             }
         }
     });
-    target.connect_drop(move |_, value, _, y| {
-        let Some(inner) = list.upgrade() else {
-            return false;
-        };
-        let list = List(inner);
-        list.show_drop_marker(None);
-        let own = value
-            .get::<RowDrag>()
-            .is_ok_and(|drag| drag.list == Rc::as_ptr(&list.0) as usize);
-        let rows = list.0.dragging.take();
-        match rows.filter(|_| own && list.is_reorderable()) {
-            Some(rows) => {
-                let gap = list.drop_gap(y);
-                list.drop_rows(&rows, gap);
-                true
-            }
-            None => false,
-        }
+    target.connect_drop(move |_, _, _, y| {
+        list.upgrade()
+            .is_some_and(|inner| List(inner).drag_dropped(y))
     });
     target
-}
-
-/// Adds the style of the line showing where dropped rows land, once per display.
-///
-/// `GtkListBox` has nothing that marks a gap between rows (`drag_highlight_row` frames
-/// a whole row, which reads as dropping onto it), so naui draws only that line, in
-/// libadwaita's accent color.
-fn install_drop_style(widget: &impl IsA<gtk::Widget>) {
-    const CSS: &str = "\
-        row.naui-drop-before { box-shadow: inset 0 2px @accent_bg_color; }\
-        row.naui-drop-after { box-shadow: inset 0 -2px @accent_bg_color; }";
-    thread_local! {
-        static INSTALLED: RefCell<Vec<gdk::Display>> = const { RefCell::new(Vec::new()) };
-    }
-    let display = widget.as_ref().display();
-    INSTALLED.with(|installed| {
-        let mut installed = installed.borrow_mut();
-        if installed.contains(&display) {
-            return;
-        }
-        let provider = gtk::CssProvider::new();
-        provider.load_from_data(CSS);
-        gtk::style_context_add_provider_for_display(
-            &display,
-            &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-        installed.push(display);
-    });
 }
 
 /// Puts a row's content in the row, filling its width.

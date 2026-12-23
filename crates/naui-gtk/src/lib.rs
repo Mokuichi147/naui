@@ -154,6 +154,7 @@ mod combo_box;
 mod date_picker;
 mod desktop_notifications;
 mod dialog;
+mod drag;
 mod editable_combo_box;
 mod expander;
 mod file_drop;

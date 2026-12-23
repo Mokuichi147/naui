@@ -840,6 +840,22 @@ fn main() {
             list_reorder_with_row_builder,
         ),
         (
+            "行のデータがほかのウィジェットと外のアプリへ渡る",
+            rows_are_dropped_on_other_widgets,
+        ),
+        (
+            "ツリーの項目をドラッグで移すと選択と開閉がついてくる",
+            tree_drag_items_moves_items_and_their_state,
+        ),
+        (
+            "ツリーの項目の移動が GtkDragSource と GtkDropTarget を通る",
+            tree_reorder_goes_through_drag_source_and_drop_target,
+        ),
+        (
+            "ドラッグの間に枝が開き、端でスクロールする",
+            drags_expand_branches_and_scroll,
+        ),
+        (
             "リストの右クリックが行と位置を通知する",
             list_context_menu_notifies,
         ),
@@ -7393,6 +7409,282 @@ fn list_reorder_with_row_builder(ui: &Ui) -> Result<()> {
         "窓の外の行は GtkListBox にない"
     );
     assert_eq!(list_texts(&list)[..2], ["行 1", "行 2"]);
+    window.close();
+    Ok(())
+}
+
+/// Emits `motion` on the naui drop target of `native`, `x` from its left and `fraction`
+/// down the row `index`. Whether the drag can be dropped there.
+fn drag_over(native: &gtk::ListBox, index: i32, x: f64, fraction: f64) -> bool {
+    let (target, y) = drag_place(native, index, fraction);
+    let action = target.emit_by_name::<gtk::gdk::DragAction>("motion", &[&x, &y]);
+    !action.is_empty()
+}
+
+/// Emits `drop` at the same place. Whether something took it.
+fn drop_on(native: &gtk::ListBox, value: &glib::Value, index: i32, x: f64, fraction: f64) -> bool {
+    let (target, y) = drag_place(native, index, fraction);
+    target.emit_by_name::<bool>("drop", &[&glib::BoxedValue(value.clone()), &x, &y])
+}
+
+fn drag_place(native: &gtk::ListBox, index: i32, fraction: f64) -> (gtk::DropTarget, f64) {
+    let bounds = native
+        .row_at_index(index)
+        .and_then(|row| row.compute_bounds(native))
+        .expect("行の位置");
+    let y = f64::from(bounds.y()) + f64::from(bounds.height()) * fraction;
+    (controller_of(native), y)
+}
+
+/// Rows with data are dropped on another list, which decides where it takes them. What
+/// other applications can take is in the drag as well, and what a list refuses goes to
+/// the `on_drop` around it.
+fn rows_are_dropped_on_other_widgets(ui: &Ui) -> Result<()> {
+    use naui_core::DragData;
+
+    let window = ui.window("行を運ぶ", 480.0, 400.0)?;
+    let root = ui.stack(Orientation::Vertical)?;
+    let (from, to) = (ui.list()?, ui.list()?);
+    let label = ui.label("ごみ箱")?;
+    for list in [&from, &to] {
+        list.set_sizing(Sizing::fixed(300.0, 130.0));
+        root.append(list);
+    }
+    root.append(&label);
+    window.set_child(&root);
+    from.set_items(&[
+        ListItem::new("東京"),
+        ListItem::new("大阪"),
+        ListItem::new("那覇").enabled(false),
+    ]);
+    to.set_items(&ListItem::list(["札幌", "仙台"]));
+    window.show();
+    tick(&root.native_widget());
+
+    from.set_selection_mode(SelectionMode::Multiple);
+    from.set_selection(&[0, 1]);
+    let row = |index: i32| list_box_of(&from).row_at_index(index).expect("行");
+    assert!(start_row_drag(&row(0)).is_none(), "既定ではつかめない");
+    from.set_row_drag(|rows| {
+        let data = DragData::new().text("行").files(["/tmp/行.txt"]);
+        (rows != [1]).then(|| data.value(rows.to_vec()))
+    });
+    assert!(start_row_drag(&row(2)).is_none(), "選べない行はつかめない");
+
+    // ほかのアプリが読める文字とファイルも載っている。
+    let source: gtk::DragSource = controller_of(&row(1));
+    let provider = source
+        .emit_by_name::<Option<gtk::gdk::ContentProvider>>("prepare", &[&5.0f64, &5.0f64])
+        .expect("つかめること");
+    let text = provider.value(String::static_type()).expect("文字");
+    assert_eq!(text.get::<String>().as_deref(), Ok("行"));
+    let files = provider
+        .value(gtk::gdk::FileList::static_type())
+        .map(|files| files.get::<gtk::gdk::FileList>().expect("ファイル"))
+        .expect("ファイル");
+    assert_eq!(
+        files.files()[0].path().as_deref(),
+        Some(std::path::Path::new("/tmp/行.txt"))
+    );
+    assert_eq!(
+        source.actions(),
+        gtk::gdk::DragAction::COPY,
+        "外へは写しだけを渡す"
+    );
+
+    let (drops, mut sink) = recorder::<(Vec<usize>, usize)>();
+    to.on_row_drop(
+        |_, gap| gap > 0,
+        move |data, gap| sink((data.get::<Vec<usize>>().cloned().unwrap_or_default(), gap)),
+    );
+    let (outside, mut outer) = recorder::<Vec<usize>>();
+    root.on_drop(
+        |data| data.get::<Vec<usize>>().is_some(),
+        move |data| outer(data.get::<Vec<usize>>().cloned().unwrap_or_default()),
+    );
+    let native = list_box_of(&to);
+    let value = start_row_drag(&row(1)).expect("つかめること");
+    assert!(!drag_over(&native, 0, 10.0, 0.1), "先頭は断る");
+    assert!(drag_over(&native, 0, 10.0, 0.9));
+    assert!(drop_on(&native, &value, 1, 10.0, 0.9));
+    assert_eq!(*drops.borrow(), [(vec![0, 1], 2)]);
+    assert_eq!(list_texts(&from).len(), 3, "行を動かすのはアプリの仕事");
+    assert!(!drop_on(&native, &value, 1, 10.0, 0.9), "一度だけ");
+
+    let value = start_row_drag(&row(1)).expect("つかめること");
+    assert!(
+        drop_on(&native, &value, 0, 10.0, 0.1),
+        "リストが断った場所では外側が受ける"
+    );
+    assert_eq!(*outside.borrow(), [vec![0, 1]]);
+    assert_eq!(drops.borrow().len(), 1);
+
+    // コードからの入口。
+    let data = from.row_drag_data(&[2, 0]).expect("データ");
+    assert_eq!(data.get::<Vec<usize>>(), Some(&vec![0]));
+    assert!(!to.drop_data_at(&data, 0) && to.drop_data_at(&data, 9));
+    assert_eq!(drops.borrow()[1], (vec![0], 2));
+    assert!(label.drop_data(&data));
+    assert_eq!(outside.borrow().len(), 2);
+    assert!(!label.drop_data(&DragData::new()), "断られたら false");
+    window.close();
+    Ok(())
+}
+
+/// A shown tree: src(main.rs, lib.rs) expanded, docs(README), empty.
+fn shown_drag_tree(ui: &Ui) -> Result<(naui_gtk::Window, naui_gtk::Tree)> {
+    let window = ui.window("ツリーのドラッグ", 360.0, 320.0)?;
+    let tree = ui.tree()?;
+    tree.set_sizing(Sizing::fill());
+    tree.set_items(&[
+        TreeItem::new("src")
+            .expanded(true)
+            .children(TreeItem::list(["main.rs", "lib.rs"])),
+        TreeItem::new("docs").child("README"),
+        TreeItem::new("empty"),
+    ]);
+    window.set_child(&tree);
+    window.show();
+    tick(&tree.native_widget());
+    Ok((window, tree))
+}
+
+/// `drag_items` moves the items like the user's drop: what is below them, the selection
+/// and the expansion go along, and `on_reorder` is told.
+fn tree_drag_items_moves_items_and_their_state(ui: &Ui) -> Result<()> {
+    use naui_core::{TreeMove, TreePosition};
+
+    let (window, tree) = shown_drag_tree(ui)?;
+    let (moves, mut sink) = recorder::<TreeMove>();
+    tree.on_reorder(move |moved| sink(moved.clone()));
+    tree.on_select(|_| panic!("選ばれている項目は同じなので来ない"));
+    tree.set_selected(&[0, 1]);
+    let to_docs = TreePosition::new([1], 1);
+    tree.drag_items(&[vec![0]], &to_docs);
+    assert!(moves.borrow().is_empty(), "許すまでは何もしない");
+
+    tree.set_reorderable(true);
+    tree.drag_items(&[vec![0]], &TreePosition::new([0, 1], 0));
+    assert!(moves.borrow().is_empty(), "自分の子孫へは移せない");
+    tree.drag_items(&[vec![0]], &to_docs);
+    assert_eq!(*moves.borrow(), [TreeMove::new([[0]], to_docs.clone())]);
+    assert_eq!(tree_labels(&tree), ["docs", "empty"], "閉じた枝の中へ入る");
+    assert_eq!(tree.selection(), [vec![0, 1, 1]]);
+    tree.set_expanded(&[0], true);
+    assert_eq!(
+        tree_labels(&tree),
+        ["docs", "README", "src", "main.rs", "lib.rs", "empty"],
+        "開いたまま移る"
+    );
+    assert_eq!(tree_native_selected_rows(&tree), [4]);
+
+    tree.set_reorder_filter(|moved| moved.to.parent != [1]);
+    let into_empty = TreePosition::new([1], 0);
+    tree.drag_items(&[vec![0, 0]], &into_empty);
+    assert_eq!(moves.borrow().len(), 1, "アプリが断った移動はしない");
+    tree.move_items(&TreeMove::new([[0, 0]], into_empty));
+    assert_eq!(moves.borrow().len(), 1, "move_items は通知しない");
+    tree.expand(&[1]);
+    assert_eq!(
+        tree_labels(&tree),
+        ["docs", "src", "main.rs", "lib.rs", "empty", "README"]
+    );
+    window.close();
+    Ok(())
+}
+
+/// The pointer's place in a row decides between beside it and into it, its indentation
+/// between the levels a gap stands for, and the row is marked accordingly.
+fn tree_reorder_goes_through_drag_source_and_drop_target(ui: &Ui) -> Result<()> {
+    use naui_core::{TreeMove, TreePosition};
+
+    let (window, tree) = shown_drag_tree(ui)?;
+    let (moves, mut sink) = recorder::<TreeMove>();
+    tree.on_reorder(move |moved| sink(moved.clone()));
+    let native = tree_box_of(&tree);
+    let row = |index: i32| native.row_at_index(index).expect("行");
+    assert!(start_row_drag(&row(0)).is_none());
+    tree.set_reorderable(true);
+
+    // 行は src, main.rs, lib.rs, docs, empty。
+    let value = start_row_drag(&row(0)).expect("つかめること");
+    assert!(!drag_over(&native, 0, 5.0, 0.5), "自分の中へは落とせない");
+    assert!(!drag_over(&native, 1, 5.0, 0.5));
+    assert!(drag_over(&native, 3, 5.0, 0.5));
+    assert!(row(3).has_css_class("naui-drop-into"));
+    assert!(drag_over(&native, 3, 5.0, 0.95));
+    assert!(!row(3).has_css_class("naui-drop-into"));
+    assert!(row(4).has_css_class("naui-tree-drop-before-1"));
+    assert!(drop_on(&native, &value, 3, 5.0, 0.95));
+    assert_eq!(
+        moves.borrow()[0],
+        TreeMove::new([[0]], TreePosition::new([], 2))
+    );
+    assert_eq!(
+        tree_labels(&tree),
+        ["docs", "src", "main.rs", "lib.rs", "empty"]
+    );
+
+    // lib.rs の下端は、字下げで src の中か後ろかを選ぶ。
+    for (x, parent) in [(5.0, vec![]), (120.0, vec![1])] {
+        tick(&native);
+        let value = start_row_drag(&row(0)).expect("つかめること");
+        assert!(drop_on(&native, &value, 3, x, 0.95));
+        let moved = moves.borrow().last().cloned().expect("移動");
+        assert_eq!(moved.to.parent, parent);
+        let back = moved.new_path(&[0]);
+        tree.move_items(&TreeMove::new([back], TreePosition::new([], 0)));
+    }
+    window.close();
+    Ok(())
+}
+
+/// A collapsed branch expands while a drag rests on it, and the list scrolls while it is
+/// held near an edge.
+fn drags_expand_branches_and_scroll(ui: &Ui) -> Result<()> {
+    let (window, tree) = shown_drag_tree(ui)?;
+    tree.set_reorderable(true);
+    let (expanded, mut sink) = recorder::<(Vec<usize>, bool)>();
+    tree.on_expand(move |path, open| sink((path.to_vec(), open)));
+    let native = tree_box_of(&tree);
+    let _value = start_row_drag(&native.row_at_index(4).expect("empty")).expect("つかめること");
+    assert!(drag_over(&native, 3, 5.0, 0.5));
+    spin_until(std::time::Duration::from_secs(5), || {
+        !expanded.borrow().is_empty()
+    });
+    assert_eq!(*expanded.borrow(), [(vec![1], true)]);
+    assert!(tree_labels(&tree).contains(&"README".to_owned()));
+    window.close();
+
+    let window = ui.window("端でのスクロール", 320.0, 240.0)?;
+    let list = ui.list()?;
+    list.set_items(&ListItem::list((0..500).map(|index| format!("行 {index}"))));
+    list.set_reorderable(true);
+    list.set_sizing(Sizing::fill());
+    window.set_child(&list);
+    window.show();
+    for _ in 0..3 {
+        tick(&list.native_widget());
+    }
+    let native = list_box_of(&list);
+    let scroller = native
+        .ancestor(gtk::ScrolledWindow::static_type())
+        .and_downcast::<gtk::ScrolledWindow>()
+        .expect("スクロール領域");
+    let _value = start_row_drag(&native.row_at_index(0).expect("行")).expect("つかめること");
+    let target: gtk::DropTarget = controller_of(&native);
+    let bottom = f64::from(scroller.height()) - 2.0;
+    target.emit_by_name::<gtk::gdk::DragAction>("motion", &[&10.0f64, &bottom]);
+    let adjustment = scroller.vadjustment();
+    spin_until(std::time::Duration::from_secs(5), || {
+        adjustment.value() > 100.0
+    });
+    target.emit_by_name::<()>("leave", &[]);
+    tick(&native);
+    let stopped = adjustment.value();
+    tick(&native);
+    tick(&native);
+    assert_eq!(adjustment.value(), stopped, "離れたら止まる");
     window.close();
     Ok(())
 }

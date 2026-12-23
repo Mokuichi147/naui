@@ -42,6 +42,12 @@ pub(crate) fn set_handler(widget: &impl IsA<gtk::Widget>, f: impl FnMut(&[FileEn
     notifier.set(f);
     let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
     target.set_name(Some(CONTROLLER_NAME));
+    // このアプリの行は、ファイルを運んでいても `on_drop` で受けるもの。
+    target.connect_accept(|_, drop| {
+        drop.formats().contains_type(gdk::FileList::static_type())
+            && drop.actions().contains(gdk::DragAction::COPY)
+            && !crate::drag::carries_rows(drop)
+    });
     target.connect_drop(move |_, value, _, _| {
         // `drop_onto` からなら、渡された項目をそのまま使う。
         let files = match DROPPING.with(|dropping| dropping.borrow_mut().take()) {

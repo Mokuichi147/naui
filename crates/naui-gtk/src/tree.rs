@@ -33,15 +33,18 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use gtk::glib;
 use gtk::prelude::*;
+use gtk::{gdk, glib};
 use naui_core::{
-    keeps_row_window, merge_hidden_paths, row_window, Result, RowWindow, SelectionGesture,
-    SelectionMode, Sizing, TreeItem, TreeRowSource, VisibleItems, ROW_WINDOW_OVERSCAN,
+    finish_active_drag, keeps_row_window, merge_hidden_paths, row_window, tree_drop_spots,
+    DragData, Result, RowWindow, SelectionGesture, SelectionMode, Sizing, TreeDragging,
+    TreeDropAction, TreeDropMark, TreeDropSpot, TreeItem, TreeMove, TreePosition, TreeRowSource,
+    VisibleItems, DRAG_EXPAND_DELAY, ROW_WINDOW_OVERSCAN,
 };
 
 use crate::bin::{Placement, SizeBin};
 use crate::callback::{ExpandNotifier, SelectionNotifier};
+use crate::drag::EdgeScroll;
 use crate::handover::Owner;
 use crate::widgets::{impl_widget, without_signal, Widget};
 
@@ -51,6 +54,19 @@ const INDENT: i32 = 16;
 /// The same width as the expander button. Left empty in leaf rows to align the left
 /// edge of the text.
 const TWISTY_WIDTH: i32 = 24;
+
+/// The space between the expander button and the content.
+const LINE_SPACING: i32 = 4;
+
+/// Where the row of an item `level` deep (1 for a root item) starts.
+fn line_start(level: usize) -> i32 {
+    6 + INDENT * level.saturating_sub(1) as i32
+}
+
+/// Where the text of an item `level` deep starts.
+pub(crate) fn text_start(level: usize) -> i32 {
+    line_start(level) + TWISTY_WIDTH + LINE_SPACING
+}
 
 /// The icon when collapsed (a standard Adwaita icon).
 const ICON_COLLAPSED: &str = "pan-end-symbolic";
@@ -225,6 +241,13 @@ struct TreeInner {
     on_select: SelectionNotifier,
     on_expand: ExpandNotifier,
     handler: RefCell<Option<glib::SignalHandlerId>>,
+    drag: TreeDragging,
+    /// The row showing where a drop would land, and the class drawing it.
+    drop_marker: RefCell<Option<(gtk::ListBoxRow, String)>>,
+    /// The collapsed branch the drag rests on, and the timer that expands it.
+    hover: RefCell<Option<(Vec<usize>, glib::SourceId)>>,
+    /// Scrolls while a drag is held near an edge.
+    edge_scroll: Rc<EdgeScroll>,
 }
 
 /// A list whose nested items can be expanded and collapsed. It scrolls by itself.
@@ -284,6 +307,10 @@ impl Tree {
             on_select: SelectionNotifier::default(),
             on_expand: ExpandNotifier::default(),
             handler: RefCell::new(None),
+            drag: TreeDragging::default(),
+            drop_marker: RefCell::new(None),
+            hover: RefCell::new(None),
+            edge_scroll: Rc::default(),
         });
         // 選択の通知は常時つないでおき、プログラムから変えるときだけ止める。
         let id = {
@@ -298,6 +325,7 @@ impl Tree {
         let this = Self(inner);
         this.watch_input();
         this.watch_scrolling();
+        this.watch_drags();
         this
     }
 
@@ -648,6 +676,115 @@ impl Tree {
         self.0.on_expand.set(f);
     }
 
+    /// Lets the user move the items by dragging them within this tree: to another place
+    /// among their siblings, or into another branch. Off by default.
+    ///
+    /// Each row is a `GtkDragSource` and the `GtkListBox` a `GtkDropTarget`. The user
+    /// drags an item, or the selection when the item pressed is selected. Near the edge
+    /// of a row the items land beside it, where a line in the accent color is drawn, and
+    /// in the middle **into** it, after its last child, where the row is framed. The tree
+    /// scrolls while the pointer is held near its top or bottom edge, and a
+    /// collapsed branch expands while the drag rests on it ([`Tree::on_expand`] is
+    /// called). Items cannot be dropped into themselves, and those that cannot be
+    /// selected cannot be dragged. naui moves the items when they are dropped
+    /// ([`Tree::on_reorder`]).
+    ///
+    /// A leaf takes items too and becomes a branch, since an empty folder is a leaf as
+    /// well. Say which items take others with [`Tree::set_reorder_filter`].
+    pub fn set_reorderable(&self, reorderable: bool) {
+        self.0.drag.set_reorderable(reorderable);
+    }
+
+    pub fn is_reorderable(&self) -> bool {
+        self.0.drag.is_reorderable()
+    }
+
+    /// Decides which moves the user can make. It is asked while the drag is over the
+    /// tree, and a place it returns `false` for is not offered. Every move is allowed by
+    /// default. [`Tree::move_items`] does not ask it.
+    pub fn set_reorder_filter(&self, f: impl Fn(&TreeMove) -> bool + 'static) {
+        self.0.drag.set_filter(f);
+    }
+
+    /// Called after the user moved items by dragging them ([`Tree::set_reorderable`]).
+    ///
+    /// The selection and the expansion have followed the items ([`Tree::on_select`] is
+    /// not called). Move the app's data the same way with [`TreeMove::apply`]; the rows
+    /// on screen are built again once this returns, and for rows from
+    /// [`Tree::set_row_builder`] they read it.
+    pub fn on_reorder(&self, f: impl FnMut(&TreeMove) + 'static) {
+        self.0.drag.set_on_reorder(f);
+    }
+
+    /// Moves the items at `paths` to `to` through the same path as the user's drop
+    /// (notifies). Does nothing unless the tree is reorderable and the move is possible
+    /// and allowed ([`Tree::set_reorder_filter`]); items that cannot be selected stay
+    /// where they are.
+    pub fn drag_items(&self, paths: &[Vec<usize>], to: &TreePosition) {
+        if !self.is_reorderable() {
+            return;
+        }
+        let moved = TreeMove::new(self.draggable_items(paths), to.clone());
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved.filter(|moved| self.0.drag.allows(moved)) {
+            self.apply_move(&moved, true);
+        }
+    }
+
+    /// Moves items without notifying. The selection and the expansion stay on the items
+    /// they were on. Does nothing if the move is impossible ([`TreeMove::within`]).
+    pub fn move_items(&self, moved: &TreeMove) {
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved {
+            self.apply_move(&moved, false);
+        }
+    }
+
+    /// Lets the user drag items to other widgets and applications, carrying the data `f`
+    /// returns.
+    ///
+    /// `f` receives the paths of the dragged items when a drag starts: the item pressed,
+    /// or the selection when that item is selected, without those inside another one of
+    /// them. Return `None` for items that cannot leave the tree. Items that cannot be
+    /// selected cannot be dragged. Widgets of this app receive the data with
+    /// `List::on_row_drop`, [`Tree::on_item_drop`] and `on_drop`; other applications get
+    /// a copy of [`DragData::text`] and [`DragData::files`]. A tree that is also
+    /// reorderable moves the items by itself when they are dropped on it.
+    pub fn set_item_drag(&self, f: impl FnMut(&[Vec<usize>]) -> Option<DragData> + 'static) {
+        self.0.drag.rows.set_source(f);
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped on the items.
+    ///
+    /// `accepts` is asked while the drag is over the tree, with the place it would land,
+    /// and `f` runs when it is dropped. naui changes no items: put the data into the
+    /// app's own and set the items again. Items dragged from this tree itself arrive here
+    /// only while it is not [reorderable](Tree::set_reorderable). What is refused here
+    /// goes to `on_drop` of the tree and of the widgets around it.
+    pub fn on_item_drop(
+        &self,
+        accepts: impl Fn(&DragData, &TreePosition) -> bool + 'static,
+        f: impl FnMut(&DragData, &TreePosition) + 'static,
+    ) {
+        self.0.drag.rows.target.set(accepts, f);
+    }
+
+    /// The data dragging the items at `paths` would carry ([`Tree::set_item_drag`]), for
+    /// tests and automation. Items that cannot be selected are left out.
+    pub fn item_drag_data(&self, paths: &[Vec<usize>]) -> Option<DragData> {
+        let moved = TreeMove::new(self.draggable_items(paths), TreePosition::default());
+        (!moved.items.is_empty())
+            .then(|| self.0.drag.rows.data_of(&moved.items))
+            .flatten()
+    }
+
+    /// Drops `data` at `to` through the same path as the user's drop
+    /// ([`Tree::on_item_drop`]). `false` if it is refused or `to` does not exist.
+    pub fn drop_data_at(&self, data: &DragData, to: &TreePosition) -> bool {
+        let to = to.within(&self.0.items.borrow());
+        to.is_some_and(|to| self.0.drag.rows.target.deliver(data, &to))
+    }
+
     // ------------------------------------------------------------ 組み立て
 
     /// Works out which items have a row now, and builds those on screen. With `keep`, the
@@ -933,10 +1070,10 @@ impl Tree {
         let item = TreeItem::at(&items, path).unwrap_or(&blank);
         let selectable = TreeItem::selectable(&items, path);
 
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, LINE_SPACING);
         line.set_margin_top(4);
         line.set_margin_bottom(4);
-        line.set_margin_start(6 + INDENT * (path.len().saturating_sub(1)) as i32);
+        line.set_margin_start(line_start(path.len()));
         line.set_margin_end(10);
 
         // 左端は開閉のボタン。葉のときは同じ幅を空けて、文字の左端をそろえる。
@@ -1004,6 +1141,7 @@ impl Tree {
         row.set_child(Some(&line));
         row.set_selectable(selectable);
         row.set_activatable(selectable);
+        row.add_controller(self.drag_source(path));
         BuiltRow {
             path: path.to_vec(),
             row,
@@ -1128,6 +1266,241 @@ impl Tree {
             }
         }
         self.show_rows(true);
+    }
+
+    // --------------------------------------------------------- ドラッグ
+
+    /// The items at `paths` that can be dragged.
+    fn draggable_items(&self, paths: &[Vec<usize>]) -> Vec<Vec<usize>> {
+        let items = self.0.items.borrow();
+        paths
+            .iter()
+            .filter(|path| TreeItem::selectable(&items, path))
+            .cloned()
+            .collect()
+    }
+
+    /// Moves the items and, with them, the selection and the expansion, notifies if
+    /// asked, and builds the rows on screen again.
+    ///
+    /// The app moves its data in the notification, and rows from a builder read it, so
+    /// the rows are built only after it. If the app replaced the items in it, they are
+    /// built already.
+    fn apply_move(&self, moved: &TreeMove, notify: bool) {
+        let inner = &self.0;
+        let focused = self.focused_path().map(|path| moved.new_path(&path));
+        moved.apply(&mut inner.items.borrow_mut(), |item| &mut item.children);
+        inner.rows.move_items(moved);
+        let expanded = moved.new_expanded(&inner.expanded.borrow(), &inner.items.borrow());
+        inner.expanded.replace(expanded);
+        let selected = moved.new_paths(&inner.selected.borrow());
+        inner.selected.replace(selected);
+        let anchor = inner
+            .anchor
+            .borrow()
+            .as_ref()
+            .map(|path| moved.new_path(path));
+        inner.anchor.replace(anchor);
+        let generation = inner.rows.generation();
+        if notify {
+            inner.drag.notify(moved);
+        }
+        if inner.rows.generation() != generation {
+            return;
+        }
+        self.show_rows(false);
+        // 組み立て直しは元の場所へフォーカスを戻すので、動いた項目へ移す。
+        let row = focused
+            .and_then(|path| self.shown().index_of(&path))
+            .and_then(|index| self.native_row(index));
+        if let Some(row) = row {
+            self.grab_focus_in_place(&row);
+        }
+    }
+
+    /// The drag source of the row of the item at `path`.
+    fn drag_source(&self, path: &[usize]) -> gtk::DragSource {
+        let (tree, ended) = (Rc::downgrade(&self.0), Rc::downgrade(&self.0));
+        let path = path.to_vec();
+        crate::drag::row_source(
+            move |_| {
+                let inner = tree.upgrade().filter(|inner| inner.drag.can_drag())?;
+                let items =
+                    TreeDragging::grabbed(&inner.items.borrow(), &inner.selected.borrow(), &path);
+                inner.drag.begin(items)
+            },
+            move || {
+                if let Some(inner) = ended.upgrade() {
+                    inner.drag.end();
+                }
+            },
+        )
+    }
+
+    /// Takes drags over the `GtkListBox`: this tree's own items while it is reorderable,
+    /// and the data of other widgets' rows.
+    fn watch_drags(&self) {
+        let target = crate::drag::row_target();
+        let tree = Rc::downgrade(&self.0);
+        target.connect_accept(move |_, drop| {
+            crate::drag::carries_rows(drop)
+                && tree.upgrade().is_some_and(|inner| inner.drag.takes_part())
+        });
+        let tree = Rc::downgrade(&self.0);
+        target.connect_motion(move |target, x, y| match tree.upgrade().map(Tree) {
+            Some(tree) if tree.drag_moved(x, y) => crate::drag::action_for(target),
+            _ => gdk::DragAction::empty(),
+        });
+        let tree = Rc::downgrade(&self.0);
+        target.connect_leave(move |_| {
+            if let Some(inner) = tree.upgrade() {
+                Tree(inner).leave_drag();
+            }
+        });
+        let tree = Rc::downgrade(&self.0);
+        target.connect_drop(move |_, _, x, y| {
+            tree.upgrade()
+                .is_some_and(|inner| Tree(inner).drag_dropped(x, y))
+        });
+        self.0.native.add_controller(target);
+    }
+
+    /// The row at `y` of the `GtkListBox`, how far down it that is (0 to 1), and how deep
+    /// `x` is indented.
+    fn place_at(&self, x: f64, y: f64) -> (Option<usize>, f64, usize) {
+        let native = &self.0.native;
+        let start = match native.direction() {
+            gtk::TextDirection::Rtl => f64::from(native.width()) - x,
+            _ => x,
+        };
+        let level = (start - f64::from(text_start(0))) / f64::from(INDENT);
+        let level = level.max(1.0) as usize;
+        let window = self.0.window.get();
+        let Some(row) = native.row_at_y(y as i32) else {
+            // 一覧の上へはみ出たら先頭の行の上端、下の余白なら最後の行より後ろ。
+            let above = (y < 0.0 && !window.is_empty()).then_some(window.start);
+            return (above, 0.0, level);
+        };
+        let index = window.start + usize::try_from(row.index()).unwrap_or(0);
+        let fraction = row.compute_bounds(native).map_or(0.0, |bounds| {
+            (y - f64::from(bounds.y())) / f64::from(bounds.height()).max(1.0)
+        });
+        (Some(index), fraction, level)
+    }
+
+    /// Where a drop at `x`, `y` would land and what it would do.
+    fn drop_at(&self, x: f64, y: f64) -> Option<(TreeDropSpot, TreeDropAction)> {
+        let (row, fraction, level) = self.place_at(x, y);
+        let spots = tree_drop_spots(&self.0.items.borrow(), &self.shown(), row, fraction, level);
+        let proposals = self.0.drag.proposals(&self.0.items.borrow(), spots);
+        self.0.drag.choose(proposals)
+    }
+
+    /// The drag is at `x`, `y` of the `GtkListBox`. Whether it can be dropped there.
+    fn drag_moved(&self, x: f64, y: f64) -> bool {
+        if !self.0.drag.takes_part() {
+            self.leave_drag();
+            return false;
+        }
+        let weak = Rc::downgrade(&self.0);
+        self.0
+            .edge_scroll
+            .update(&self.0.scroller, &self.0.native, (x, y), move |x, y| {
+                if let Some(inner) = weak.upgrade() {
+                    Tree(inner).drag_moved(x, y);
+                }
+            });
+        self.rest_on(self.branch_at(x, y));
+        let drop = self.drop_at(x, y);
+        self.show_drop_marker(drop.as_ref().map(|(spot, _)| spot.mark));
+        drop.is_some()
+    }
+
+    /// The drag is not over the tree any more.
+    fn leave_drag(&self) {
+        self.0.edge_scroll.stop();
+        self.rest_on(None);
+        self.show_drop_marker(None);
+    }
+
+    /// Drops the drag under way at `x`, `y`. Whether something took it.
+    fn drag_dropped(&self, x: f64, y: f64) -> bool {
+        self.leave_drag();
+        let Some((spot, action)) = self.drop_at(x, y) else {
+            // ここでは受けられない場所なら、外側の受け取り手へ回す。
+            return crate::drag::drop_above(&self.0.native);
+        };
+        finish_active_drag();
+        match action {
+            TreeDropAction::Move(moved) => {
+                self.apply_move(&moved, true);
+                true
+            }
+            TreeDropAction::Data(data) => self.0.drag.rows.target.deliver(&data, &spot.position),
+        }
+    }
+
+    /// The collapsed branch at `x`, `y`.
+    fn branch_at(&self, x: f64, y: f64) -> Option<Vec<usize>> {
+        let path = self.shown().path(self.place_at(x, y).0?)?.to_vec();
+        let branch =
+            TreeItem::at(&self.0.items.borrow(), &path).is_some_and(|item| !item.is_leaf());
+        (branch && !self.is_expanded(&path)).then_some(path)
+    }
+
+    /// Expands `path` once the drag has rested on it long enough.
+    fn rest_on(&self, path: Option<Vec<usize>>) {
+        if self.0.hover.borrow().as_ref().map(|(path, _)| path) == path.as_ref() {
+            return;
+        }
+        if let Some((_, timer)) = self.0.hover.take() {
+            timer.remove();
+        }
+        let Some(path) = path else {
+            return;
+        };
+        let weak = Rc::downgrade(&self.0);
+        let branch = path.clone();
+        let timer = glib::timeout_add_local_once(DRAG_EXPAND_DELAY, move || {
+            if let Some(inner) = weak.upgrade() {
+                // 鳴り終えたタイマーは、もう消せない。
+                inner.hover.take();
+                Tree(inner).toggle(&branch, true);
+            }
+        });
+        self.0.hover.replace(Some((path, timer)));
+    }
+
+    /// Draws where a drop lands: a line between rows, indented as deep as the items will
+    /// be, or a frame around the row that receives them.
+    fn show_drop_marker(&self, mark: Option<TreeDropMark>) {
+        let marker = mark.and_then(|mark| {
+            Some(match mark {
+                TreeDropMark::Row(row) => {
+                    (self.native_row(row)?, crate::drag::DROP_INTO.to_owned())
+                }
+                TreeDropMark::Line { gap, level } => match self.native_row(gap) {
+                    Some(row) => (row, crate::drag::line_class(level, false)),
+                    None => (
+                        self.native_row(gap.checked_sub(1)?)?,
+                        crate::drag::line_class(level, true),
+                    ),
+                },
+            })
+        });
+        if marker.is_some() {
+            crate::drag::install_drop_style(&self.0.native);
+        }
+        let previous = self.0.drop_marker.replace(marker.clone());
+        if previous == marker {
+            return;
+        }
+        if let Some((row, class)) = previous {
+            row.remove_css_class(&class);
+        }
+        if let Some((row, class)) = marker {
+            row.add_css_class(&class);
+        }
     }
 
     // --------------------------------------------------------- 操作の受け口
