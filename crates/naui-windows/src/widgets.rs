@@ -11,7 +11,7 @@ use naui_winui3::Microsoft::UI::Dispatching::{
     DispatcherQueue, DispatcherQueueHandler, DispatcherQueueTimer,
 };
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    Button as XamlButton, CheckBox as XamlCheckBox, Grid, PasswordBox, ProgressRing,
+    Button as XamlButton, CheckBox as XamlCheckBox, Control, Grid, PasswordBox, ProgressRing,
     ScrollBarVisibility, ScrollViewer, Slider as XamlSlider, TextBlock, TextBox,
 };
 use naui_winui3::Microsoft::UI::Xaml::Documents::{
@@ -19,8 +19,8 @@ use naui_winui3::Microsoft::UI::Xaml::Documents::{
 };
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use naui_winui3::Microsoft::UI::Xaml::{
-    Application, FrameworkElement, ResourceDictionary, RoutedEventHandler, SizeChangedEventHandler,
-    Style, TextWrapping, Thickness, UIElement,
+    Application, DependencyPropertyChangedEventHandler, FrameworkElement, ResourceDictionary,
+    RoutedEventHandler, SizeChangedEventHandler, Style, TextWrapping, Thickness, UIElement,
 };
 use windows::Foundation::{EventHandler, PropertyValue, TypedEventHandler};
 use windows_core::{IInspectable, Interface, HSTRING};
@@ -539,14 +539,44 @@ fn label_color_style(brush_key: &str) -> Option<Style> {
 /// role.
 ///
 /// The `Style` holds only the color, so the font stays the control's. Without a role,
-/// or while the control is disabled, there is no `Style` and the text takes the color
-/// the control's template gives it.
-pub(crate) fn apply_control_text_color(text: &TextBlock, color: TextColor, enabled: bool) {
+/// or while `control` is disabled, there is no `Style` and the text takes the color
+/// the control's template gives it. A control inside a disabled one (an `Expander`) is
+/// disabled too, so call it again on every [`on_enabled_change`].
+pub(crate) fn apply_control_text_color(
+    control: &impl Interface,
+    text: &TextBlock,
+    color: TextColor,
+) {
+    let enabled = control
+        .cast::<Control>()
+        .and_then(|control| control.IsEnabled())
+        .unwrap_or(true);
     let style = color
         .xaml_brush_key()
         .filter(|_| enabled)
         .and_then(label_color_style);
     let _ = text.SetStyle(style.as_ref());
+}
+
+/// Calls `apply` whenever `control` becomes enabled or disabled, by its own setting or
+/// by that of a control around it.
+pub(crate) fn on_enabled_change<T: 'static>(
+    control: &impl Interface,
+    target: &Rc<T>,
+    apply: fn(&T),
+) -> Result<()> {
+    let target = UiThreadCell::new(Rc::downgrade(target));
+    let handler = DependencyPropertyChangedEventHandler::new(move |_sender, _args| {
+        if let Some(target) = target.try_with_mut(|weak| weak.upgrade()).flatten() {
+            apply(&target);
+        }
+        Ok(())
+    });
+    control
+        .cast::<Control>()
+        .and_then(|control| control.IsEnabledChanged(&handler))
+        .map(|_| ())
+        .map_err(|e| to_error("subscribe to the enabled state", e))
 }
 
 /// Looks up one entry in the app's resource dictionary. Fluent's type ramp and
@@ -718,6 +748,12 @@ struct CheckboxInner {
     silent: Cell<bool>,
 }
 
+impl CheckboxInner {
+    fn apply_color(&self) {
+        apply_control_text_color(&self.native, &self.label, self.color.get());
+    }
+}
+
 /// A check box (CheckBox).
 #[derive(Clone)]
 pub struct Checkbox(Rc<CheckboxInner>);
@@ -735,13 +771,15 @@ impl Checkbox {
         native
             .SetIsChecked(&bool_ref(false)?)
             .map_err(|e| to_error("initialize the CheckBox", e))?;
-        Ok(Self(Rc::new(CheckboxInner {
+        let this = Self(Rc::new(CheckboxInner {
             native,
             label: text,
             color: Cell::new(TextColor::default()),
             tokens: RefCell::new(Vec::new()),
             silent: Cell::new(false),
-        })))
+        }));
+        on_enabled_change(&this.0.native, &this.0, CheckboxInner::apply_color)?;
+        Ok(this)
     }
 
     pub fn is_checked(&self) -> bool {
@@ -761,7 +799,7 @@ impl Checkbox {
 
     pub fn set_enabled(&self, enabled: bool) {
         let _ = self.0.native.SetIsEnabled(enabled);
-        apply_control_text_color(&self.0.label, self.0.color.get(), enabled);
+        self.0.apply_color();
     }
 
     /// The label's color role. The default is [`TextColor::Default`].
@@ -770,8 +808,7 @@ impl Checkbox {
     /// disabled look.
     pub fn set_color(&self, color: TextColor) {
         self.0.color.set(color);
-        let enabled = self.0.native.IsEnabled().unwrap_or(true);
-        apply_control_text_color(&self.0.label, color, enabled);
+        self.0.apply_color();
     }
 
     /// Called with the new value every time the user toggles it.

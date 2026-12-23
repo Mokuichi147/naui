@@ -21,7 +21,7 @@ use windows_core::{Interface, HSTRING};
 
 use crate::to_error;
 use crate::ui_thread::{HandlerCell, UiThreadCell};
-use crate::widgets::{apply_control_text_color, impl_widget, Widget};
+use crate::widgets::{apply_control_text_color, impl_widget, on_enabled_change, Widget};
 
 /// The handler notified when expansion changes.
 ///
@@ -64,6 +64,12 @@ struct ExpanderInner {
     silent: Cell<bool>,
 }
 
+impl ExpanderInner {
+    fn apply_color(&self) {
+        apply_control_text_color(&self.native, &self.label, self.color.get());
+    }
+}
+
 /// A container whose contents are shown and hidden by clicking its heading.
 #[derive(Clone)]
 pub struct Expander(Rc<ExpanderInner>);
@@ -93,6 +99,7 @@ impl Expander {
             silent: Cell::new(false),
         }));
         this.connect()?;
+        on_enabled_change(&this.0.native, &this.0, ExpanderInner::apply_color)?;
         Ok(this)
     }
 
@@ -163,7 +170,7 @@ impl Expander {
         if let Ok(control) = self.0.native.cast::<Control>() {
             let _ = control.SetIsEnabled(enabled);
         }
-        self.apply_color();
+        self.0.apply_color();
     }
 
     /// The heading's color role. The default is [`TextColor::Default`].
@@ -172,17 +179,7 @@ impl Expander {
     /// disabled look.
     pub fn set_color(&self, color: TextColor) {
         self.0.color.set(color);
-        self.apply_color();
-    }
-
-    fn apply_color(&self) {
-        let enabled = self
-            .0
-            .native
-            .cast::<Control>()
-            .and_then(|control| control.IsEnabled())
-            .unwrap_or(true);
-        apply_control_text_color(&self.0.label, self.0.color.get(), enabled);
+        self.0.apply_color();
     }
 
     /// The contents to collapse. Each call replaces them.

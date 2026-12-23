@@ -18,7 +18,7 @@ use windows_core::{IInspectable, Interface, HSTRING};
 
 use crate::to_error;
 use crate::ui_thread::{HandlerCell, UiThreadCell};
-use crate::widgets::{apply_control_text_color, impl_widget, Widget};
+use crate::widgets::{apply_control_text_color, impl_widget, on_enabled_change, Widget};
 
 /// The handler notified when it is switched.
 ///
@@ -60,6 +60,14 @@ struct ToggleInner {
     silent: Cell<bool>,
 }
 
+impl ToggleInner {
+    fn apply_color(&self) {
+        for label in &self.labels {
+            apply_control_text_color(&self.native, label, self.color.get());
+        }
+    }
+}
+
 /// An on/off switch (`ToggleSwitch`).
 #[derive(Clone)]
 pub struct Toggle(Rc<ToggleInner>);
@@ -96,6 +104,7 @@ impl Toggle {
             handler: ToggleHandler::new(),
             silent: Cell::new(false),
         }));
+        on_enabled_change(&this.0.native, &this.0, ToggleInner::apply_color)?;
         this.connect()?;
         Ok(this)
     }
@@ -140,7 +149,7 @@ impl Toggle {
         if let Ok(control) = self.0.native.cast::<Control>() {
             let _ = control.SetIsEnabled(enabled);
         }
-        self.apply_color();
+        self.0.apply_color();
     }
 
     /// The label's color role. The default is [`TextColor::Default`].
@@ -149,19 +158,7 @@ impl Toggle {
     /// disabled look.
     pub fn set_color(&self, color: TextColor) {
         self.0.color.set(color);
-        self.apply_color();
-    }
-
-    fn apply_color(&self) {
-        let enabled = self
-            .0
-            .native
-            .cast::<Control>()
-            .and_then(|control| control.IsEnabled())
-            .unwrap_or(true);
-        for label in &self.0.labels {
-            apply_control_text_color(label, self.0.color.get(), enabled);
-        }
+        self.0.apply_color();
     }
 
     /// Called with the new state every time the user switches it.

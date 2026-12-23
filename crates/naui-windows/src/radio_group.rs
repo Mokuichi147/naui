@@ -17,7 +17,9 @@ use windows_core::{Interface, HSTRING};
 
 use crate::to_error;
 use crate::ui_thread::UiThreadCell;
-use crate::widgets::{apply_control_text_color, bool_ref, impl_widget, SelectHandler, Widget};
+use crate::widgets::{
+    apply_control_text_color, bool_ref, impl_widget, on_enabled_change, SelectHandler, Widget,
+};
 
 /// The gap between items laid out horizontally. Same as WinUI's
 /// `RadioButtonsColumnSpacing`.
@@ -53,6 +55,19 @@ struct RadioGroupInner {
     enabled: Cell<bool>,
     /// The setting from [`set_color`](RadioGroup::set_color), remembered likewise.
     color: Cell<TextColor>,
+}
+
+impl RadioGroupInner {
+    fn apply_color(&self) {
+        for (button, label) in self
+            .buttons
+            .borrow()
+            .iter()
+            .zip(self.labels.borrow().iter())
+        {
+            apply_control_text_color(button, label, self.color.get());
+        }
+    }
 }
 
 /// A radio group that lays out options and lets the user choose exactly one
@@ -111,7 +126,6 @@ impl RadioGroup {
                 label
                     .SetText(&HSTRING::from(text.as_ref()))
                     .map_err(|e| to_error("set the item label", e))?;
-                apply_control_text_color(&label, this.0.color.get(), enabled);
                 button
                     .SetContent(&label)
                     .map_err(|e| to_error("set the RadioButton content", e))?;
@@ -124,6 +138,7 @@ impl RadioGroup {
                 button
                     .SetIsEnabled(enabled)
                     .map_err(|e| to_error("enable the RadioButton", e))?;
+                on_enabled_change(&button, &this.0, RadioGroupInner::apply_color)?;
 
                 // WinRT のデリゲートは Send + Sync を要求する一方、XAML の
                 // イベントは UI スレッドで届く。弱参照を UiThreadCell に載せ、
@@ -155,6 +170,7 @@ impl RadioGroup {
             }
             *this.0.buttons.borrow_mut() = buttons;
             *this.0.labels.borrow_mut() = labels;
+            this.0.apply_color();
             Ok(())
         })
     }
@@ -222,7 +238,7 @@ impl RadioGroup {
         for button in self.0.buttons.borrow().iter() {
             let _ = button.SetIsEnabled(enabled);
         }
-        self.apply_color();
+        self.0.apply_color();
     }
 
     /// The color role of the options' text. The default is [`TextColor::Default`].
@@ -231,13 +247,7 @@ impl RadioGroup {
     /// disabled look.
     pub fn set_color(&self, color: TextColor) {
         self.0.color.set(color);
-        self.apply_color();
-    }
-
-    fn apply_color(&self) {
-        for label in self.0.labels.borrow().iter() {
-            apply_control_text_color(label, self.0.color.get(), self.0.enabled.get());
-        }
+        self.0.apply_color();
     }
 
     /// Called with the index when an option is chosen. Setting it again replaces the

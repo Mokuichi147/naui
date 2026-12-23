@@ -2429,6 +2429,35 @@ fn text_colors_reach_headings_and_labels(ui: &Ui) -> Result<()> {
     set_enabled(true);
     assert!(all_danger(), "有効へ戻すと色も戻ること");
 
+    // 部品そのものは有効のまま、外側の Expander だけを無効にする。
+    let outer = ui.expander("Outer")?;
+    let inside = ui.stack(Orientation::Vertical)?;
+    inside.append(&expander);
+    inside.append(&checkbox);
+    inside.append(&toggle);
+    inside.append(&radio);
+    outer.set_child(&inside);
+    outer.set_expanded(true);
+    let window = ui.window("text colors", 400.0, 400.0)?;
+    window.set_child(&outer);
+    window.show();
+    pump_until(POPOVER_TIMEOUT, || {
+        native::<CheckBox>(&checkbox).IsLoaded().unwrap_or(false)
+    });
+    assert!(all_danger(), "有効な入れ物の中では色が付くこと");
+    outer.set_enabled(false);
+    pump_until(POPOVER_TIMEOUT, no_style);
+    assert!(no_style(), "入れ物が無効の間も無効の色に任せること");
+    radio.set_items(&["Four"]);
+    set_enabled(true);
+    set_color(TextColor::Danger);
+    pump_until(POPOVER_TIMEOUT, no_style);
+    assert!(no_style(), "入れ物が無効の間に指定しても同じこと");
+    outer.set_enabled(true);
+    pump_until(POPOVER_TIMEOUT, all_danger);
+    assert!(all_danger(), "入れ物を有効へ戻すと色も戻ること");
+    window.close();
+
     set_color(TextColor::Default);
     assert!(no_style(), "既定へ戻ること");
     assert_ne!(color(&group.native_heading()), danger);
