@@ -3,8 +3,9 @@
 //! `WM_ACTIVATE` tells a window that it was activated or deactivated, by another app
 //! as well as by another window of this one. It is what `Window.Activated` is raised
 //! from; naui's windows are subclassed for it because the projection does not include
-//! that event. A `ContentDialog` and a `Flyout` are drawn within the window, so they do
-//! not deactivate it; a file dialog, a window of its own, does.
+//! that event. A `ContentDialog` is drawn within the window, and WinUI does not activate
+//! the window it draws a menu or a drop-down in, so neither deactivates it; a file
+//! dialog does.
 //!
 //! Reading the state and calling the app's closure are deferred through the
 //! dispatcher, so neither runs inside the window procedure (a panic there would

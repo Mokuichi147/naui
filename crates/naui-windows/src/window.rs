@@ -1097,8 +1097,8 @@ impl Window {
     /// app's other windows and of other apps.
     ///
     /// Reads `GetActiveWindow`. A `ContentDialog` (naui's `Dialog` and `Sheet`) is drawn
-    /// inside the window, so it stays active under them. A file dialog is a window of its
-    /// own.
+    /// inside the window, so it stays active under them, and so it does under a popover or
+    /// a menu. A file dialog is a window of its own and makes it inactive.
     pub fn is_active(&self) -> bool {
         self.is_visible()
             && self

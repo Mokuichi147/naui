@@ -669,9 +669,9 @@ that shape are covered in
   screen whose scale differs from the primary one, it differs from `position`.
   Restoring across screens with different DPI has not been checked on a real
   device.
-- `Window::is_active` follows `WM_ACTIVATE`. Whether an open `Popover` or menu, which
-  WinUI may draw in a window of its own, leaves the window active has not been checked
-  on a real device.
+- `Window::is_active` follows `WM_ACTIVATE`. WinUI draws menus and the drop-downs of
+  `ComboBox` and the pickers in a window of their own, but does not activate it, so
+  the window they were opened from stays active.
 - `on_file_drop` is called a moment after the drop, once
   `GetStorageItemsAsync` has read the files. Files without a path (such as the
   inside of a zip shown by Explorer) are left out. Drops onto the title bar go to
