@@ -835,6 +835,13 @@ fn cell_with_content(
     cell
 }
 
+/// The cell of a row whose widget could not be built.
+pub(crate) fn empty_cell_view(mtm: MainThreadMarker, owner: CellOwner) -> Retained<NSView> {
+    let cell = WidgetCell::with_owner(mtm, owner);
+    let view: &NSView = cell.as_ref();
+    view.retain()
+}
+
 /// Connects any widget to Auto Layout, including the row height.
 ///
 /// If the app moved the widget to another parent after handing it to the list, the

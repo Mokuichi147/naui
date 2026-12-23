@@ -405,6 +405,18 @@ fn main() {
             tree_row_controls_do_not_select,
         ),
         (
+            "ツリーは見えている行だけを組み立てる",
+            tree_builds_only_the_rows_it_shows,
+        ),
+        (
+            "ツリーの組み立てた行の高さが見積もりと違えば直る",
+            tree_corrects_the_height_of_a_built_row,
+        ),
+        (
+            "ツリーの行を組み立てる関数の中からツリーを操作できる",
+            tree_builder_can_touch_the_tree,
+        ),
+        (
             "ツリーの通知の中からツリーを操作できる",
             tree_callback_can_touch_the_tree,
         ),
@@ -15140,6 +15152,147 @@ fn tree_rows_are_native_views(ui: &Ui) -> Result<()> {
         "2 行の中身が収まる高さであること: {two_lines} / {}",
         cell.fittingSize().height
     );
+    Ok(())
+}
+
+/// The texts in the cell of a tree's row, building the row if needed.
+fn tree_row_texts(tree: &naui_macos::Tree, row: isize) -> Vec<String> {
+    let outline = tree.native_outline_view();
+    let Some(cell) = outline.viewAtColumn_row_makeIfNecessary(0, row, true) else {
+        return Vec::new();
+    };
+    cell.subviews()
+        .iter()
+        .flat_map(|view| view.subviews().to_vec())
+        .chain(cell.subviews().to_vec())
+        .filter_map(|view| view.downcast::<objc2_app_kit::NSTextField>().ok())
+        .map(|field| field.stringValue().to_string())
+        .collect()
+}
+
+/// However many items a tree has, only the rows on screen are built, and never those
+/// inside a collapsed branch. The items without a row can still be selected, scrolled to
+/// and expanded.
+fn tree_builds_only_the_rows_it_shows(ui: &Ui) -> Result<()> {
+    let built: Rc<RefCell<Vec<Vec<usize>>>> = Rc::default();
+    let items: Vec<TreeItem> = (0..1_000)
+        .map(|_| TreeItem::new("").children((0..100).map(|_| TreeItem::new(""))))
+        .collect();
+    let tree = ui.tree()?;
+    tree.set_selection_mode(SelectionMode::Multiple);
+    tree.set_row_builder(&items, {
+        let built = built.clone();
+        let ui = ui.clone();
+        move |path| {
+            built.borrow_mut().push(path.to_vec());
+            Ok(TreeRow::new(&ui.label(&format!("{path:?}"))?))
+        }
+    });
+    assert_eq!(tree.len(), 101_000);
+    let outline = tree.native_outline_view();
+    assert_eq!(outline.numberOfRows(), 1_000);
+    assert_eq!(
+        *built.borrow(),
+        vec![vec![0]],
+        "見せる前は、高さを見積もる 1 行だけを組み立てること"
+    );
+    assert_eq!(tree_row_texts(&tree, 0), ["[0]"]);
+    assert_eq!(built.borrow().len(), 1, "見積もりの 1 行を使い回すこと");
+    assert_eq!(tree_row_texts(&tree, 700), ["[700]"]);
+    assert_eq!(built.borrow().last(), Some(&vec![700]));
+
+    // 組み立てていない枝も開け、その中の項目も選べる。
+    built.borrow_mut().clear();
+    tree.expand(&[500]);
+    assert_eq!(outline.numberOfRows(), 1_100);
+    tree.set_selection(&[vec![800, 99], vec![3]]);
+    assert_eq!(tree.selection(), vec![vec![3], vec![800, 99]]);
+    assert!(tree.is_expanded(&[800]));
+    assert!(outline.selectedRowIndexes().containsIndex(3));
+    assert!(outline.selectedRowIndexes().containsIndex(800 + 100 + 100));
+    assert!(built.borrow().is_empty(), "行を見せるまで組み立てないこと");
+
+    // 組み立て直しても、開閉と選択は残る。
+    tree.refresh();
+    assert_eq!(*built.borrow(), vec![vec![0]]);
+    assert_eq!(outline.numberOfRows(), 1_200);
+    assert_eq!(tree.selection(), vec![vec![3], vec![800, 99]]);
+    assert!(outline.selectedRowIndexes().containsIndex(3));
+    Ok(())
+}
+
+/// A row that turns out taller than the estimate gets its own height once built.
+fn tree_corrects_the_height_of_a_built_row(ui: &Ui) -> Result<()> {
+    let tree = ui.tree()?;
+    let ui_for_row = ui.clone();
+    tree.set_row_builder(&TreeItem::list(["", "", ""]), move |path| {
+        let content = ui_for_row.stack(Orientation::Vertical)?;
+        for _ in 0..=path[0] * 2 {
+            content.append(&ui_for_row.label("行")?);
+        }
+        Ok(TreeRow::new(&content))
+    });
+    let outline = tree.native_outline_view();
+    let height = |row: isize| outline.rectOfRow(row).size.height;
+    assert_eq!(height(0), height(2), "組み立てる前は見積もり");
+    let _ = tree_row_texts(&tree, 2);
+    pump(0.1);
+    assert!(
+        height(2) > height(0) * 2.0,
+        "組み立てたら中身の高さになること: {} / {}",
+        height(2),
+        height(0)
+    );
+    assert_eq!(height(1), height(0), "組み立てていない行は見積もりのまま");
+    Ok(())
+}
+
+/// The function that builds a row runs while AppKit asks for that row. Expanding,
+/// selecting and replacing the items there take effect right after.
+fn tree_builder_can_touch_the_tree(ui: &Ui) -> Result<()> {
+    /// What to do from inside the function the next time it is called.
+    type Action = Box<dyn FnOnce()>;
+    let tree = ui.tree()?;
+    let act: Rc<RefCell<Option<Action>>> = Rc::default();
+    tree.set_row_builder(&sample_tree(), {
+        let act = act.clone();
+        let ui = ui.clone();
+        move |path| {
+            let action = act.borrow_mut().take();
+            if let Some(action) = action {
+                action();
+            }
+            Ok(TreeRow::new(&ui.label(&format!("{path:?}"))?))
+        }
+    });
+    let outline = tree.native_outline_view();
+    *act.borrow_mut() = Some(Box::new({
+        let tree = tree.clone();
+        move || {
+            tree.set_expanded(&[0], true);
+            tree.set_selected(&[1]);
+            assert!(tree.is_expanded(&[0]));
+            assert_eq!(tree.selected(), Some(vec![1]));
+        }
+    }));
+    assert_eq!(tree_row_texts(&tree, 1), ["[1]"]);
+    pump(0.1);
+    assert_eq!(outline.numberOfRows(), 4);
+    assert_eq!(outline.selectedRow(), 3);
+
+    *act.borrow_mut() = Some(Box::new({
+        let tree = tree.clone();
+        move || tree.set_items(&TreeItem::list(["新しい項目"]))
+    }));
+    assert!(
+        tree_row_texts(&tree, 2).is_empty(),
+        "差し替える前の行は使わないこと"
+    );
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree.selected(), None);
+    pump(0.1);
+    assert_eq!(outline.numberOfRows(), 1);
+    assert_eq!(tree_row_texts(&tree, 0), ["新しい項目"]);
     Ok(())
 }
 
