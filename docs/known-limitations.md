@@ -773,8 +773,8 @@ that shape are covered in
   (`Fullscreen`). `isZoomed` is decided by whether the frame matches the screen's
   work area, so it may return `Maximized` even when the user has manually enlarged
   the window to fill the screen.
-- `Window::is_active` follows AppKit's main window. Switching to another app and back
-  has not been checked on a real device.
+- `Window::is_active` follows AppKit's main window. Switching to another app makes it
+  inactive, and coming back makes it active again.
 - Entering and leaving full screen completes after an animation, so `state` right
   after `set_state` is still the previous state. A state requested during the
   transition is applied after the animation ends.

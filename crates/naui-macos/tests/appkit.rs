@@ -20836,11 +20836,25 @@ fn window_activity_moves_between_windows(ui: &Ui) -> Result<()> {
     let (seen, sink) = recorder();
     first.on_active_change(sink);
     assert!(!first.is_active(), "表示する前");
+    // アクティブでないアプリのウィンドウは main になれない。テストの間だけ
+    // アクセサリにして、終わったら元へ戻す。
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().expect("main thread"));
+    let policy = app.activationPolicy();
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
     first.show();
-    pump_until(2.0, || !seen.borrow().is_empty());
+    for _ in 0..60 {
+        if app.isActive() && !seen.borrow().is_empty() {
+            break;
+        }
+        pump(0.05);
+        deliver_events(&app);
+    }
     if !first.is_active() {
         skip("テストのアプリが前面に出られない環境");
         first.close();
+        app.setActivationPolicy(policy);
         return Ok(());
     }
     pump(0.2);
@@ -20870,5 +20884,6 @@ fn window_activity_moves_between_windows(ui: &Ui) -> Result<()> {
     first.close();
     pump_until(2.0, || seen.borrow().len() == 4);
     assert_eq!(seen.borrow().last(), Some(&false), "閉じると非アクティブ");
+    app.setActivationPolicy(policy);
     Ok(())
 }
