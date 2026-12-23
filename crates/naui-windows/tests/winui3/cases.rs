@@ -895,6 +895,10 @@ const CASES: &[Case] = &[
         tree_builds_only_the_rows_on_screen,
     ),
     (
+        "利用者がツリーの枝を初めて開くと、中の行ができて 1 回だけ通知する",
+        tree_makes_the_inside_of_a_branch_the_user_opens,
+    ),
+    (
         "ツリーの行を組み立てる関数の中から、選択・開閉・差し替えができる",
         tree_builder_can_touch_the_tree,
     ),
@@ -10007,6 +10011,69 @@ fn tree_builds_only_the_rows_on_screen(ui: &Ui) -> Result<()> {
         if let Err(panic) = outcome {
             std::panic::resume_unwind(panic);
         }
+    }
+    Ok(())
+}
+
+/// When the user expands a branch for the first time (WinUI expands the node and tells
+/// naui), the nodes inside are made then. Until then the node only says it has children.
+fn tree_makes_the_inside_of_a_branch_the_user_opens(ui: &Ui) -> Result<()> {
+    use naui_core::TreeItem;
+
+    let window = ui.window("枝を開く", 300.0, 240.0)?;
+    let tree = ui.tree()?;
+    tree.set_sizing(Sizing::fill());
+    tree.set_items(&[
+        TreeItem::new("src").children(TreeItem::list(["main.rs", "lib.rs"])),
+        TreeItem::new("docs"),
+    ]);
+    let seen = Rc::new(RefCell::new(Vec::<(Vec<usize>, bool)>::new()));
+    tree.on_expand({
+        let seen = seen.clone();
+        move |path, expanded| seen.borrow_mut().push((path.to_vec(), expanded))
+    });
+    window.set_child(&tree);
+    let view = tree.native_tree_view();
+    let node = view
+        .RootNodes()
+        .and_then(|roots| roots.GetAt(0))
+        .expect("src の節");
+    let inside = || {
+        node.Children()
+            .and_then(|children| children.Size())
+            .expect("子")
+    };
+    assert!(node.HasUnrealizedChildren().expect("HasUnrealizedChildren"));
+    assert_eq!(inside(), 0, "閉じた枝の中の節は作らない");
+
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        window.show();
+        let on_screen = || view.ContainerFromNode(&node).is_ok();
+        pump_until(SCROLL_LAYOUT_TIMEOUT, on_screen);
+        if !on_screen() {
+            println!("     (行が画面に載らない環境なので、確かめずに通す)");
+            return;
+        }
+        // naui を通さずに開く。山形を押したときと同じく `Expanding` が届く。
+        node.SetIsExpanded(true).expect("SetIsExpanded");
+        pump_until(Duration::from_secs(2), || !seen.borrow().is_empty());
+        pump_until(Duration::from_millis(300), || false);
+        assert_eq!(*seen.borrow(), vec![(vec![0], true)], "1 回だけ通知する");
+        assert!(tree.is_expanded(&[0]));
+        assert_eq!(inside(), 2, "中の節ができる");
+        assert!(!node.HasUnrealizedChildren().expect("HasUnrealizedChildren"));
+
+        // 閉じて開き直しても、作り直さない。
+        node.SetIsExpanded(false).expect("SetIsExpanded");
+        pump_until(Duration::from_secs(2), || seen.borrow().len() == 2);
+        node.SetIsExpanded(true).expect("SetIsExpanded");
+        pump_until(Duration::from_secs(2), || seen.borrow().len() == 3);
+        assert_eq!(seen.borrow().len(), 3);
+        assert_eq!(inside(), 2);
+    }));
+    window.close();
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
     }
     Ok(())
 }

@@ -35,7 +35,7 @@ mod ios {
     use objc2::{msg_send, rc::Retained, runtime::AnyObject};
     use objc2_core_foundation::CGPoint;
     use objc2_foundation::NSIndexPath;
-    use objc2_ui_kit::NSIndexPathUIKitAdditions as _;
+    use objc2_ui_kit::{NSIndexPathUIKitAdditions as _, UIButton, UIControlEvents};
 
     type Case = (
         &'static str,
@@ -1044,7 +1044,6 @@ mod ios {
 
     // ------------------------------------------------------------- ページ
 
-    /// The navigation controller `widget` is shown in.
     /// A tree builds only what is on screen, and never inside a collapsed branch. The
     /// items without a row can still be selected and scrolled to.
     async fn a_tree_builds_the_rows_on_screen(ui: Ui) -> Result<()> {
@@ -1071,6 +1070,30 @@ mod ios {
             built.borrow().len()
         );
         assert!(built.borrow().iter().all(|path| path.len() == 1));
+
+        // 利用者が開閉のボタンで、中をまだ組み立てていない枝を開いて閉じる。
+        let opened = Rc::new(RefCell::new(Vec::<(Vec<usize>, bool)>::new()));
+        tree.on_expand({
+            let opened = opened.clone();
+            move |path, expanded| opened.borrow_mut().push((path.to_vec(), expanded))
+        });
+        for (expanded, rows) in [(true, 1_100), (false, 1_000)] {
+            let path = NSIndexPath::indexPathForRow_inSection(0, 0);
+            let cell = table.cellForRowAtIndexPath(&path).expect("先頭の行");
+            let button = cell
+                .contentView()
+                .subviews()
+                .iter()
+                .find_map(|view| view.downcast::<UIButton>().ok())
+                .expect("開閉のボタン");
+            button.sendActionsForControlEvents(UIControlEvents::TouchUpInside);
+            settle(&ui).await;
+            assert_eq!(tree.is_expanded(&[0]), expanded);
+            assert_eq!(table.numberOfRowsInSection(0), rows);
+            assert_eq!(opened.borrow().last(), Some(&(vec![0], expanded)));
+        }
+        assert!(built.borrow().contains(&vec![0, 0]));
+        assert_eq!(opened.borrow().len(), 2);
 
         built.borrow_mut().clear();
         tree.set_selected(&[700, 50]);
@@ -1142,6 +1165,7 @@ mod ios {
         Ok(())
     }
 
+    /// The navigation controller `widget` is shown in.
     fn navigation_of(
         widget: &dyn Widget,
     ) -> Option<Retained<objc2_ui_kit::UINavigationController>> {

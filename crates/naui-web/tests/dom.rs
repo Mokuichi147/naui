@@ -12286,6 +12286,49 @@ fn tree_items_are_limited_to_the_screen() {
     });
 }
 
+/// The user opens a branch whose inside has not been built, with its mark and with →.
+#[wasm_bindgen_test]
+fn tree_opens_a_branch_not_built() {
+    with_ui(|ui| {
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fixed(300.0, 240.0));
+        let asked = Rc::new(RefCell::new(Vec::<Vec<usize>>::new()));
+        let ui2 = ui.clone();
+        tree.set_row_builder(&wide_tree(300, 2), {
+            let asked = asked.clone();
+            move |path| {
+                asked.borrow_mut().push(path.to_vec());
+                Ok(TreeRow::new(&ui2.label(&format!("行 {path:?}"))?))
+            }
+        });
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        tree.on_expand({
+            let opened = opened.clone();
+            move |path, expanded| opened.borrow_mut().push((path.to_vec(), expanded))
+        });
+        let mounted = Mounted::new(&tree);
+        let root = &mounted.0;
+        assert!(asked.borrow().iter().all(|path| path.len() == 1));
+
+        let twisty: HtmlElement = tree_row(root, "行 [1]")
+            .query_selector("span[aria-hidden=true]")
+            .expect("検索")
+            .expect("開閉の印")
+            .unchecked_into();
+        twisty.click();
+        assert!(tree.is_expanded(&[1]));
+        assert!(asked.borrow().contains(&vec![1, 0]));
+        assert!(!asked.borrow().contains(&vec![0, 0]));
+
+        tree.set_selected(&[0]);
+        press_shortcut(root, "ArrowRight", false, false, false);
+        assert!(tree.is_expanded(&[0]));
+        assert!(asked.borrow().contains(&vec![0, 1]));
+        assert_eq!(*opened.borrow(), vec![(vec![1], true), (vec![0], true)]);
+        Ok(())
+    });
+}
+
 /// Keys reach items that have no row yet: the ends, the parent, a range and everything.
 #[wasm_bindgen_test]
 fn tree_keys_reach_items_not_built() {

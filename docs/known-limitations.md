@@ -262,9 +262,10 @@ that shape are covered in
     bar can move a little.
   - A control inside a row loses the keyboard focus when its row leaves the screen.
   - If `build` returns an error, that row stays empty.
-  - On Windows, a row that has come up once in the multiple selection `ListView`
-    keeps its empty `ListViewItem`, so expanding a branch with very many items takes
-    time and memory for each of them, though not for their content.
+  - On Windows, expanding a branch creates a small object for each item directly inside
+    it (a `TreeViewNode` with an empty slot, or a `ListViewItem` with multiple
+    selection), which stays afterwards. So expanding a branch with very many items
+    takes time and memory for each of them, though not for their content.
 - `Tree` items are addressed by paths
   (`&[usize]`), and they cannot be rearranged by dragging. Keys typed into a field
   inside a `TreeRow` are kept from the tree only on the Web; elsewhere keys the field
