@@ -175,7 +175,8 @@ the start names the file itself:
 On macOS 27, the Dock and a dialog of an app started as a bare executable show the icon,
 and Activity Monitor and Mission Control show the icon of one started with `cargo app`.
 On the Web, the Gallery's page gets the `<link>` and its image decodes (WebKit). On Linux,
-GTK takes the sizes without a warning.
+GTK takes the sizes without a warning. On Windows 11 at 200% display scale, the taskbar
+and Alt+Tab show the icon of the Gallery started as a plain exe.
 
-Not checked: how the icon looks in the Finder, the taskbar and Alt+Tab on Windows, window
+Not checked: how the icon looks in the Finder, Windows after the display scale changes, window
 managers and docks on Linux (X11, GNOME and KDE on Wayland), the Gallery's `.deb`, and embedding the icon in a Windows exe as above.
