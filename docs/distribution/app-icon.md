@@ -25,8 +25,8 @@ that is distributed needs its icon in both places, made from the same picture.
 | macOS, `cargo run` (a bare executable) | The Dock, dialogs. Activity Monitor and Mission Control show the icon of the file instead, a generic "exec" | An `.app`: see [below](#cargo-run-in-an-app) |
 | macOS, `.app` | The same, when the bundle has no icon. When it has one, that one is kept | `CFBundleIconFile` and an `.icns` file (the Finder, Activity Monitor, Mission Control, the Dock before launch, notifications) |
 | iOS | Nowhere: iOS has no icon set at run time | An asset catalog with an app icon, or `CFBundleIcons` |
-| Linux, `cargo run` | The window's icon on X11, and on Wayland where the compositor has `xdg-toplevel-icon` (GTK 4.20 or later) | — |
-| Linux, a package or Flatpak | The same, when no icon named after the app ID is installed. When one is, that one is used | `Icon=` in the `.desktop` file and the icon in the icon theme (the launcher, the dock, GNOME on Wayland) |
+| Linux, `cargo run` | The window's icon on X11, and on Wayland where the compositor has `xdg-toplevel-icon` (GTK 4.20 or later). Nowhere in GNOME | — |
+| Linux, a package or Flatpak | The same, when no icon named after the app ID is installed. When one is, that one is used | `Icon=` in the `.desktop` file and the icon in the icon theme (the launcher, the dock, everywhere in GNOME) |
 | Windows, `cargo run`, a plain exe, an MSI or setup installer | The taskbar, Alt+Tab, the window's row in Task Manager | An icon resource in the exe (Explorer, Task Manager, shortcuts, a pinned taskbar button) |
 | Windows, MSIX | Alt+Tab | The logos in the package's manifest (the Start menu, the taskbar) |
 | Web | The browser's tab, when the page has no icon. When it has one, that one is kept | `<link rel="icon">` in the page, to show it before the app has loaded; `apple-touch-icon` or a web app manifest for home screens |
@@ -108,7 +108,7 @@ GTK 4 names a window's icon after an entry of the icon theme only, so naui hands
 picture to GDK (`gdk_toplevel_set_icon_list`) in sizes from 16 to 256 pixels.
 
 - **X11:** the window carries it (`_NET_WM_ICON`), and the window manager and taskbar
-  show it.
+  show it. GNOME Shell does not, for any app (seen in version 50).
 - **Wayland:** it goes through the `xdg-toplevel-icon` protocol from GTK 4.20 on, to
   compositors that have it. Others, GNOME among them, take the icon only from
   the `.desktop` file whose name is the app ID.
@@ -122,7 +122,9 @@ So a package installs two files, and both work on every desktop:
 
 With an icon of that name in the theme, GTK uses it for the windows too, and
 `Settings::icon` is not used. To try it from `cargo run` on GNOME, copy the two files
-under `~/.local/share` instead of `/usr/share`.
+under `~/.local/share` instead of `/usr/share`, and write the full path of the built
+executable in `Exec=`: a `.desktop` file whose command is not found is ignored, icon and
+all.
 
 The Gallery's `.deb` installs both
 ([`examples/gallery/Cargo.toml`](../../examples/gallery/Cargo.toml)).
@@ -184,10 +186,13 @@ the start names the file itself:
 
 On macOS 27, the Dock and a dialog of an app started as a bare executable show the icon,
 and Activity Monitor and Mission Control show the icon of one started with `cargo app`.
-On the Web, the Gallery's page gets the `<link>` and its image decodes (WebKit). On Linux,
-GTK takes the sizes without a warning. On Windows 11 at 200% display scale, the taskbar
+On the Web, the Gallery's page gets the `<link>` and its image decodes (WebKit). On Linux
+(Ubuntu 26.04, GTK 4.22), an X11 window carries the seven sizes, and a task list made with
+libwnck, the library behind the Xfce and MATE panels, shows them. In GNOME Shell 50 the
+files of the Gallery's `.deb` give the icon to the search, the dock and Alt+Tab, on Wayland
+and X11, and so do copies under `~/.local/share`. On Windows 11 at 200% display scale, the taskbar
 and Alt+Tab show the icon of the Gallery started as a plain exe, and Explorer and Task
 Manager show the one embedded in it.
 
-Not checked: how the icon looks in the Finder, Windows after the display scale changes, window
-managers and docks on Linux (X11, GNOME and KDE on Wayland), and the Gallery's `.deb`.
+Not checked: how the icon looks in the Finder, Windows after the display scale changes, and
+other desktops on Linux, among them KDE and Wayland compositors with `xdg-toplevel-icon`.

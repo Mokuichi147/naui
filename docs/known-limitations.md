@@ -383,8 +383,8 @@ that shape are covered in
 - On macOS, Activity Monitor and Mission Control show the icon of the `.app`, so an app
   started as a bare executable has a generic one there. A Cargo runner that wraps it is
   described in [The app icon](distribution/app-icon.md#cargo-run-in-an-app).
-- It has no effect on iOS, nor in GNOME on Wayland, which takes the icon only from the
-  `.desktop` file named after the app ID. Other Wayland compositors need
+- It has no effect on iOS, nor in GNOME, which takes the icon only from the `.desktop`
+  file named after the app ID, for X11 windows too. Other Wayland compositors need
   `xdg-toplevel-icon` and GTK 4.20.
 - It is set once at startup and cannot be changed while the app runs, and all windows
   share it.

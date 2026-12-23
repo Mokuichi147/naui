@@ -273,7 +273,7 @@ fn main() -> naui::Result<()> {
 ```
 
 It is the icon of the running app. The Finder, Explorer, app launchers, iOS, and GNOME
-on Wayland read the icon from the package instead. When a macOS bundle, the Linux icon
+read the icon from the package instead. When a macOS bundle, the Linux icon
 theme or a web page has its own, naui leaves that one in place. What to put in each
 package is in
 [The app icon](https://github.com/mokuichi147/naui/blob/main/docs/distribution/app-icon.md).

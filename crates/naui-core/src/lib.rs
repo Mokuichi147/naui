@@ -508,7 +508,7 @@ impl Settings {
     ///
     /// | Windows | macOS | iOS | Linux | Web |
     /// | --- | --- | --- | --- | --- |
-    /// | `WM_SETICON` on each window: the taskbar, Alt+Tab | `NSApplication.applicationIconImage`: the Dock, and `NSAlert.icon`: dialogs | Not used: the icon comes from the app bundle | `gdk_toplevel_set_icon_list` on each window: X11, and Wayland compositors with `xdg-toplevel-icon` (GTK 4.20; not GNOME) | `<link rel="icon">`: the browser's tab |
+    /// | `WM_SETICON` on each window: the taskbar, Alt+Tab | `NSApplication.applicationIconImage`: the Dock, and `NSAlert.icon`: dialogs | Not used: the icon comes from the app bundle | `gdk_toplevel_set_icon_list` on each window: X11, and Wayland compositors with `xdg-toplevel-icon` (GTK 4.20). Not in GNOME | `<link rel="icon">`: the browser's tab |
     ///
     /// Where the app is installed (the Finder, the Start menu, an app launcher), the
     /// OS shows the icon of the package without starting the app, so the package
