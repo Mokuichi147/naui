@@ -1185,7 +1185,8 @@ inside it.
 
 A [`Dialog`], a [`Sheet`], a [`Popover`] or a menu of the app leaves the window it was
 opened from active. The file dialogs ([`FilePicker`], [`FileSaver`]) are windows of
-their own on Windows, macOS and Linux and make it inactive while they are open.
+their own on Windows, macOS and Linux and make it inactive while they are open. So is
+the dialog of a [`ColorPicker`] on Linux.
 
 **Inactive does not mean out of sight.** A window beside another app's is inactive
 while that app is in use, though the user may still be watching it. Keep what is

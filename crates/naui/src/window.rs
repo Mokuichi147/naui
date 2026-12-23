@@ -142,7 +142,8 @@ impl Window {
     ///
     /// A [`Dialog`](crate::Dialog), a [`Sheet`](crate::Sheet), a
     /// [`Popover`](crate::Popover) or a menu opened from the window leaves it active; a
-    /// file dialog makes it inactive. A window the user can see beside another app's is
+    /// file dialog (on Linux, also the [`ColorPicker`](crate::ColorPicker)'s dialog)
+    /// makes it inactive. A window the user can see beside another app's is
     /// inactive while that app is in use. On the Web every shown window is active while
     /// the page is. See
     /// [Active and inactive windows](crate::guide#active-and-inactive-windows).

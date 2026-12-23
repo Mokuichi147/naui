@@ -851,7 +851,8 @@ impl Window {
     /// app's other windows and of other apps.
     ///
     /// Reads `gtk_window_is_active`. A `Dialog` and a `Sheet` are drawn inside the
-    /// window, so it stays active under them. A file dialog is a window of its own.
+    /// window, so it stays active under them. A file dialog and the color picker's dialog
+    /// are windows of their own.
     pub fn is_active(&self) -> bool {
         self.is_visible()
             && self

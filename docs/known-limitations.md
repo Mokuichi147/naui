@@ -21,7 +21,7 @@ that shape are covered in
 | Restoring a saved window (`set_placement`) | Size, position and state | Size, position and state | Fullscreen only (the system decides the size) | Size and state | Size only (fullscreen needs a user action) |
 | Maximizing and minimizing | Possible | Possible | Not possible | Possible (minimizing cannot be detected on Wayland) | Not possible |
 | Full screen | Possible | Possible | Possible (hides the bars) | Possible | Only from within a user action |
-| What makes a window inactive (`on_active_change`) | Another window or app, a file dialog | Another window or app, a file dialog | Another window on top, leaving the app, a system alert | Another window or app, a file dialog | Another tab or app (all windows of the page together) |
+| What makes a window inactive (`on_active_change`) | Another window or app, a file dialog | Another window or app, a file dialog | Another window on top, leaving the app, a system alert | Another window or app, a file dialog, the `ColorPicker`'s dialog | Another tab or app (all windows of the page together) |
 | `Sender::send` from `std::thread::spawn` | Possible | Possible | Possible | Possible | Not possible (no threads) |
 | Where dragged `List` rows will land | The rows open a gap | A line between the rows | The rows open a gap | A line in the accent color | A line in the `Highlight` system color |
 | Scrolling while dragging `List` rows near the edge | No | Yes | Yes | No | As the browser does |
@@ -947,8 +947,10 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   and the state does not change (maximizing and full screen requested before
   showing do take effect when the window appears).
 - `Window::is_active` follows the focus the compositor or window manager gives, so
-  without a window manager (Xvfb and so on) a window may never become active. Whether
-  an open popover or menu keeps the window active has not been checked on X11.
+  without a window manager (Xvfb and so on) a window may never become active. An open
+  popover, menu or drop-down keeps it active on both Wayland and X11. The dialog of
+  `ColorPicker` (`GtkColorDialog`) is a window of its own and makes it inactive, as a
+  file dialog does.
 - `on_file_drop` passes only files with a local path. Files offered only as URIs
   (remote locations that GVFS does not mount) are left out.
 
