@@ -30,9 +30,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use naui_core::{
-    active_drag_data, finish_active_drag, keeps_row_window, list_row_window, Align, DragData,
-    ListItem, Orientation, Point, Result, RowDragging, RowMove, RowSource, RowWindow,
-    SelectionMode, Sizing, TextColor, TextStyle, ROW_WINDOW_OVERSCAN, ROW_WINDOW_THRESHOLD,
+    finish_active_drag, keeps_row_window, list_row_window, Align, DragData, ListItem, Orientation,
+    Point, Result, RowDragging, RowDropAction, RowMove, RowSource, RowWindow, SelectionMode,
+    Sizing, TextColor, TextStyle, ROW_WINDOW_OVERSCAN, ROW_WINDOW_THRESHOLD,
 };
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::{JsCast, JsValue};
@@ -278,14 +278,6 @@ impl SelectionHandler {
             *slot = Some(f);
         }
     }
-}
-
-/// What a drop between rows does, and the gap it lands in.
-enum ListDrop {
-    /// Rows of the list itself move.
-    Move(Vec<usize>, usize),
-    /// Data from another widget arrives.
-    Data(DragData, usize),
 }
 
 /// The body currently in use. [`List::set_items`] chooses again by looking at the
@@ -1691,23 +1683,19 @@ impl List {
         self.0.dragging.replace(Some(rows));
     }
 
-    /// What dropping the drag at the event's place would do. `None` if it cannot be
-    /// dropped there.
-    fn drop_at(&self, event: &DragEvent) -> Option<ListDrop> {
+    /// What dropping the drag at the event's place would do, and the gap it lands in.
+    /// `None` if it cannot be dropped there.
+    fn drop_at(&self, event: &DragEvent) -> Option<(RowDropAction, usize)> {
         if event.default_prevented() || !carries_rows(event) || !self.uses_drag() {
             return None;
         }
         let gap = self.drop_gap(f64::from(event.client_y()));
-        if self.is_reorderable() && self.0.row_drag.is_active() {
-            let rows = self.0.dragging.borrow().clone()?;
-            return Some(ListDrop::Move(rows, gap));
-        }
-        let data = active_drag_data()?;
-        self.0
+        let dragged = self.0.dragging.borrow().clone();
+        let action = self
+            .0
             .row_drag
-            .target
-            .accepts(&data, &gap)
-            .then_some(ListDrop::Data(data, gap))
+            .action(self.is_reorderable(), dragged, gap)?;
+        Some((action, gap))
     }
 
     fn on_drag_over(&self, event: &DragEvent) {
@@ -1715,22 +1703,20 @@ impl List {
         if drop.is_some() {
             take_row_drag(event);
         }
-        self.show_drop_marker(drop.map(|drop| match drop {
-            ListDrop::Move(_, gap) | ListDrop::Data(_, gap) => gap,
-        }));
+        self.show_drop_marker(drop.map(|(_, gap)| gap));
     }
 
     fn on_dropped(&self, event: &DragEvent) {
         self.show_drop_marker(None);
-        let Some(drop) = self.drop_at(event) else {
+        let Some((action, gap)) = self.drop_at(event) else {
             return;
         };
         take_row_drag(event);
         finish_active_drag();
         self.0.dragging.take();
-        match drop {
-            ListDrop::Move(rows, gap) => self.drop_rows(&rows, gap),
-            ListDrop::Data(data, gap) => {
+        match action {
+            RowDropAction::Move(rows) => self.drop_rows(&rows, gap),
+            RowDropAction::Data(data) => {
                 self.0.row_drag.target.deliver(&data, &gap);
             }
         }

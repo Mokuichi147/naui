@@ -93,7 +93,7 @@ pub use drag::DragData;
 #[doc(hidden)]
 pub use drag::{
     active_drag_data, drag_scroll_speed, finish_active_drag, with_active_drag, DropSlot,
-    RowDragging,
+    RowDragging, RowDropAction,
 };
 pub use file::{
     accept_attribute, default_extension, with_default_extension, FileEntry, FileFilter,

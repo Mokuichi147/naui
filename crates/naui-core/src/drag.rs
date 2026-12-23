@@ -260,6 +260,41 @@ impl<K: ?Sized, P> RowDragging<K, P> {
     }
 }
 
+/// What a drop between the rows of a `List` does.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub enum RowDropAction {
+    /// Rows of the list itself move.
+    Move(Vec<usize>),
+    /// Data arrives from another widget, or from this one when it is not reorderable.
+    Data(DragData),
+}
+
+impl RowDragging<[usize], usize> {
+    /// Whether the drag under way may be dropped between the rows somewhere.
+    /// `reorderable` is whether the list moves its own rows.
+    pub fn takes_part(&self, reorderable: bool) -> bool {
+        (reorderable && self.is_active()) || (self.target.is_set() && active_drag_data().is_some())
+    }
+
+    /// What dropping the drag under way into `gap` would do. `dragged` are the rows the
+    /// list is dragging. `None` if it cannot be dropped there.
+    pub fn action(
+        &self,
+        reorderable: bool,
+        dragged: Option<Vec<usize>>,
+        gap: usize,
+    ) -> Option<RowDropAction> {
+        if reorderable && self.is_active() {
+            return dragged.map(RowDropAction::Move);
+        }
+        let data = active_drag_data()?;
+        self.target
+            .accepts(&data, &gap)
+            .then_some(RowDropAction::Data(data))
+    }
+}
+
 impl<K: ?Sized, P> Drop for RowDragging<K, P> {
     fn drop(&mut self) {
         // ドラッグの途中で元のウィジェットが捨てられると、終わりの通知は届かない。
@@ -362,6 +397,28 @@ mod tests {
         a.begin(Some(DragData::new()));
         drop(a);
         assert!(active_drag_data().is_none(), "元が捨てられたら終わること");
+    }
+
+    #[test]
+    fn a_list_moves_its_own_rows_and_takes_data_from_others() {
+        let own = RowDragging::<[usize], usize>::default();
+        let other = RowDragging::<[usize], usize>::default();
+        other.target.set(|_, gap| *gap == 1, |_, _| {});
+        own.begin(None);
+        assert!(own.takes_part(true) && !own.takes_part(false));
+        assert!(matches!(
+            own.action(true, Some(vec![2]), 0),
+            Some(RowDropAction::Move(rows)) if rows == [2]
+        ));
+        assert!(!other.takes_part(true), "並べ替えだけのドラッグは受けない");
+        assert!(other.action(true, None, 1).is_none());
+        own.begin(Some(DragData::new()));
+        assert!(other.takes_part(false));
+        assert!(other.action(false, None, 0).is_none());
+        assert!(matches!(
+            other.action(true, None, 1),
+            Some(RowDropAction::Data(_))
+        ));
     }
 
     #[test]
