@@ -132,7 +132,8 @@ const GRID_SHARE_PRIORITY: NSLayoutPriority = 490.0;
 /// whose `Fill` has a maximum, in place of [`GRID_GROW_PRIORITY`].
 ///
 /// It has to beat what keeps the child itself small: its `Fill` hugging
-/// ([`FILL_HUGGING`]) and, for a `Stack`, the tail spacer ([`TAIL_PRIORITY`]).
+/// ([`FILL_HUGGING`]) and, for a `Stack`, the tail spacer ([`TAIL_PRIORITY`], plus
+/// [`TAIL_PRIORITY_STEP`] for each `Stack` around it).
 /// Anything stronger would push the grid out against its parent (a window keeps its
 /// size at 500), so the child would stay at its maximum when space is tight.
 const GRID_CAPPED_GROW_PRIORITY: NSLayoutPriority = TAIL_PRIORITY + 0.5;
@@ -304,7 +305,122 @@ pub(crate) const TAIL_PRIORITY: NSLayoutPriority = 2.0;
 /// solution, and the inner one might grow, leaving a large gap in the middle of a
 /// section. Making only the nested ones shrink strongly settles that the outermost
 /// one absorbs the leftover space.
+///
+/// Not used for a nested one with a fixed size or a minimum
+/// ([`TailOwner::tail_priority`]).
 pub(crate) const NESTED_TAIL_PRIORITY: NSLayoutPriority = HUG_CONTENT;
+
+/// How much more strongly the tail spacer of a `Stack` wants to shrink for each `Stack`
+/// around it that takes the leftover space first ([`TailOwners`]).
+///
+/// A container (a `Group`, an `Expander`, a tab, a `Stack` of the other direction)
+/// stretches its content to its own size, so the tail spacers on both sides of it would
+/// tie as those of directly nested stacks do. One step apart, the outer one always
+/// absorbs the leftover space, also when a container in between is larger than its
+/// content for a reason of its own. AppKit satisfies the stronger constraint however
+/// close the two are (tried down to 1e-6).
+///
+/// The deepest level (255) stays below [`GRID_CAPPED_GROW_PRIORITY`] and below a window
+/// keeping its size (500), so the content still fills a container that is stretched for
+/// another reason.
+const TAIL_PRIORITY_STEP: NSLayoutPriority = 1.0 / 1024.0;
+
+/// Who takes the leftover space around a widget along one axis.
+///
+/// The number is how many `Stack`s of this direction around the widget take it before
+/// a `Stack` in the widget's place does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TailOwner {
+    /// Nobody outside: the widget absorbs it itself.
+    #[default]
+    Itself,
+    /// The `Stack` of this direction the widget is placed in directly, unless the widget
+    /// asks for it with `Fill`.
+    Parent(u8),
+    /// A `Stack` further out, which the container the widget is in leaves it to. `Fill`
+    /// on the widget does not change that: it means filling the container.
+    Outside(u8),
+}
+
+impl TailOwner {
+    /// What is left of it for a widget that asks for the leftover space with `Fill` or
+    /// does not (`fill`).
+    fn with_fill(self, fill: bool) -> Self {
+        match self {
+            Self::Parent(_) if fill => Self::Itself,
+            owner => owner,
+        }
+    }
+
+    fn level(self) -> u8 {
+        match self {
+            Self::Itself => 0,
+            Self::Parent(level) | Self::Outside(level) => level,
+        }
+    }
+
+    /// The priority with which the tail spacer of a `Stack` told this wants to shrink.
+    ///
+    /// `fill` and `sized` tell whether the stack has `Fill`, and a fixed size or a
+    /// minimum, along its direction. With the latter it may be larger than its content,
+    /// and it absorbs that difference itself rather than a `Stack` inside it.
+    pub(crate) fn tail_priority(self, fill: bool, sized: bool) -> NSLayoutPriority {
+        match self.with_fill(fill) {
+            Self::Parent(_) if !sized => NESTED_TAIL_PRIORITY,
+            owner => TAIL_PRIORITY + f32::from(owner.level()) * TAIL_PRIORITY_STEP,
+        }
+    }
+}
+
+/// Who takes the leftover space around a widget. A container tells its content through
+/// [`Widget::set_tail_owners`], so that a `Stack` inside does not absorb the space an
+/// outer `Stack` is to take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TailOwners {
+    horizontal: TailOwner,
+    vertical: TailOwner,
+}
+
+impl TailOwners {
+    pub(crate) fn along(self, vertical: bool) -> TailOwner {
+        if vertical {
+            self.vertical
+        } else {
+            self.horizontal
+        }
+    }
+
+    /// What `container`, being in this state, tells the content it stretches to its own
+    /// size.
+    ///
+    /// Along an axis on which it takes the leftover space with `Fill`, its content
+    /// absorbs it, as in a container outside any `Stack`.
+    pub(crate) fn inside(self, container: &NSView) -> Self {
+        let inside = |owner: TailOwner, horizontal| match owner
+            .with_fill(wants_fill(container, horizontal))
+        {
+            TailOwner::Parent(level) => TailOwner::Outside(level),
+            owner => owner,
+        };
+        Self {
+            horizontal: inside(self.horizontal, true),
+            vertical: inside(self.vertical, false),
+        }
+    }
+
+    /// What a `Stack` of that direction tells its children: it takes the leftover space
+    /// along its main axis itself.
+    pub(crate) fn inside_stack(self, stack: &NSView, vertical: bool) -> Self {
+        let mut owners = self.inside(stack);
+        let main = if vertical {
+            &mut owners.vertical
+        } else {
+            &mut owners.horizontal
+        };
+        *main = TailOwner::Parent(main.level().saturating_add(1));
+        owners
+    }
+}
 
 /// Creates the constraint "want the tail spacer to be 0 on the main axis" (not
 /// activated yet).

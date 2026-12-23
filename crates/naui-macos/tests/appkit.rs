@@ -635,6 +635,54 @@ fn main() {
             nested_stack_with_fill_takes_the_slack,
         ),
         (
+            "Group と Expander の中の Stack が余りを吸わない",
+            framed_stack_does_not_take_the_slack,
+        ),
+        (
+            "Auto の Group と Expander は Fill の区画に余りを譲る",
+            auto_frame_leaves_the_slack_to_fill,
+        ),
+        (
+            "向きが交互の入れ子の Stack が余りを吸わない",
+            crossed_stacks_do_not_take_the_slack,
+        ),
+        (
+            "向きが交互の入れ子の Stack の余白の扱いが、指定と置き場所の変化に追従する",
+            crossed_stacks_follow_later_changes,
+        ),
+        (
+            "Group と Expander から出した Stack の余白の扱いが元に戻る",
+            stack_taken_out_of_a_frame_takes_the_slack_again,
+        ),
+        (
+            "Grid の上限付き Fill の Group と Expander が上限まで伸びる",
+            grid_capped_fill_frame_reaches_its_maximum,
+        ),
+        (
+            "Group と Expander だけのウィンドウの高さが変わらない",
+            frame_alone_keeps_the_window_height,
+        ),
+        (
+            "余りは浅いほうの Stack が吸い、何段も奥の枠は伸びない",
+            deeper_stack_leaves_the_slack_to_the_nearer_one,
+        ),
+        (
+            "隣に合わせて伸びた列の中の枠が余りを吸わない",
+            stretched_column_takes_its_own_slack,
+        ),
+        (
+            "大きさか最小を付けた入れ子の Stack は、中の Stack と枠を伸ばさない",
+            sized_nested_stack_takes_its_own_slack,
+        ),
+        (
+            "大きさか最小を付けた入れ子の Stack を置いてもウィンドウの大きさが変わらない",
+            sized_nested_stack_keeps_the_window_size,
+        ),
+        (
+            "Tabs の中の Stack が余りを吸わない",
+            stack_in_tabs_does_not_take_the_slack,
+        ),
+        (
             "グリッドの Auto 行が後からの高さ変化に追従する",
             grid_auto_row_follows_later_growth,
         ),
@@ -18419,6 +18467,640 @@ fn nested_stack_with_fill_takes_the_slack(ui: &Ui) -> Result<()> {
         after_frame.origin.y < 30.0,
         "後ろの子が下端まで押されること: {after_frame:?}"
     );
+    Ok(())
+}
+
+/// Two labels in a `Stack`.
+fn two_labels(ui: &Ui, orientation: Orientation) -> Result<naui_macos::Stack> {
+    let stack = ui.stack(orientation)?;
+    stack.append(&ui.label("見出し")?);
+    stack.append(&ui.label("説明")?);
+    Ok(stack)
+}
+
+/// The containers that place a single child inside a frame of their own, showing
+/// their child.
+const FRAMES: [&str; 2] = ["Group", "Expander"];
+
+/// Puts `child` in the container of that name in [`FRAMES`], set to `sizing`.
+fn framed(ui: &Ui, frame: &str, child: &dyn Widget, sizing: Sizing) -> Result<Box<dyn Widget>> {
+    if frame == "Group" {
+        let group = ui.group("枠")?;
+        group.set_child(child);
+        group.set_sizing(sizing);
+        return Ok(Box::new(group));
+    }
+    let expander = ui.expander("枠")?;
+    expander.set_child(child);
+    expander.set_expanded(true);
+    expander.set_sizing(sizing);
+    Ok(Box::new(expander))
+}
+
+/// Makes `widget` win a tie for the leftover space.
+///
+/// When two tail spacers want to shrink equally hard, which one grows is up to
+/// AppKit, so a test may pass by chance. This wish is weaker than any tail spacer: it
+/// changes nothing unless there is such a tie.
+fn win_ties(widget: &dyn Widget, orientation: Orientation) {
+    let view = widget.native_view();
+    let anchor_size = if orientation.is_vertical() {
+        view.heightAnchor()
+            .constraintGreaterThanOrEqualToConstant(1000.0)
+    } else {
+        view.widthAnchor()
+            .constraintGreaterThanOrEqualToConstant(1000.0)
+    };
+    anchor_size.setPriority(1.0);
+    anchor_size.setActive(true);
+}
+
+/// Lays `root` out at 600 x 600.
+fn lay_out(root: &dyn Widget) {
+    let view = root.native_view();
+    view.setFrameSize(NSSize::new(600.0, 600.0));
+    view.layoutSubtreeIfNeeded();
+}
+
+/// Asserts that `widget` is only as large as its content along `orientation`.
+fn assert_natural(widget: &dyn Widget, orientation: Orientation, what: &str) {
+    let view = widget.native_view();
+    let (frame, natural) = (view.frame().size, view.fittingSize());
+    let (size, natural) = if orientation.is_vertical() {
+        (frame.height, natural.height)
+    } else {
+        (frame.width, natural.width)
+    };
+    assert!(
+        (size - natural).abs() < 1.0,
+        "{what}: 中身の大きさのままであること: {size} / {natural}"
+    );
+}
+
+/// A `Stack` in a `Group` or an `Expander` in a `Stack` leaves the leftover space to
+/// the outer one, as one placed there directly does
+/// ([`nested_stack_does_not_take_the_slack`]).
+fn framed_stack_does_not_take_the_slack(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        for outer in FRAMES {
+            for inner in [None, Some("Group"), Some("Expander")] {
+                // 中身の Fill は「枠の内側いっぱい」のことで、枠は伸ばさない。
+                for fill in [false, true] {
+                    let body = two_labels(ui, orientation)?;
+                    if fill {
+                        body.set_sizing(Sizing::fill());
+                    }
+                    let what = format!("{orientation:?} {outer} > {inner:?} > Fill {fill}");
+                    let frame = match inner {
+                        Some(inner) => {
+                            let inner = framed(ui, inner, &body, Sizing::new())?;
+                            framed(ui, outer, &*inner, Sizing::new())?
+                        }
+                        None => framed(ui, outer, &body, Sizing::new())?,
+                    };
+                    win_ties(&*frame, orientation);
+                    let pane = ui.stack(orientation)?;
+                    pane.append(&*frame);
+                    pane.append(&ui.label("次の節")?);
+                    lay_out(&pane);
+                    assert_natural(&*frame, orientation, &what);
+                }
+            }
+        }
+    }
+
+    // 枠へ入れるのが Stack へ入れたあとでも、外側の向きが変わっても同じ。
+    let pane = ui.stack(Orientation::Horizontal)?;
+    let group = ui.group("枠")?;
+    pane.append(&group);
+    group.set_child(&two_labels(ui, Orientation::Vertical)?);
+    pane.set_orientation(Orientation::Vertical);
+    win_ties(&group, Orientation::Vertical);
+    lay_out(&pane);
+    assert_natural(&group, Orientation::Vertical, "あとから入れて向きを変えた");
+    Ok(())
+}
+
+/// The leftover space goes to the frame that asks for it with `Fill`, not to an
+/// `Auto` frame beside it or inside it.
+fn auto_frame_leaves_the_slack_to_fill(ui: &Ui) -> Result<()> {
+    let vertical = Orientation::Vertical;
+    for fill_frame in FRAMES {
+        for auto_frame in FRAMES {
+            for fill_after in [false, true] {
+                let what = format!("Fill {fill_frame} (あとから {fill_after}) / Auto {auto_frame}");
+                // 隣り合う枠。
+                let auto = framed(ui, auto_frame, &two_labels(ui, vertical)?, Sizing::new())?;
+                win_ties(&*auto, vertical);
+                let pane = ui.stack(vertical)?;
+                pane.append(&*auto);
+                let body = two_labels(ui, vertical)?;
+                if fill_after {
+                    // 入れたあとで Fill にしても、中身の扱いが追従する。
+                    if fill_frame == "Group" {
+                        let group = ui.group("枠")?;
+                        group.set_child(&body);
+                        pane.append(&group);
+                        group.set_sizing(Sizing::fill());
+                    } else {
+                        let expander = ui.expander("枠")?;
+                        expander.set_child(&body);
+                        expander.set_expanded(true);
+                        pane.append(&expander);
+                        expander.set_sizing(Sizing::fill());
+                    }
+                } else {
+                    pane.append(&*framed(ui, fill_frame, &body, Sizing::fill())?);
+                }
+                lay_out(&pane);
+                assert_natural(&*auto, vertical, &format!("{what} が隣"));
+            }
+
+            // Fill の枠の中の Stack に入った枠。
+            let what = format!("Fill {fill_frame} の奥の Auto {auto_frame}");
+            let auto = framed(ui, auto_frame, &two_labels(ui, vertical)?, Sizing::new())?;
+            win_ties(&*auto, vertical);
+            let middle = two_labels(ui, vertical)?;
+            middle.append(&*auto);
+            let pane = ui.stack(vertical)?;
+            let fill = framed(ui, fill_frame, &middle, Sizing::fill())?;
+            pane.append(&*fill);
+            lay_out(&pane);
+            assert_natural(&*auto, vertical, &what);
+            assert!(
+                fill.native_view().frame().size.height > 500.0,
+                "{what}: Fill の枠が余りを受け取ること"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The orientation across `orientation`.
+fn across(orientation: Orientation) -> Orientation {
+    if orientation.is_vertical() {
+        Orientation::Horizontal
+    } else {
+        Orientation::Vertical
+    }
+}
+
+/// A `Stack` of the other direction in between (columns placed in a row, in a
+/// section) does not let the innermost `Stack` absorb the leftover space either.
+fn crossed_stacks_do_not_take_the_slack(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        // 外側から内側への並び。x は向きを変えた Stack、s は同じ向きの Stack。
+        for path in ["x", "gx", "xg", "ex", "xe", "xx", "gxg", "xsx", "sx"] {
+            for fill in [false, true] {
+                // 入れてから組み立てても、組み立ててから入れても同じ。
+                for outside_first in [false, true] {
+                    let what =
+                        format!("{orientation:?} {path} / Fill {fill} / 外側から {outside_first}");
+                    let body = two_labels(ui, orientation)?;
+                    if fill {
+                        // 行の中の列の Fill は「行の高さいっぱい」で、行は伸ばさない。
+                        body.set_sizing(Sizing::fill());
+                    }
+                    let pane = ui.stack(orientation)?;
+                    let mut child: Box<dyn Widget> = Box::new(body);
+                    let mut inside: Option<(naui_macos::Stack, Box<dyn Widget>)> = None;
+                    for (index, kind) in path.chars().rev().enumerate() {
+                        child = match kind {
+                            'g' => framed(ui, "Group", &*child, Sizing::new())?,
+                            'e' => framed(ui, "Expander", &*child, Sizing::new())?,
+                            _ => {
+                                let stack = ui.stack(if kind == 'x' {
+                                    across(orientation)
+                                } else {
+                                    orientation
+                                })?;
+                                if outside_first && index == 0 {
+                                    inside = Some((stack.clone(), child));
+                                } else {
+                                    stack.append(&*child);
+                                }
+                                Box::new(stack)
+                            }
+                        };
+                    }
+                    pane.append(&*child);
+                    pane.append(&ui.label("次の節")?);
+                    if let Some((stack, body)) = inside {
+                        stack.append(&*body);
+                    }
+                    win_ties(&*child, orientation);
+                    lay_out(&pane);
+                    assert_natural(&*child, orientation, &what);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What a crossed `Stack` passes on follows its `Fill`, the orientation of the stacks
+/// around it, and being taken out.
+fn crossed_stacks_follow_later_changes(ui: &Ui) -> Result<()> {
+    let (vertical, horizontal) = (Orientation::Vertical, Orientation::Horizontal);
+    let row_of = |child: &dyn Widget| -> Result<naui_macos::Stack> {
+        let row = ui.stack(horizontal)?;
+        row.append(child);
+        Ok(row)
+    };
+
+    // Fill の行の隣と奥の、Auto の行。
+    for fill_after in [false, true] {
+        let auto = row_of(&two_labels(ui, vertical)?)?;
+        win_ties(&auto, vertical);
+        let deep = row_of(&two_labels(ui, vertical)?)?;
+        win_ties(&deep, vertical);
+        let column = ui.stack(vertical)?;
+        column.append(&deep);
+        let fill = row_of(&column)?;
+        let pane = ui.stack(vertical)?;
+        if !fill_after {
+            fill.set_sizing(Sizing::fill());
+        }
+        pane.append(&auto);
+        pane.append(&fill);
+        if fill_after {
+            fill.set_sizing(Sizing::fill());
+        }
+        lay_out(&pane);
+        let what = format!("Fill の行 (あとから {fill_after})");
+        assert_natural(&auto, vertical, &format!("{what} の隣"));
+        assert_natural(&deep, vertical, &format!("{what} の奥"));
+        assert!(
+            fill.native_view().frame().size.height > 400.0,
+            "{what} が余りを受け取ること"
+        );
+
+        // Fill をやめると、余りは外側へ戻る。
+        fill.set_sizing(Sizing::new());
+        win_ties(&fill, vertical);
+        pane.native_view().layoutSubtreeIfNeeded();
+        assert_natural(&fill, vertical, &format!("{what} をやめた"));
+    }
+
+    // 間の Stack の向きを変える。
+    let middle = ui.stack(vertical)?;
+    middle.append(&two_labels(ui, vertical)?);
+    let pane = ui.stack(vertical)?;
+    pane.append(&middle);
+    middle.set_orientation(horizontal);
+    win_ties(&middle, vertical);
+    lay_out(&pane);
+    assert_natural(&middle, vertical, "間の向きを変えた");
+
+    // 外側の向きを変える。
+    let middle = row_of(&two_labels(ui, vertical)?)?;
+    let pane = ui.stack(horizontal)?;
+    pane.append(&middle);
+    pane.set_orientation(vertical);
+    win_ties(&middle, vertical);
+    lay_out(&pane);
+    assert_natural(&middle, vertical, "外側の向きを変えた");
+
+    // 行ごと外すと、列はまた余りを吸う。中に残っていれば、奥の行と同点になる。
+    let deep = row_of(&two_labels(ui, vertical)?)?;
+    win_ties(&deep, vertical);
+    let column = ui.stack(vertical)?;
+    column.append(&deep);
+    let row = row_of(&column)?;
+    let pane = ui.stack(vertical)?;
+    pane.append(&row);
+    pane.remove(0);
+    lay_out(&row);
+    assert_natural(&deep, vertical, "行ごと外した");
+    Ok(())
+}
+
+/// A `Stack` taken out of a frame by replacing it is treated as one that was never
+/// in it, and one that had already moved elsewhere keeps what its new parent decided.
+fn stack_taken_out_of_a_frame_takes_the_slack_again(ui: &Ui) -> Result<()> {
+    let vertical = Orientation::Vertical;
+    for frame in FRAMES {
+        for moved in [false, true] {
+            let what = format!("{frame} (外さずに移す {moved})");
+            // 枠の中の扱いが残っていれば、中の枠と同点になって余りを奪われる。
+            let inner = framed(ui, "Group", &two_labels(ui, vertical)?, Sizing::new())?;
+            win_ties(&*inner, vertical);
+            let body = ui.stack(vertical)?;
+            body.append(&*inner);
+
+            let pane = ui.stack(vertical)?;
+            let next = ui.label("次")?;
+            let elsewhere = ui.stack(vertical)?;
+            let replace: Box<dyn Fn()> = if frame == "Group" {
+                let group = ui.group("枠")?;
+                group.set_child(&body);
+                pane.append(&group);
+                Box::new(move || group.set_child(&next))
+            } else {
+                let expander = ui.expander("枠")?;
+                expander.set_child(&body);
+                expander.set_expanded(true);
+                pane.append(&expander);
+                Box::new(move || expander.set_child(&next))
+            };
+            if moved {
+                elsewhere.append(&body);
+                win_ties(&body, vertical);
+            }
+            replace();
+            if moved {
+                lay_out(&elsewhere);
+                assert_natural(&body, vertical, &what);
+            } else {
+                assert!(unsafe { body.native_view().superview() }.is_none());
+                lay_out(&body);
+                assert_natural(&*inner, vertical, &what);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A frame in a grid with a `Fill` that has a maximum grows to that maximum, and so
+/// does a `Stack` holding a frame: the tail spacers inside do not hold them back.
+fn grid_capped_fill_frame_reaches_its_maximum(ui: &Ui) -> Result<()> {
+    for frame in FRAMES {
+        let body = two_labels(ui, Orientation::Vertical)?;
+        let child = framed(ui, frame, &body, Sizing::fill().max_height(300.0))?;
+        let grid = ui.grid()?;
+        grid.set_column_track(0, Track::Fill(1.0));
+        grid.set_row_track(0, Track::Fill(1.0));
+        grid.attach(&*child, GridCell::new(0, 0));
+        lay_out(&grid);
+        let height = child.native_view().frame().size.height;
+        assert!(
+            (height - 300.0).abs() < 1.0,
+            "{frame}: 上限まで伸びること: {height}"
+        );
+
+        // 上限付きの Stack の中の枠。余りはその Stack が吸い、枠は伸びない。
+        let auto = framed(
+            ui,
+            frame,
+            &two_labels(ui, Orientation::Vertical)?,
+            Sizing::new(),
+        )?;
+        win_ties(&*auto, Orientation::Vertical);
+        let section = ui.stack(Orientation::Vertical)?;
+        section.append(&*auto);
+        section.set_sizing(Sizing::fill().max_height(300.0));
+        let grid = ui.grid()?;
+        grid.set_column_track(0, Track::Fill(1.0));
+        grid.set_row_track(0, Track::Fill(1.0));
+        grid.attach(&section, GridCell::new(0, 0));
+        lay_out(&grid);
+        let height = section.native_view().frame().size.height;
+        assert!(
+            (height - 300.0).abs() < 1.0,
+            "{frame} を含む Stack: 上限まで伸びること: {height}"
+        );
+        assert_natural(&*auto, Orientation::Vertical, frame);
+    }
+    Ok(())
+}
+
+/// A frame placed directly in a window fills it, and its content neither shrinks nor
+/// grows the window.
+fn frame_alone_keeps_the_window_height(ui: &Ui) -> Result<()> {
+    for frame in FRAMES {
+        let window = ui.window("枠だけ", 400.0, 500.0)?;
+        let body = two_labels(ui, Orientation::Vertical)?;
+        let child = framed(ui, frame, &body, Sizing::new())?;
+        let before = window.native_window().frame().size;
+        window.set_child(&*child);
+        window.native_window().layoutIfNeeded();
+        let after = window.native_window().frame().size;
+        assert_eq!(
+            (before.width, before.height),
+            (after.width, after.height),
+            "{frame}: ウィンドウの大きさが変わらないこと"
+        );
+        let height = body.native_view().frame().size.height;
+        assert!(
+            height > 400.0,
+            "{frame}: 中身が枠の内側いっぱいになること: {height}"
+        );
+    }
+    Ok(())
+}
+
+/// `size` as the fixed size, or as the minimum, along `orientation`.
+fn sized_along(orientation: Orientation, size: f64, minimum: bool) -> Sizing {
+    let sizing = Sizing::new();
+    match (orientation.is_vertical(), minimum) {
+        (true, false) => sizing.height(Length::Fixed(size)),
+        (true, true) => sizing.min_height(size),
+        (false, false) => sizing.width(Length::Fixed(size)),
+        (false, true) => sizing.min_width(size),
+    }
+}
+
+/// The size of `widget` along `orientation`.
+fn size_along(widget: &dyn Widget, orientation: Orientation) -> f64 {
+    let size = widget.native_view().frame().size;
+    if orientation.is_vertical() {
+        size.height
+    } else {
+        size.width
+    }
+}
+
+/// When a frame is larger than its content for a reason of its own (a fixed size or a
+/// minimum), the `Stack` nearest to it absorbs the difference, however deep the frames
+/// inside it are. All of them already leave the slack to the pane outside, so they have
+/// to be told apart from each other too.
+fn deeper_stack_leaves_the_slack_to_the_nearer_one(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        for outer in FRAMES {
+            for inner in FRAMES {
+                for minimum in [false, true] {
+                    // 大きさを決めた枠の中で、枠と Stack を 4 段重ねる。どの段も伸びない。
+                    let what = format!("{orientation:?} {outer} (最小 {minimum}) の中の {inner}");
+                    let mut frames: Vec<Box<dyn Widget>> = Vec::new();
+                    let mut content = two_labels(ui, orientation)?;
+                    for _ in 0..4 {
+                        let frame = framed(ui, inner, &content, Sizing::new())?;
+                        content = ui.stack(orientation)?;
+                        content.append(&*frame);
+                        frames.push(frame);
+                    }
+                    // 奥の枠から順に、同点なら勝つ側にして確かめる。
+                    let sizing = sized_along(orientation, 500.0, minimum);
+                    let sized = framed(ui, outer, &content, sizing)?;
+                    let pane = ui.stack(orientation)?;
+                    pane.append(&*sized);
+                    for (depth, frame) in frames.iter().enumerate() {
+                        win_ties(&**frame, orientation);
+                        lay_out(&pane);
+                        assert_natural(&**frame, orientation, &format!("{what} (奥から {depth})"));
+                    }
+                    let size = size_along(&*sized, orientation);
+                    assert!(
+                        (size - 500.0).abs() < 1.0,
+                        "{what}: 外の枠は決めた大きさのままであること: {size}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A column stretched to a taller neighbor in a row absorbs the difference itself: a
+/// frame inside it stays at its content's size.
+fn stretched_column_takes_its_own_slack(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        for frame in FRAMES {
+            let deep = framed(ui, frame, &two_labels(ui, orientation)?, Sizing::new())?;
+            win_ties(&*deep, orientation);
+            let column = ui.stack(orientation)?;
+            column.append(&*deep);
+            let tall = ui.label("隣")?;
+            tall.set_sizing(sized_along(orientation, 300.0, false));
+            let row = ui.stack(across(orientation))?;
+            row.append(&tall);
+            row.append(&column);
+            let pane = ui.stack(orientation)?;
+            pane.append(&row);
+            lay_out(&pane);
+            let what = format!("{orientation:?} 伸びた列の中の {frame}");
+            assert_natural(&*deep, orientation, &what);
+            let size = size_along(&column, orientation);
+            assert!(
+                (size - 300.0).abs() < 1.0,
+                "{what}: 列は隣に合わせて伸びたままであること: {size}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A nested `Stack` made larger than its content by a fixed size or a minimum absorbs
+/// the difference itself, and takes nothing more from the outer one.
+fn sized_nested_stack_takes_its_own_slack(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        for inner in [None, Some("Group"), Some("Expander")] {
+            for minimum in [false, true] {
+                for sized_after in [false, true] {
+                    let what =
+                        format!("{orientation:?} {inner:?} 最小 {minimum} あとから {sized_after}");
+                    let body = two_labels(ui, orientation)?;
+                    let child = match inner {
+                        Some(frame) => framed(ui, frame, &body, Sizing::new())?,
+                        None => Box::new(body),
+                    };
+                    let section = ui.stack(orientation)?;
+                    section.append(&*child);
+                    let pane = ui.stack(orientation)?;
+                    let sizing = sized_along(orientation, 300.0, minimum);
+                    if !sized_after {
+                        section.set_sizing(sizing);
+                    }
+                    pane.append(&section);
+                    if sized_after {
+                        lay_out(&pane);
+                        section.set_sizing(sizing);
+                    }
+                    win_ties(&*child, orientation);
+                    // 最小は「それ以上」なので、外の余りまで取らないことも確かめる。
+                    win_ties(&section, orientation);
+                    lay_out(&pane);
+                    assert_natural(&*child, orientation, &what);
+                    let size = size_along(&section, orientation);
+                    assert!(
+                        (size - 300.0).abs() < 1.0,
+                        "{what}: 決めた大きさのままであること: {size}"
+                    );
+
+                    // 指定を外すと、また中身の大きさへ戻る。
+                    section.set_sizing(Sizing::new());
+                    lay_out(&pane);
+                    assert_natural(&section, orientation, &format!("{what} を外した"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A nested `Stack` with a fixed size or a minimum neither shrinks nor grows the window
+/// it is in, though its tail spacer shrinks less strongly than that of other nested ones.
+fn sized_nested_stack_keeps_the_window_size(ui: &Ui) -> Result<()> {
+    for orientation in [Orientation::Vertical, Orientation::Horizontal] {
+        for minimum in [false, true] {
+            let window = ui.window("入れ子", 500.0, 500.0)?;
+            let section = two_labels(ui, orientation)?;
+            section.set_sizing(sized_along(orientation, 300.0, minimum));
+            let pane = ui.stack(orientation)?;
+            pane.append(&section);
+            pane.append(&ui.label("次の節")?);
+            let before = window.native_window().frame().size;
+            window.set_child(&pane);
+            window.native_window().layoutIfNeeded();
+            let after = window.native_window().frame().size;
+            let what = format!("{orientation:?} 最小 {minimum}");
+            assert_eq!(
+                (before.width, before.height),
+                (after.width, after.height),
+                "{what}: ウィンドウの大きさが変わらないこと"
+            );
+            let size = size_along(&section, orientation);
+            assert!(
+                (size - 300.0).abs() < 1.0,
+                "{what}: 決めた大きさのままであること: {size}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A `Stack` in a tab leaves the leftover space to the `Stack` the tabs are in, and
+/// absorbs it when the tabs ask for it with `Fill`.
+fn stack_in_tabs_does_not_take_the_slack(ui: &Ui) -> Result<()> {
+    let vertical = Orientation::Vertical;
+    for tabs_first in [false, true] {
+        let what = format!("Tabs を先に入れる {tabs_first}");
+        let tabs = ui.tabs()?;
+        let pane = ui.stack(vertical)?;
+        if tabs_first {
+            pane.append(&tabs);
+        }
+        let contents = [two_labels(ui, vertical)?, two_labels(ui, vertical)?];
+        for content in &contents {
+            tabs.add_tab("タブ", content);
+        }
+        if !tabs_first {
+            pane.append(&tabs);
+        }
+        pane.append(&ui.label("次の節")?);
+        win_ties(&tabs, vertical);
+        for (selected, content) in contents.iter().enumerate() {
+            tabs.set_selected(selected);
+            lay_out(&pane);
+            // NSTabView は中身に要る高さを何回かの配置をかけて求めるので、Tabs の
+            // 高さは途中の値になりうる。余りを取っていないことだけを見る。
+            assert_natural(content, vertical, &format!("{what}: {selected} 番目"));
+            let height = size_along(&tabs, vertical);
+            assert!(
+                height < 200.0,
+                "{what}: Tabs が余りを受け取らないこと: {height}"
+            );
+        }
+
+        // Fill の Tabs は余りを受け取る。
+        tabs.set_sizing(Sizing::fill());
+        lay_out(&pane);
+        let height = size_along(&tabs, vertical);
+        assert!(
+            height > 500.0,
+            "{what}: Fill なら余りを受け取ること: {height}"
+        );
+    }
     Ok(())
 }
 
