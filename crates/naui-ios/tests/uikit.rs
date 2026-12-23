@@ -109,6 +109,15 @@ mod ios {
                     .await;
                     println!("{}", if outcome { "ok" } else { "FAILED" });
                     failed += usize::from(!outcome);
+                    let shown = SHOWN.with(|shown| shown.take());
+                    if !outcome {
+                        // 落ちたテストは窓を残す。次の窓はその上に重なって出るので、
+                        // 閉じないと関係のないテストまで落ちる。
+                        for window in shown.iter().rev() {
+                            window.close();
+                        }
+                        settle(&ui).await;
+                    }
                 }
                 println!(
                     "\ntest result: {}. {} passed; {failed} failed; 0 ignored; 0 measured; {} filtered out\n",
@@ -162,11 +171,17 @@ mod ios {
         );
     }
 
+    thread_local! {
+        /// The windows [`show`] opened in the case running now.
+        static SHOWN: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
+    }
+
     /// Shows `root` in a 300 x 400 window, and waits for its layout.
     async fn show(ui: &Ui, root: &dyn Widget) -> Window {
         let window = ui.window("test", 300.0, 400.0).expect("窓");
         window.set_child(root);
         window.show();
+        SHOWN.with(|shown| shown.borrow_mut().push(window.clone()));
         settle(ui).await;
         window
     }
@@ -882,9 +897,10 @@ mod ios {
         let web = inside.objectAtIndex(0);
         // WebKit は初めてのページで自分のプロセスを立ち上げる。起動した直後のシミュレータ
         // では、手元の Mac でも 2 秒ほどかかり、CI では普段の 3 秒の待ちを超えることがある。
-        // naui-webview のテストと同じく 30 秒まで待つ。
+        // CI では普段 3〜10 秒だが、混んだランナーで 37 秒待っても終わらなかったことが
+        // ある。終わればすぐ進むので、2 分まで待つ。
         // SAFETY: `WKWebView` の `isLoading` は引数の無い BOOL。
-        wait_tries(&ui, "SVG のページ", 3000, || !unsafe {
+        wait_tries(&ui, "SVG のページ", 12_000, || !unsafe {
             objc2::msg_send![&web, isLoading]
         })
         .await;
