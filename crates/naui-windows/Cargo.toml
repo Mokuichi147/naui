@@ -29,6 +29,8 @@ windows-core = "0.62"
 windows-collections = "0.3"
 # Direct2D の変換行列と Composition の大きさ (`Matrix3x2` / `Vector2`)。
 windows-numerics = "0.3"
+# 印刷ダイアログを出せたかを受け取る (`IAsyncOperation`)。
+windows-future = "0.3"
 windows = { version = "0.62", features = [
     # `AppInstance` の起動の引数 (ファイル・URI・コマンドライン)。
     "ApplicationModel_Activation",
@@ -39,6 +41,8 @@ windows = { version = "0.62", features = [
     "Globalization",
     "Globalization_NumberFormatting",
     "Graphics",
+    # 印刷ダイアログ (`Window::print`)。
+    "Graphics_Printing",
     "Media_Core",
     "Media_Playback",
     "Storage",
@@ -46,6 +50,8 @@ windows = { version = "0.62", features = [
     "System",
     "System_UserProfile",
     "UI",
+    # 明るい配色のアクセントの色 (`UISettings`)。
+    "UI_ViewManagement",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Direct2D",
@@ -58,12 +64,18 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
     # 描画面の画像 (`Painter::draw_image`) を WIC で読む。
     "Win32_Graphics_Imaging",
+    # 印刷のプレビューへページを渡す。
+    "Win32_Graphics_Printing",
     "Win32_Security",
     # パッケージの有無を調べ、未パッケージのアプリの通知の表示名を書く。
     "Win32_Storage_Packaging_Appx",
+    # Direct2D で描いたページを印刷へ渡す。
+    "Win32_Storage_Xps_Printing",
     "Win32_System_Registry",
     "Win32_System_Com",
     "Win32_System_Threading",
+    # HWND の窓から印刷ダイアログを出す。
+    "Win32_System_WinRT_Printing",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_SystemInformation",
     "Win32_UI_HiDpi",
@@ -90,3 +102,7 @@ path = "tests/winui3.rs"
 # は 1 プロセスで 1 回しか呼べない。テストごとに別スレッドで走る標準ハーネス
 # では成り立たないため、自前のランナーを 1 本だけ回す。
 harness = false
+
+[[test]]
+name = "print"
+path = "tests/print.rs"

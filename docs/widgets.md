@@ -89,6 +89,7 @@ Legend:
 | --- | --- | --- | --- | --- | --- |
 | `Canvas` | 🔴 `Grid` + `CompositionDrawingSurface` (Direct2D) | ✅ `NSView` + `drawRect:` | ✅ `UIView` + `drawRect:` | ✅ `GtkDrawingArea` | ✅ `<canvas>` |
 | `NativeHost` | 🟡 A one-cell `Grid` holding the hosted `UIElement` | 🟡 naui's `NSView` holding the hosted `NSView` | 🟡 naui's `UIView` holding the hosted `UIView` | 🟡 naui's widget (`NauiNativeHost`) holding the hosted `GtkWidget` | 🟡 A one-cell grid `<div>` holding the hosted element |
+| `Window::print` | ✅ `PrintManager` (Direct2D) | ✅ `NSPrintOperation` | ✅ `UIPrintInteractionController` | ✅ `GtkPrintOperation` | ✅ `window.print()` (`<svg>` pages) |
 
 ### Navigation
 
@@ -394,6 +395,13 @@ collected in [Known limitations](known-limitations.md).
   state again. A minimized window's saved state comes from `WPF_RESTORETOMAXIMIZED`,
   and `set_placement` checks the saved position against the monitors' work areas
   (`EnumDisplayMonitors`).
+- **`Window::print`**: `IPrintManagerInterop` shows the dialog for the `HWND`. naui is
+  the document source itself (`IPrintDocumentPageSource`,
+  `IPrintPreviewPageCollection`) rather than WinUI's `PrintDocument`, which prints
+  XAML elements: the preview gets Direct3D surfaces drawn with the `Canvas`'s
+  Direct2D code, and the printer gets Direct2D command lists through
+  `ID2D1PrintControl`. Windows calls the source from its own threads, so each call
+  hands the part that touches the job to the UI thread's `DispatcherQueue` and waits.
 
 ### macOS construction
 
@@ -562,6 +570,10 @@ collected in [Known limitations](known-limitations.md).
   content size for `placement` comes from the same frames, and `set_size` while
   maximized or in full screen is applied together with the position.
   `set_placement` checks the saved position against `NSScreen`'s `visibleFrame`.
+- **`Window::print`**: an `NSPrintOperation` run as a sheet, on an `NSView` that holds
+  the pages below one another and replays their commands in `drawRect:`. AppKit asks
+  for the page count again when the paper changes, which lays the job out again.
+  The roles are resolved in the Aqua appearance.
 
 ### iOS construction
 
@@ -602,6 +614,9 @@ collected in [Known limitations](known-limitations.md).
   shows the content.
   Elsewhere, and on iOS before the stack is in a window, the page takes the root's
   place under a row with a back button and the title.
+- **`Window::print`**: a `UIPrintPageRenderer` that lays the job out for the paper UIKit
+  chose. UIKit may draw pages away from the main thread, so they are drawn once on it,
+  into a PDF in memory, and copied from there.
 
 ### Linux construction
 
@@ -762,6 +777,9 @@ collected in [Known limitations](known-limitations.md).
   one, so two or more are laid out after the text in a custom title
   (`adw_toast_set_custom_title`) instead. The overlay always places toasts at the
   bottom center, so the position is ignored.
+- **`Window::print`**: a `GtkPrintOperation` that lays the job out in `begin-print` and
+  replays a page's commands onto its cairo context in `draw-page`. In a sandbox GTK
+  goes through the print portal by itself.
 
 ### Web construction
 
@@ -910,6 +928,12 @@ collected in [Known limitations](known-limitations.md).
   is written with logical properties (`inset-block-*`, `inset-inline-*`), so the
   start and end sides swap in a right-to-left page; the center uses both inline
   insets and automatic margins. The queue is naui's (`ToastQueue`).
+- **`Window::print`**: one `<svg>` per page is put in the document, with a style sheet
+  that hides the pages on the screen and everything else on paper (`@media print`),
+  and sets the paper with `@page`. A `<canvas>` would be printed as pixels. The
+  document's title is the job's while it prints, since browsers print it and offer it
+  as the file name. The pages are removed when the user next presses something, since
+  some browsers fire `afterprint` while still reading them.
 
 ## Main data types
 
@@ -928,6 +952,7 @@ collected in [Known limitations](known-limitations.md).
 - `FileFilter` / `FilePickerMode` / `FileEntry`: choosing and saving files
 - `Fit` / `PlaybackState`: media display and playback state
 - `Painter` / `Path` / `Point` / `Rect` / `PointerEvent` / `PointerButton`: drawing commands for drawing surfaces, their coordinates, and pointer and wheel notifications
+- `PrintJob` / `PrintDocument` / `PaperSize` / `PageOrientation` / `PrintOutcome`: pages to print, the paper to start from, and how the print ended
 - `PopupItem`: pop-up menu items
 - `ToolbarItem` / `ToolbarIcon`: toolbar items and icons
 - `MenuSpec` / `MenuItem` / `Shortcut`: menu bar headings, items and shortcuts (a `Shortcut` also goes to any widget and window with `on_shortcut`)

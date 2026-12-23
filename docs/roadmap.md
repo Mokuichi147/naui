@@ -285,11 +285,20 @@ platform has.
       for its list is the shape they grow from.
       Decided first: what a drag carries (rows of a known widget, or data by
       type as a clipboard holds), and which widgets take drops.
-- [ ] **Printing.** All four have a print pipeline (`NSPrintOperation`,
-      `GtkPrintOperation`, WinUI's `PrintDocument` through window interop, and
-      CSS for `window.print()`). None can print a naui widget tree directly, so
-      an app would print what `Canvas` draws or a separate document; which of
-      the two naui offers is decided first.
+- [x] **Printing.** All five have a print pipeline (`NSPrintOperation`,
+      `UIPrintInteractionController`, `GtkPrintOperation`, Windows'
+      `PrintManager` through window interop, and CSS for `window.print()`).
+      None can print a naui widget tree directly, so an app would print what
+      `Canvas` draws or a separate document; which of the two naui offers is
+      decided first.
+      Done as `Window::print` with a `PrintJob`, whose closure draws the pages
+      with the `Painter` a `Canvas` uses. A separate document was not chosen:
+      the kinds the toolkits print (attributed text, HTML, XAML) share no
+      form, so naui would have to define and lay out one of its own, while
+      every backend already replays a `Painter`'s commands, and they reach
+      the printer as lines and text. The closure runs again when the user
+      picks another paper; the printer, copies and page ranges stay in the
+      system's dialog.
 - [x] **Telling when a window becomes active or inactive.** For pausing work
       while the app is in the background and refreshing on return. It joins
       `on_state_change`, which tells minimizing but not being covered or

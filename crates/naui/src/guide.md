@@ -2300,6 +2300,65 @@ Only on Windows, **the Windows App SDK has no surface for drawing pixels** (Win2
 is a separate package). So naui places a Composition drawing surface over a
 `Grid` and replays the commands onto it with Direct2D and DirectWrite.
 
+## Printing
+
+[`Window::print`] shows the platform's print dialog. What is printed is a
+[`PrintJob`]: a title and a closure that draws the pages, with the same [`Painter`]
+as a drawing surface. No platform prints a tree of widgets, and the documents some
+of them can print (HTML, XAML and so on) have nothing in common, while drawing
+commands reach every printer as lines and text rather than as pixels.
+
+```rust
+# fn build(ui: &naui::Ui, window: &naui::Window) -> naui::Result<()> {
+use naui::{PaperSize, Point, PrintJob, PrintOutcome, TextColor};
+
+let lines: Vec<String> = (1..=200).map(|n| format!("Line {n}")).collect();
+let job = PrintJob::new("Report", move |doc| {
+    let per_page = ((doc.height() / 18.0) as usize).max(1);
+    for chunk in lines.chunks(per_page) {
+        let page = doc.add_page();
+        for (row, line) in chunk.iter().enumerate() {
+            page.text(line, Point::new(0.0, 18.0 * row as f64), 12.0, TextColor::Default);
+        }
+    }
+});
+job.set_paper(PaperSize::A4); // where the dialog starts; the system's paper if not set
+job.on_finish(|outcome| match outcome {
+    PrintOutcome::Failed(error) => eprintln!("{error}"),
+    PrintOutcome::Canceled => println!("canceled"),
+    _ => println!("done"),
+});
+
+let print = ui.button("Print…")?;
+let window = window.downgrade();
+print.on_click(move || {
+    if let Some(window) = window.upgrade() {
+        if let Err(error) = window.print(&job) {
+            eprintln!("{error}");
+        }
+    }
+});
+# Ok(())
+# }
+```
+
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Dialog | `PrintManager` | `NSPrintOperation` (a sheet) | `UIPrintInteractionController` | `GtkPrintOperation` | `window.print()` |
+| Pages drawn with | Direct2D | Core Graphics | Core Graphics | cairo + Pango | `<svg>` |
+
+Lengths are in points (1/72 inch), and `(0, 0)` is the top left inside the margins,
+which are 36 points unless [`PrintJob::set_margin`] says otherwise and grow where the
+printer cannot reach. [`PrintDocument::width`] and [`PrintDocument::height`] are the
+room left, so lay the pages out from them: **the closure runs again whenever the user
+picks another paper or orientation**, and only reading what it needs to draw keeps
+that harmless. Color roles ([`TextColor`]) are those of the light appearance, whatever
+the app shows on the screen.
+
+The printer, the copies, which pages and both sides are the dialog's. On the Web the
+browser does not tell which paper was picked or whether anything was printed, so the
+paper is the one from `set_paper` and the outcome is [`PrintOutcome::Unknown`].
+
 ## Hosting native views
 
 A view naui does not have, made by another crate (a surface a GPU draws into, a
@@ -4115,6 +4174,18 @@ app.export.click();
 let shown = testing::desktop_notifications(&ui);
 assert_eq!(shown[0].title(), "Export finished");
 ui.desktop_notifications().activate(shown[0].id());
+```
+
+The print dialog cannot be answered from a test either, and [`Window::print`] does
+show it. Check the pages with [`PrintJob::lay_out`], which prints nothing and returns
+their drawing commands, and call [`PrintJob::finish`] for what follows the dialog:
+
+```rust
+# use naui::{PageOrientation, Painter, Paper, PaperSize, PrintJob, PrintOutcome};
+# let job = PrintJob::new("Report", |doc| { doc.add_page(); });
+let paper = Paper::new(PaperSize::A4, PageOrientation::Portrait);
+assert_eq!(job.lay_out(&paper, Painter::new).pages().len(), 1);
+job.finish(PrintOutcome::Canceled); // calls on_finish
 ```
 
 ### Setting up the tests

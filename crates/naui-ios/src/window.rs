@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use naui_core::{
     ActiveHandler, CloseHandler, CloseResponse, EventResponse, KeyEvent, KeyHandler, KeyTarget,
-    Padding, Result, ShortcutHandlers, StateHandler, Theme, WindowPlacement, WindowState,
+    Padding, PrintJob, Result, ShortcutHandlers, StateHandler, Theme, WindowPlacement, WindowState,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
@@ -1036,6 +1036,15 @@ impl Window {
     pub fn set_theme(&self, theme: Theme) -> Result<()> {
         self.0.root.setOverrideUserInterfaceStyle(style_for(theme));
         Ok(())
+    }
+
+    /// Shows the print options for `job` (`UIPrintInteractionController`): a sheet on
+    /// iPhone, a popover on iPad. Returns at once; the job's `on_finish` is called when
+    /// the print is over.
+    ///
+    /// `Err` where the device cannot print, or while another print is in progress.
+    pub fn print(&self, job: &PrintJob) -> Result<()> {
+        crate::print::print(self.0.mtm, job)
     }
 
     /// The window's outermost view controller. Public as a backend-specific escape

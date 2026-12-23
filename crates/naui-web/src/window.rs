@@ -4,7 +4,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use naui_core::{ActiveHandler, Error, Result, StateHandler, Theme, WindowPlacement, WindowState};
+use naui_core::{
+    ActiveHandler, Error, PrintJob, Result, StateHandler, Theme, WindowPlacement, WindowState,
+};
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, HtmlElement};
 
@@ -875,6 +877,15 @@ impl Window {
     /// Switches this window's color theme.
     pub fn set_theme(&self, theme: Theme) -> Result<()> {
         apply_theme(&self.0.document, theme)
+    }
+
+    /// Opens the browser's print dialog for `job` (`window.print()`), on the next turn
+    /// of the event loop. The browser does not tell whether anything was printed, so
+    /// `on_finish` gets `Unknown`.
+    ///
+    /// `Err` while another print is in progress, or in a browser that cannot print.
+    pub fn print(&self, job: &PrintJob) -> Result<()> {
+        crate::print::print(&self.0.document, job)
     }
 
     /// The DOM element. A backend-specific escape hatch.

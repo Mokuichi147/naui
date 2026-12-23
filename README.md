@@ -141,7 +141,7 @@ python3 -m http.server 8080
 | Basics & input | `Label` (Markdown shown with labels: [naui-markdown](crates/naui-markdown)), `Button`, `Checkbox`, `Toggle`, `TextInput`, `TextArea`, `PasswordInput`, `SearchInput`, `NumberInput`, `Slider`, `ProgressBar`, `Spinner` |
 | Data selection | `ComboBox`, `EditableComboBox`, `RadioGroup`, `DatePicker`, `TimePicker`, `Calendar`, `ColorPicker`, `List`, `Table`, `Tree` |
 | Files & media | `FilePicker`, `FileSaver`, `Image`, `Video`, `Audio` |
-| Drawing | `Canvas` (line, bar and scatter charts on it: [naui-charts](crates/naui-charts)), `NativeHost` (a native view made by another crate, such as a web view: [naui-webview](crates/naui-webview); a code editor: [naui-code-editor](crates/naui-code-editor); a wgpu surface on it: [naui-wgpu](crates/naui-wgpu)) |
+| Drawing | `Canvas` (line, bar and scatter charts on it: [naui-charts](crates/naui-charts)), `NativeHost` (a native view made by another crate, such as a web view: [naui-webview](crates/naui-webview); a code editor: [naui-code-editor](crates/naui-code-editor); a wgpu surface on it: [naui-wgpu](crates/naui-wgpu)). Pages drawn the same way are printed with `Window::print` |
 | Overlays | `PopupMenu`, `Popover`, `Dialog`, `Sheet`, `Toast` |
 | Navigation | `Tabs`, `Navbar`, `Dock`, `Menu`, `Breadcrumbs`, `Pagination`, `Link` |
 

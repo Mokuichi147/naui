@@ -559,19 +559,19 @@ impl Drop for CanvasInner {
 /// Body text is the color the element inherits. The other roles are given the CSS
 /// color a `Label` uses for a moment; a browser without that color (`AccentColor` in
 /// some) ignores it, leaving the inherited color, as it does for a `Label`.
-fn role_color(canvas: &HtmlCanvasElement, role: TextColor) -> (Color, f64) {
+pub(crate) fn role_color(element: &HtmlElement, role: TextColor) -> (Color, f64) {
     let fallback = (Color::BLACK, 1.0);
     let Some(window) = web_sys::window() else {
         return fallback;
     };
-    let style = canvas.style();
+    let style = element.style();
     let css = role.css_color();
     let before = style.get_property_value("color").unwrap_or_default();
     if let Some(css) = css {
         let _ = style.set_property("color", css);
     }
     let computed = window
-        .get_computed_style(canvas)
+        .get_computed_style(element)
         .ok()
         .flatten()
         .and_then(|computed| computed.get_property_value("color").ok());
@@ -714,7 +714,7 @@ fn replay(inner: &Rc<CanvasInner>, commands: &[DrawCommand]) {
 }
 
 /// The CSS font of text drawn at `size` (CSS pixels).
-fn font(size: f64) -> String {
+pub(crate) fn font(size: f64) -> String {
     format!("{size}px system-ui, sans-serif")
 }
 

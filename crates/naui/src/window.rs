@@ -2,8 +2,8 @@ use crate::sys;
 use crate::AsWidget;
 use crate::{MenuBar, Sidebar, Toolbar};
 use naui_core::{
-    CloseResponse, EventResponse, FileEntry, KeyEvent, Result, Shortcut, Theme, WindowPlacement,
-    WindowState,
+    CloseResponse, EventResponse, FileEntry, KeyEvent, PrintJob, Result, Shortcut, Theme,
+    WindowPlacement, WindowState,
 };
 
 /// A weak reference for referring to a window from event handlers without holding
@@ -429,6 +429,38 @@ impl Window {
     #[inline]
     pub fn is_visible(&self) -> bool {
         self.0.is_visible()
+    }
+
+    /// Shows the platform's print dialog for `job` on this window.
+    ///
+    /// Returns at once. The user picks the printer, the paper, the copies and which
+    /// pages in the dialog, and the job draws its pages for the paper they pick;
+    /// [`PrintJob::on_finish`] is called when it is over.
+    ///
+    /// `Err` when the dialog cannot be shown, for example while another print is in
+    /// progress or where the device cannot print. `on_finish` is not called then.
+    ///
+    /// ```no_run
+    /// # fn build(ui: &naui::Ui) -> naui::Result<()> {
+    /// use naui::{Point, PrintJob, PrintOutcome, TextColor};
+    ///
+    /// let window = ui.window("Report", 480.0, 320.0)?;
+    /// let job = PrintJob::new("Report", |doc| {
+    ///     let page = doc.add_page();
+    ///     page.text("Monthly report", Point::new(0.0, 0.0), 24.0, TextColor::Default);
+    /// });
+    /// job.on_finish(|outcome| {
+    ///     if let PrintOutcome::Failed(error) = outcome {
+    ///         eprintln!("{error}");
+    ///     }
+    /// });
+    /// window.print(&job)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[inline]
+    pub fn print(&self, job: &PrintJob) -> Result<()> {
+        self.0.print(job)
     }
 
     /// Applies a color theme to this window.

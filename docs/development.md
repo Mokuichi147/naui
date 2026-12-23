@@ -142,6 +142,12 @@ tab is not rendered, so tests that wait for layout (`ResizeObserver`) time out.
 NO_HEADLESS=1 cargo test --target wasm32-unknown-unknown -p naui-web
 ```
 
+Each backend's `tests/print.rs` checks what `Window::print` hands to the print
+system **without printing**: no dialog is shown and nothing goes to a printer. macOS,
+iOS and Linux write the pages to a PDF, Windows draws them to pixels, and the Web
+checks the elements put in the page. With `NAUI_KEEP_PDF=1`, macOS and Linux leave
+the PDF in place to look at.
+
 `naui-charts` has unit tests that check the drawing commands without a window
 (tick steps, thinning many points, colors in light and dark, finding the point
 under the pointer, the ranges a zoom shows), and `tests/ui.rs`, which draws
