@@ -27,7 +27,7 @@ that is distributed needs its icon in both places, made from the same picture.
 | iOS | Nowhere: iOS has no icon set at run time | An asset catalog with an app icon, or `CFBundleIcons` |
 | Linux, `cargo run` | The window's icon on X11, and on Wayland where the compositor has `xdg-toplevel-icon` (GTK 4.20 or later) | — |
 | Linux, a package or Flatpak | The same, when no icon named after the app ID is installed. When one is, that one is used | `Icon=` in the `.desktop` file and the icon in the icon theme (the launcher, the dock, GNOME on Wayland) |
-| Windows, `cargo run`, a plain exe, an MSI or setup installer | The taskbar, Alt+Tab | An icon resource in the exe (Explorer, shortcuts, a pinned taskbar button) |
+| Windows, `cargo run`, a plain exe, an MSI or setup installer | The taskbar, Alt+Tab, the window's row in Task Manager | An icon resource in the exe (Explorer, Task Manager, shortcuts, a pinned taskbar button) |
 | Windows, MSIX | Alt+Tab | The logos in the package's manifest (the Start menu, the taskbar) |
 | Web | The browser's tab, when the page has no icon. When it has one, that one is kept | `<link rel="icon">` in the page, to show it before the app has loaded; `apple-touch-icon` or a web app manifest for home screens |
 
@@ -134,7 +134,8 @@ window (`WM_SETICON`), again when the scale changes. `AppWindow.SetIcon` would n
 `.ico` file on disk. The title bar shows no icon: naui extends the window's content
 into it and places only the title there.
 
-Explorer reads the icon from the exe. Cargo has no setting for it, so embed it as a
+Explorer and Task Manager read the icon from the exe, and show a generic one when it has
+none. Cargo has no setting for it, so embed it as a
 resource from the app's build script, with a crate such as `winresource`:
 
 ```toml
@@ -145,13 +146,22 @@ winresource = "0.1"
 ```rust
 // build.rs
 fn main() {
+    println!("cargo:rerun-if-changed=assets/icon.ico");
+    // Not when building for another platform, such as the Web, on Windows.
     #[cfg(windows)]
-    winresource::WindowsResource::new()
-        .set_icon("assets/icon.ico")
-        .compile()
-        .unwrap();
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        winresource::WindowsResource::new()
+            .set_icon("assets/icon.ico")
+            .set("FileDescription", "Viewer")
+            .compile()
+            .unwrap();
+    }
 }
 ```
+
+Task Manager shows `FileDescription` as the app's name. Without it, `winresource` writes
+the package's name. The Gallery does this in
+[`examples/gallery/build.rs`](../../examples/gallery/build.rs).
 
 An `.ico` file holds the icon in several sizes (16, 32, 48 and 256 pixels are the usual
 ones); an image editor or ImageMagick makes one from the PNG:
@@ -176,7 +186,8 @@ On macOS 27, the Dock and a dialog of an app started as a bare executable show t
 and Activity Monitor and Mission Control show the icon of one started with `cargo app`.
 On the Web, the Gallery's page gets the `<link>` and its image decodes (WebKit). On Linux,
 GTK takes the sizes without a warning. On Windows 11 at 200% display scale, the taskbar
-and Alt+Tab show the icon of the Gallery started as a plain exe.
+and Alt+Tab show the icon of the Gallery started as a plain exe, and Explorer and Task
+Manager show the one embedded in it.
 
 Not checked: how the icon looks in the Finder, Windows after the display scale changes, window
-managers and docks on Linux (X11, GNOME and KDE on Wayland), the Gallery's `.deb`, and embedding the icon in a Windows exe as above.
+managers and docks on Linux (X11, GNOME and KDE on Wayland), and the Gallery's `.deb`.

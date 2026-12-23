@@ -23,6 +23,10 @@ self-contained = ["naui/self-contained"]
 [dependencies]
 naui.workspace = true
 
+# exe にアイコンを埋め込む (build.rs)。
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
 # Linux の .deb (cargo-deb)。release.yml がビルド済みの実行ファイルから作る。
 [package.metadata.deb]
 name = "naui-gallery"
