@@ -31,8 +31,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSDictionary, NSEdgeInsets,
-    NSMutableAttributedString, NSNotificationCenter, NSNumber, NSPoint, NSRect, NSSize, NSString,
-    NSUInteger, NSURL,
+    NSMutableAttributedString, NSNotificationCenter, NSNumber, NSPoint, NSRange, NSRect, NSSize,
+    NSString, NSUInteger, NSURL,
 };
 
 use crate::layout::{TailOwner, TailOwners};
@@ -492,6 +492,26 @@ pub(crate) fn label_color(color: TextColor) -> Retained<NSColor> {
     }
 }
 
+/// Writes a button's title in a color role (for check boxes, radio buttons and
+/// headings; push buttons have [`Button::set_role`]).
+///
+/// The color is an attribute of the title, not `contentTintColor`, which would also
+/// tint the image and stay while the button is disabled. Writing the title again
+/// loses the attribute, so the text always goes through here.
+pub(crate) fn set_button_title(button: &NSButton, text: &str, color: TextColor) {
+    button.setTitle(&NSString::from_str(text));
+    if color == TextColor::Default {
+        return;
+    }
+    let title = NSMutableAttributedString::from_attributed_nsstring(&button.attributedTitle());
+    let range = NSRange::new(0, title.length());
+    // SAFETY: `NSForegroundColorAttributeName` の値は `NSColor` で、範囲は文字列全体。
+    unsafe {
+        title.addAttribute_value_range(NSForegroundColorAttributeName, &label_color(color), range);
+    }
+    button.setAttributedTitle(&title);
+}
+
 /// The bold face of `font`. `font` itself if it has none.
 fn bold_font(font: &NSFont) -> Retained<NSFont> {
     let descriptor = font.fontDescriptor();
@@ -711,6 +731,14 @@ pub struct Checkbox(Rc<CheckboxInner>);
 impl_widget!(Checkbox);
 
 impl Checkbox {
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the box. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        set_button_title(&self.0.native, &self.0.native.title().to_string(), color);
+    }
+
     pub(crate) fn new(mtm: MainThreadMarker, label: &str) -> Self {
         let native = unsafe {
             NSButton::checkboxWithTitle_target_action(&NSString::from_str(label), None, None, mtm)

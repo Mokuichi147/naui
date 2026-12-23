@@ -13,7 +13,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use naui_core::Orientation;
+use naui_core::{Orientation, TextColor};
 use objc2::rc::Retained;
 use objc2::{sel, MainThreadMarker, Message};
 use objc2_app_kit::{
@@ -23,7 +23,7 @@ use objc2_app_kit::{
 use objc2_foundation::NSString;
 
 use crate::trampoline::{ActionTarget, SelectHandler};
-use crate::widgets::{impl_widget, Widget};
+use crate::widgets::{impl_widget, set_button_title, Widget};
 
 struct RadioGroupInner {
     native: Retained<NSStackView>,
@@ -34,6 +34,8 @@ struct RadioGroupInner {
     /// The setting from [`set_enabled`](RadioGroup::set_enabled). Remembered so the
     /// buttons recreated by `set_items` get the same state.
     enabled: Cell<bool>,
+    /// The setting from [`set_color`](RadioGroup::set_color), remembered likewise.
+    color: Cell<TextColor>,
 }
 
 /// A radio group that lays out options and lets the user choose exactly one
@@ -56,6 +58,7 @@ impl RadioGroup {
             targets: RefCell::new(Vec::new()),
             handler: SelectHandler::default(),
             enabled: Cell::new(true),
+            color: Cell::new(TextColor::default()),
         }))
     }
 
@@ -84,6 +87,7 @@ impl RadioGroup {
             // ラジオボタンは作った直後にオンで来ることがあるため、明示的に外す。
             button.setState(NSControlStateValueOff);
             button.setEnabled(enabled);
+            set_button_title(&button, item.as_ref(), self.0.color.get());
             let target = ActionTarget::new(mtm, {
                 let weak = Rc::downgrade(&self.0);
                 move || {
@@ -149,6 +153,17 @@ impl RadioGroup {
     /// The direction the options are laid out in. Vertical by default.
     pub fn set_orientation(&self, orientation: Orientation) {
         apply_orientation(&self.0.native, orientation);
+    }
+
+    /// The color role of the options' text. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the circles. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        for button in self.0.buttons.borrow().iter() {
+            set_button_title(button, &button.title().to_string(), color);
+        }
     }
 
     pub fn set_enabled(&self, enabled: bool) {

@@ -4,14 +4,14 @@
 //! GTK4 has controls for both, so they are used as is. The line's color and the
 //! frame's border and rounded corners come from the theme (libadwaita).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use naui_core::{Orientation, Padding, Sizing};
+use naui_core::{Orientation, Padding, Sizing, TextColor};
 
 use crate::bin::{apply_padding, SizeBin};
-use crate::widgets::{impl_widget, Widget};
+use crate::widgets::{apply_text_color, impl_widget, Widget};
 
 // -------------------------------------------------------------- Separator
 
@@ -54,6 +54,7 @@ pub(crate) fn default_separator_sizing(orientation: Orientation) -> Sizing {
 struct GroupInner {
     native: gtk::Frame,
     bin: SizeBin,
+    color: Cell<TextColor>,
     /// Holds the content inside the frame. The padding is its margin, so that moving
     /// the content elsewhere does not carry the padding with it.
     holder: adw::Bin,
@@ -76,6 +77,7 @@ impl Group {
         let this = Self(Rc::new(GroupInner {
             native,
             bin,
+            color: Cell::new(TextColor::default()),
             holder,
             child: RefCell::new(None),
         }));
@@ -97,6 +99,22 @@ impl Group {
         self.0
             .native
             .set_label(if text.is_empty() { None } else { Some(text) });
+        // `set_label` はラベルの部品ごと作り直すので、色も付け直す。
+        self.apply_color();
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the heading takes the color, not the content.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        self.apply_color();
+    }
+
+    fn apply_color(&self) {
+        if let Some(label) = self.0.native.label_widget() {
+            apply_text_color(&label, self.0.color.get());
+        }
     }
 
     /// The space between the frame and the content. The default is

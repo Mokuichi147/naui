@@ -993,8 +993,13 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   may be read as a single item and the controls inside may not appear.
 - `Tree`'s `TreeItem::detail` fits on one line in the form `label — detail` to keep
   row heights uniform.
-- For success, warning and danger in `Label::set_color`, browsers have no
-  corresponding system colors, so naui decides the colors with `light-dark()`.
+- Browsers do not dim the label of a disabled `<input>`, so the text of a disabled
+  `Checkbox`, `Toggle` or `RadioGroup` keeps the color given with `set_color` (only
+  the box, switch or circles look disabled). A disabled `Expander`'s heading fades,
+  color and all.
+- For success, warning and danger in `Label::set_color` and the `set_color` of
+  headings and other labels, browsers have no corresponding system colors, so naui
+  decides the colors with `light-dark()`.
   Also, **Chromium-based browsers return gray for `AccentColor` instead of the OS
   accent color**, so `TextColor::Accent` becomes the OS color only in Firefox and
   Safari.

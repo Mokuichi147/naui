@@ -8,7 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use naui_core::{Orientation, Result};
+use naui_core::{Orientation, Result, TextColor};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     Orientation as XamlOrientation, RadioButton, StackPanel, TextBlock,
 };
@@ -17,7 +17,7 @@ use windows_core::{Interface, HSTRING};
 
 use crate::to_error;
 use crate::ui_thread::UiThreadCell;
-use crate::widgets::{bool_ref, impl_widget, SelectHandler, Widget};
+use crate::widgets::{apply_control_text_color, bool_ref, impl_widget, SelectHandler, Widget};
 
 /// The gap between items laid out horizontally. Same as WinUI's
 /// `RadioButtonsColumnSpacing`.
@@ -41,6 +41,8 @@ struct RadioGroupInner {
     /// The `GroupName` shared by the radios. WinUI uses it to make them exclusive.
     group_name: HSTRING,
     buttons: RefCell<Vec<RadioButton>>,
+    /// The text of each button, in the same order.
+    labels: RefCell<Vec<TextBlock>>,
     handler: SelectHandler,
     /// Stops WinUI's notifications only while the selection or items are being changed
     /// from code.
@@ -49,6 +51,8 @@ struct RadioGroupInner {
     /// `IsEnabled` (it belongs to `Control`), so it is written on each button and
     /// remembered so the buttons recreated by `set_items` get it too.
     enabled: Cell<bool>,
+    /// The setting from [`set_color`](RadioGroup::set_color), remembered likewise.
+    color: Cell<TextColor>,
 }
 
 /// A radio group that lays out options and lets the user choose exactly one
@@ -70,9 +74,11 @@ impl RadioGroup {
             native,
             group_name: next_group_name(),
             buttons: RefCell::new(Vec::new()),
+            labels: RefCell::new(Vec::new()),
             handler: SelectHandler::new(),
             silent: Cell::new(false),
             enabled: Cell::new(true),
+            color: Cell::new(TextColor::default()),
         })))
     }
 
@@ -93,9 +99,11 @@ impl RadioGroup {
                 .Clear()
                 .map_err(|e| to_error("clear the radio group items", e))?;
             this.0.buttons.borrow_mut().clear();
+            this.0.labels.borrow_mut().clear();
 
             let enabled = this.0.enabled.get();
             let mut buttons = Vec::with_capacity(items.len());
+            let mut labels = Vec::with_capacity(items.len());
             for (index, text) in items.iter().enumerate() {
                 let button =
                     RadioButton::new().map_err(|e| to_error("create the RadioButton", e))?;
@@ -103,6 +111,7 @@ impl RadioGroup {
                 label
                     .SetText(&HSTRING::from(text.as_ref()))
                     .map_err(|e| to_error("set the item label", e))?;
+                apply_control_text_color(&label, this.0.color.get(), enabled);
                 button
                     .SetContent(&label)
                     .map_err(|e| to_error("set the RadioButton content", e))?;
@@ -142,8 +151,10 @@ impl RadioGroup {
                     .Append(&element)
                     .map_err(|e| to_error("add the RadioButton", e))?;
                 buttons.push(button);
+                labels.push(label);
             }
             *this.0.buttons.borrow_mut() = buttons;
+            *this.0.labels.borrow_mut() = labels;
             Ok(())
         })
     }
@@ -210,6 +221,22 @@ impl RadioGroup {
         self.0.enabled.set(enabled);
         for button in self.0.buttons.borrow().iter() {
             let _ = button.SetIsEnabled(enabled);
+        }
+        self.apply_color();
+    }
+
+    /// The color role of the options' text. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the circles. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        self.apply_color();
+    }
+
+    fn apply_color(&self) {
+        for label in self.0.labels.borrow().iter() {
+            apply_control_text_color(label, self.0.color.get(), self.0.enabled.get());
         }
     }
 

@@ -535,6 +535,20 @@ fn label_color_style(brush_key: &str) -> Option<Style> {
         .ok()
 }
 
+/// Writes the text of a check box, a radio button, a switch or a heading in a color
+/// role.
+///
+/// The `Style` holds only the color, so the font stays the control's. Without a role,
+/// or while the control is disabled, there is no `Style` and the text takes the color
+/// the control's template gives it.
+pub(crate) fn apply_control_text_color(text: &TextBlock, color: TextColor, enabled: bool) {
+    let style = color
+        .xaml_brush_key()
+        .filter(|_| enabled)
+        .and_then(label_color_style);
+    let _ = text.SetStyle(style.as_ref());
+}
+
 /// Looks up one entry in the app's resource dictionary. Fluent's type ramp and
 /// theme resources are there via `XamlControlsResources`.
 fn app_resource(key: &str) -> Option<IInspectable> {
@@ -696,6 +710,8 @@ impl Button {
 
 struct CheckboxInner {
     native: XamlCheckBox,
+    label: TextBlock,
+    color: Cell<TextColor>,
     tokens: RefCell<Vec<(bool, i64)>>,
     /// Set during `set_checked`. `Checked` / `Unchecked` also fire when `IsChecked`
     /// is rewritten from code.
@@ -721,6 +737,8 @@ impl Checkbox {
             .map_err(|e| to_error("initialize the CheckBox", e))?;
         Ok(Self(Rc::new(CheckboxInner {
             native,
+            label: text,
+            color: Cell::new(TextColor::default()),
             tokens: RefCell::new(Vec::new()),
             silent: Cell::new(false),
         })))
@@ -743,6 +761,17 @@ impl Checkbox {
 
     pub fn set_enabled(&self, enabled: bool) {
         let _ = self.0.native.SetIsEnabled(enabled);
+        apply_control_text_color(&self.0.label, self.0.color.get(), enabled);
+    }
+
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the box. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        let enabled = self.0.native.IsEnabled().unwrap_or(true);
+        apply_control_text_color(&self.0.label, color, enabled);
     }
 
     /// Called with the new value every time the user toggles it.

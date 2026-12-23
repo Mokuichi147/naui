@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use naui_core::Result;
+use naui_core::{Result, TextColor};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     Control, Expander as XamlExpander, ExpanderCollapsedEventArgs, ExpanderExpandingEventArgs,
     TextBlock,
@@ -21,7 +21,7 @@ use windows_core::{Interface, HSTRING};
 
 use crate::to_error;
 use crate::ui_thread::{HandlerCell, UiThreadCell};
-use crate::widgets::{impl_widget, Widget};
+use crate::widgets::{apply_control_text_color, impl_widget, Widget};
 
 /// The handler notified when expansion changes.
 ///
@@ -56,6 +56,7 @@ impl ToggleHandler {
 struct ExpanderInner {
     native: XamlExpander,
     label: TextBlock,
+    color: Cell<TextColor>,
     /// Holds the content's handle, keeping it alive along with its callbacks.
     child: RefCell<Option<Box<dyn Widget>>>,
     handler: ToggleHandler,
@@ -86,6 +87,7 @@ impl Expander {
         let this = Self(Rc::new(ExpanderInner {
             native,
             label,
+            color: Cell::new(TextColor::default()),
             child: RefCell::new(None),
             handler: ToggleHandler::new(),
             silent: Cell::new(false),
@@ -161,6 +163,26 @@ impl Expander {
         if let Ok(control) = self.0.native.cast::<Control>() {
             let _ = control.SetIsEnabled(enabled);
         }
+        self.apply_color();
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the chevron. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        self.apply_color();
+    }
+
+    fn apply_color(&self) {
+        let enabled = self
+            .0
+            .native
+            .cast::<Control>()
+            .and_then(|control| control.IsEnabled())
+            .unwrap_or(true);
+        apply_control_text_color(&self.0.label, self.0.color.get(), enabled);
     }
 
     /// The contents to collapse. Each call replaces them.

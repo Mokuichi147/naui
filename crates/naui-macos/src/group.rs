@@ -31,15 +31,16 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSFontAttributeName, NSLayoutConstraint, NSLayoutGuide, NSLayoutPriority,
-    NSStringDrawing, NSTitlePosition, NSView, NSViewNoIntrinsicMetric,
+    NSBox, NSBoxType, NSColor, NSFontAttributeName, NSLayoutConstraint, NSLayoutGuide,
+    NSLayoutPriority, NSStringDrawing, NSTextFieldCell, NSTitlePosition, NSView,
+    NSViewNoIntrinsicMetric,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSSize, NSString};
 
-use naui_core::{Orientation, Padding, Sizing};
+use naui_core::{Orientation, Padding, Sizing, TextColor};
 
 use crate::layout::TailOwners;
-use crate::widgets::{impl_widget, Widget};
+use crate::widgets::{impl_widget, label_color, Widget};
 
 /// How strongly a separator keeps its 1 pt thickness. Above the default compression
 /// resistance (750), below required, so that a size the app specifies wins.
@@ -123,6 +124,11 @@ impl NauiGroupBox {
         unsafe { msg_send![super(this), init] }
     }
 
+    /// The cell that draws the heading.
+    fn title_cell(&self) -> Option<Retained<NSTextFieldCell>> {
+        self.titleCell().downcast().ok()
+    }
+
     /// The width the heading needs, including its inset from the frame's edge. 0
     /// without a heading.
     fn title_width(&self) -> f64 {
@@ -146,6 +152,8 @@ impl NauiGroupBox {
 
 struct GroupInner {
     native: Retained<NauiGroupBox>,
+    /// The color the box gives its heading, for [`TextColor::Default`].
+    heading_color: Option<Retained<NSColor>>,
     /// Keeps the box at least as wide as the heading. Its constant follows the text.
     title_width: Retained<NSLayoutConstraint>,
     /// The inside of the box less the padding, on the box's `contentView`.
@@ -203,8 +211,10 @@ impl Group {
             .constraintGreaterThanOrEqualToConstant(0.0);
         title_width.setPriority(TITLE_WIDTH_PRIORITY);
         title_width.setActive(true);
+        let heading_color = native.title_cell().and_then(|cell| cell.textColor());
         let this = Self(Rc::new(GroupInner {
             native,
+            heading_color,
             title_width,
             inset,
             child: RefCell::new(None),
@@ -246,6 +256,20 @@ impl Group {
         });
         self.0.title_width.setConstant(self.0.native.title_width());
         crate::layout::invalidate_ancestors(&self.0.native);
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// The default is the color the box gives its heading.
+    pub fn set_color(&self, color: TextColor) {
+        let Some(cell) = self.0.native.title_cell() else {
+            return;
+        };
+        match color {
+            TextColor::Default => cell.setTextColor(self.0.heading_color.as_deref()),
+            role => cell.setTextColor(Some(&label_color(role))),
+        }
+        self.0.native.setNeedsDisplay(true);
     }
 
     /// The space between the frame and the content. The default is

@@ -634,6 +634,10 @@ fn main() {
             expander_keeps_child_and_notifies,
         ),
         (
+            "見出しとラベルの文字だけに役割のクラスが付き、書き直しても残る",
+            text_colors_reach_headings_and_labels,
+        ),
+        (
             "折りたたみの set_expanded は通知しない",
             expander_set_is_silent,
         ),
@@ -5767,6 +5771,77 @@ fn expander_keeps_child_and_notifies(ui: &Ui) -> Result<()> {
         expanded > collapsed,
         "開くと中身のぶんだけ高くなること: {collapsed} -> {expanded}"
     );
+    Ok(())
+}
+
+/// `set_color` of the headings and labels puts the role's style class on the text widget
+/// alone, and it stays when GTK builds that widget again.
+fn text_colors_reach_headings_and_labels(ui: &Ui) -> Result<()> {
+    /// The text of every label below `widget` that has the class, checking that the
+    /// theme draws it as it draws a label of its own.
+    fn colored(widget: &gtk::Widget, class: &str, found: &mut Vec<String>) {
+        if widget.has_css_class(class) {
+            let label = widget.downcast_ref::<gtk::Label>().expect("GtkLabel");
+            let plain = gtk::Label::new(None);
+            plain.add_css_class(class);
+            assert_eq!(label.color(), plain.color(), "{}", label.text());
+            found.push(label.text().to_string());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            colored(&current, class, found);
+            child = current.next_sibling();
+        }
+    }
+
+    let expander = ui.expander("Details")?;
+    expander.set_child(&ui.label("Body")?);
+    expander.set_expanded(true);
+    let group = ui.group("Group")?;
+    group.set_child(&ui.label("Inside")?);
+    let checkbox = ui.checkbox("Check")?;
+    let toggle = ui.toggle("Switch")?;
+    let radio = ui.radio_group()?;
+    radio.set_items(&["One", "Two"]);
+    let widgets: [&dyn Widget; 5] = [&expander, &group, &checkbox, &toggle, &radio];
+    let texts = |class: &str| {
+        let mut found = Vec::new();
+        for widget in widgets {
+            colored(&widget.native_widget(), class, &mut found);
+        }
+        found
+    };
+    let set_color = |color| {
+        expander.set_color(color);
+        group.set_color(color);
+        checkbox.set_color(color);
+        toggle.set_color(color);
+        radio.set_color(color);
+    };
+
+    set_color(TextColor::Danger);
+    assert_eq!(
+        texts("error"),
+        ["Details", "Group", "Check", "Switch", "One", "Two"],
+        "文字の部品だけに付くこと"
+    );
+
+    // GTK は見出しの文字を変えると、ラベルの部品を作り直す。
+    expander.set_text("Other");
+    group.set_text("");
+    group.set_text("Named");
+    radio.set_items(&["Three"]);
+    assert_eq!(
+        texts("error"),
+        ["Other", "Named", "Check", "Switch", "Three"],
+        "書き直しても残ること"
+    );
+
+    set_color(TextColor::Secondary);
+    assert!(texts("error").is_empty(), "前の役割が外れること");
+    assert_eq!(texts("dim-label").len(), 5);
+    set_color(TextColor::Default);
+    assert!(texts("dim-label").is_empty(), "既定へ戻すと外れること");
     Ok(())
 }
 

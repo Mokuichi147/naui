@@ -1483,6 +1483,30 @@ just those values with `light-dark()`. Also, **Chromium-based browsers return
 gray for `AccentColor` instead of the OS accent color** (Firefox and Safari return
 the OS color).
 
+The text of other widgets takes the same roles through their own `set_color`:
+
+| Widget | What takes the color |
+| --- | --- |
+| [`Expander`](Expander::set_color), [`Group`](Group::set_color) | The heading |
+| [`Checkbox`](Checkbox::set_color), [`Toggle`](Toggle::set_color) | The label |
+| [`RadioGroup`](RadioGroup::set_color) | The text of every option |
+
+```no_run
+# use naui::{Result, TextColor, Ui};
+# fn build(ui: &Ui) -> Result<()> {
+let danger = ui.expander("Danger zone")?;
+danger.set_color(TextColor::Danger);
+# Ok(())
+# }
+```
+
+Only the text changes: the triangle, the check mark, the switch and the content keep
+their own colors. A disabled widget keeps the platform's disabled look: macOS, iOS
+and Windows show the disabled color until it is enabled again, and Linux fades the
+text (on the Web, see
+[Known limitations](https://github.com/mokuichi147/naui/blob/main/docs/known-limitations.md)).
+A [`Button`] has no `set_color`; its meaning is given by a role, below.
+
 ## Button roles
 
 [`Button::set_role`] marks the button that carries the main action (Save, OK) as

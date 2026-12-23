@@ -29,13 +29,13 @@ mod ios {
     use naui_core::{
         Align, Breakpoint, EventResponse, GridCell, Key, KeyEvent, Length, MenuItem, MenuSpec,
         Modifiers, Orientation, Padding, Result, Shortcut, SidebarItem, SidebarSection, Sizing,
-        ToolbarIcon, ToolbarItem, Track,
+        TextColor, ToolbarIcon, ToolbarItem, Track,
     };
     use naui_ios::{Ui, Widget, Window};
     use objc2::{msg_send, rc::Retained, runtime::AnyObject};
     use objc2_core_foundation::CGPoint;
     use objc2_foundation::NSIndexPath;
-    use objc2_ui_kit::NSIndexPathUIKitAdditions as _;
+    use objc2_ui_kit::{NSIndexPathUIKitAdditions as _, UIColor, UILabel, UIView};
 
     type Case = (
         &'static str,
@@ -76,6 +76,7 @@ mod ios {
         dialogs_fit_their_content,
         a_row_shows_the_menu_opened_for_it,
         a_page_goes_onto_the_navigation_controller,
+        text_colors_reach_headings_and_labels,
     ];
 
     pub fn main() {
@@ -175,6 +176,92 @@ mod ios {
         let count = Rc::new(Cell::new(0));
         let inner = count.clone();
         (count, move || inner.set(inner.get() + 1))
+    }
+
+    /// The colors of the texts `view` shows, by its `UILabel`s.
+    fn text_colors(view: &UIView) -> Vec<(String, Retained<UIColor>)> {
+        let mut found = Vec::new();
+        if let Some(label) = view.downcast_ref::<UILabel>() {
+            let text = label.text().map(|text| text.to_string());
+            let color = label.textColor().expect("文字の色");
+            found.push((text.unwrap_or_default(), color));
+        }
+        for child in view.subviews() {
+            found.extend(text_colors(&child));
+        }
+        found
+    }
+
+    /// `set_color` of the headings and labels colors the text alone, stays when the text
+    /// is written again, and gives way to the disabled look.
+    async fn text_colors_reach_headings_and_labels(ui: Ui) -> Result<()> {
+        let expander = ui.expander("Details")?;
+        expander.set_child(&ui.label("Body")?);
+        expander.set_expanded(true);
+        let group = ui.group("Group")?;
+        group.set_child(&ui.label("Inside")?);
+        let checkbox = ui.checkbox("Check")?;
+        let toggle = ui.toggle("Switch")?;
+        let radio = ui.radio_group()?;
+        radio.set_items(&["One", "Two"]);
+        let root = ui.stack(Orientation::Vertical)?;
+        let widgets: [&dyn Widget; 5] = [&expander, &group, &checkbox, &toggle, &radio];
+        for widget in widgets {
+            root.append(widget);
+        }
+        let window = show(&ui, &root).await;
+        let red = || {
+            let all = text_colors(&root.native_view());
+            all.into_iter()
+                .filter(|(_, color)| **color == *UIColor::systemRedColor())
+                .map(|(text, _)| text)
+                .collect::<Vec<_>>()
+        };
+        let group_color = || {
+            let all = text_colors(&group.native_view());
+            let heading = all.into_iter().find(|(text, _)| text == "Group");
+            heading.expect("見出し").1
+        };
+        let set_color = |color| {
+            expander.set_color(color);
+            group.set_color(color);
+            checkbox.set_color(color);
+            toggle.set_color(color);
+            radio.set_color(color);
+        };
+        let set_enabled = |enabled| {
+            expander.set_enabled(enabled);
+            checkbox.set_enabled(enabled);
+            toggle.set_enabled(enabled);
+            radio.set_enabled(enabled);
+        };
+
+        assert!(red().is_empty(), "{:?}", red());
+        let heading = group_color();
+        set_color(TextColor::Danger);
+        settle(&ui).await;
+        assert_eq!(red(), ["Details", "Group", "Check", "Switch", "One", "Two"]);
+
+        expander.set_text("Other");
+        checkbox.set_checked(true);
+        radio.set_items(&["Three"]);
+        settle(&ui).await;
+        assert_eq!(red(), ["Other", "Group", "Check", "Switch", "Three"]);
+
+        // `Group` には有効・無効が無い。
+        set_enabled(false);
+        settle(&ui).await;
+        assert_eq!(red(), ["Group"], "無効の間は役割の色を出さない");
+        set_enabled(true);
+        settle(&ui).await;
+        assert_eq!(red(), ["Other", "Group", "Check", "Switch", "Three"]);
+
+        set_color(TextColor::Default);
+        settle(&ui).await;
+        assert!(red().is_empty(), "{:?}", red());
+        assert_eq!(group_color(), heading, "見出しは元の淡い色へ戻る");
+        window.close();
+        Ok(())
     }
 
     // ------------------------------------------------------------- 並べ方

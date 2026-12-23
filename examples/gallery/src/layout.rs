@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use naui::{
     Align, Breakpoint, GridCell, Length, ListItem, Orientation, Padding, Pane, Result,
-    ScrollMetrics, ScrollPolicy, Sizing, Track, Ui,
+    ScrollMetrics, ScrollPolicy, Sizing, TextColor, Track, Ui,
 };
 
 use crate::parts::{self, Notice};
@@ -166,6 +166,13 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
         }
     });
     pane.append(&details);
+
+    // 見出しの文字だけに役割の色を付ける。三角と中身の色は変わらない。
+    let danger = ui.expander("Danger zone")?;
+    danger.set_color(TextColor::Danger);
+    danger.set_child(&ui.label("Only the heading takes the color.")?);
+    danger.set_sizing(Sizing::fill_width());
+    pane.append(&danger);
 
     // 仕切りをドラッグすると区画の大きさが変わる。余った幅は右側が受け取る。
     // 仕切りを左へ動かすと、本文は区画の幅で折り返す。
