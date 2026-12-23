@@ -27,6 +27,7 @@ mod datetime;
 mod desktop_notification;
 mod dialog;
 mod direction;
+mod drag;
 mod file;
 mod flow;
 mod focus;
@@ -59,6 +60,7 @@ mod timer;
 mod toast;
 mod toolbar;
 mod tree;
+mod tree_drag;
 mod tree_rows;
 mod ui_text;
 mod weak;
@@ -87,6 +89,12 @@ pub use dialog::{
     default_response, DialogButtons, DialogResponse, EnabledButtons, SHEET_MIN_WIDTH,
 };
 pub use direction::{app_layout_direction, set_app_layout_direction, LayoutDirection};
+pub use drag::DragData;
+#[doc(hidden)]
+pub use drag::{
+    active_drag_data, drag_scroll_speed, finish_active_drag, with_active_drag, DropSlot,
+    RowDragging,
+};
 pub use file::{
     accept_attribute, default_extension, with_default_extension, FileEntry, FileFilter,
     FilePickerMode,
@@ -143,6 +151,11 @@ pub use timer::{Sleep, Timer};
 pub use toast::{ToastPosition, ToastPriority, ToastQueue, ToastSlot, ToastSpec};
 pub use toolbar::{ToolbarIcon, ToolbarItem};
 pub use tree::TreeItem;
+#[doc(hidden)]
+pub use tree_drag::{
+    tree_drop_spots, TreeDragging, TreeDropAction, TreeDropMark, TreeDropSpot, DRAG_EXPAND_DELAY,
+};
+pub use tree_drag::{TreeMove, TreePosition};
 pub use tree_rows::{merge_hidden_paths, TreeRowSource, VisibleItems};
 pub use ui_text::{app_language, set_app_language, set_ui_languages, ui_strings, UiStrings};
 pub use weak::WeakWidget;
