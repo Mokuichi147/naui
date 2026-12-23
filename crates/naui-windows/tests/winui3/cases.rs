@@ -890,6 +890,14 @@ const CASES: &[Case] = &[
         "右から左ではツリーの閉じた枝の山形が左を向き、開いた枝は下向きのまま",
         tree_chevrons_point_along_a_right_to_left_layout,
     ),
+    (
+        "項目の多いツリーは画面に出ている行の中身だけを組み立て、離れたら手放す",
+        tree_builds_only_the_rows_on_screen,
+    ),
+    (
+        "ツリーの行を組み立てる関数の中から、選択・開閉・差し替えができる",
+        tree_builder_can_touch_the_tree,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -9702,7 +9710,8 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
         }
         children.GetAt(0).ok().map(|child| key(&child))
     }
-    /// What each node's row holds, depth-first (every node, collapsed or not).
+    /// What each node's row holds, depth-first (the inside of a branch has
+    /// nodes once it has been expanded).
     fn node_widgets(nodes: &IVector<TreeViewNode>, out: &mut Vec<Option<usize>>) {
         for node in nodes {
             out.push(held(node.Content().ok()));
@@ -9743,7 +9752,12 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
     };
     let all: Vec<Option<usize>> = widgets.iter().copied().map(Some).collect();
     assert_eq!(tree.len(), 5, "子孫も数える");
-    assert_eq!(in_nodes(), all, "節の行にウィジェットが入る");
+    let shut = all[..4].to_vec();
+    assert_eq!(
+        in_nodes(),
+        shut,
+        "節の行にウィジェットが入る (閉じた枝の中はまだ作らない)"
+    );
     assert!(tree.is_expanded(&[0]), "TreeRow::expanded が効く");
     assert!(!tree.is_expanded(&[1]));
 
@@ -9790,6 +9804,7 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
     assert_eq!(seen.borrow().last(), Some(&vec![0, 0]), "select は通知する");
     tree.expand(&[1]);
     assert!(tree.is_expanded(&[1]));
+    assert_eq!(in_nodes(), all, "開いた枝の中の行にも入る");
     tree.collapse(&[1]);
     assert!(!tree.is_expanded(&[1]));
     assert_eq!(
@@ -9838,7 +9853,6 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
             })
             .collect()
     };
-    let none = vec![None; 5];
     for round in 0..2 {
         tree.set_selection_mode(SelectionMode::Multiple);
         // 0 src, 1 main.rs, 2 lib.rs, 3 docs (閉じている)。
@@ -9847,9 +9861,8 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
             all[..4].to_vec(),
             "{round} 回目: 複数選択の行にウィジェットが入る"
         );
-        assert_eq!(
-            in_nodes(),
-            none,
+        assert!(
+            in_nodes().iter().all(Option::is_none),
             "{round} 回目: 節の行はウィジェットを手放す"
         );
         tree.set_selection(&[vec![0, 0], vec![0, 1], vec![1], vec![1, 0]]);
@@ -9865,12 +9878,12 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
         tree.set_selection_mode(SelectionMode::Single);
         assert_eq!(
             in_nodes(),
-            all,
+            shut,
             "{round} 回目: 単一選択へ戻すと節の行へ戻る"
         );
         assert_eq!(
             row_widgets(),
-            none[..4].to_vec(),
+            vec![None; 4],
             "{round} 回目: 複数選択の行はウィジェットを手放す"
         );
         tree.set_selected(&[0, 1]);
@@ -9888,7 +9901,7 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
     tree.set_items(&[TreeItem::new("a").child(TreeItem::new("b"))]);
     assert_eq!(tree.len(), 2);
     let texts = in_nodes();
-    assert_eq!(texts.len(), 2);
+    assert_eq!(texts.len(), 1, "閉じた枝の中の節は作らない");
     assert!(
         texts.iter().flatten().all(|held| !widgets.contains(held)),
         "文字の項目に戻る"
@@ -9896,7 +9909,7 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
     free("単一選択の set_items");
 
     tree.set_rows(&rows);
-    assert_eq!(in_nodes(), all, "文字の後でもう一度渡せる");
+    assert_eq!(in_nodes(), shut, "文字の後でもう一度渡せる");
     tree.set_selection_mode(SelectionMode::Multiple);
     tree.set_items(&[TreeItem::new("a"), TreeItem::new("b")]);
     let texts = row_widgets();
@@ -9908,6 +9921,152 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
     free("複数選択の set_items");
     tree.set_selection_mode(SelectionMode::Single);
     free("単一選択へ戻したあと");
+    Ok(())
+}
+
+/// With many items a `Tree` builds only the rows on screen, in both surfaces: the
+/// function passed to `set_row_builder` is not called for the rest, nor for the inside
+/// of a collapsed branch, and the content leaves with the row. Items without a row can
+/// still be selected, scrolled to and expanded.
+fn tree_builds_only_the_rows_on_screen(ui: &Ui) -> Result<()> {
+    use naui_core::{SelectionMode, TreeItem};
+    use naui_windows::TreeRow;
+    use std::collections::HashSet;
+
+    // 根 100 件、それぞれに子 100 件。
+    let items: Vec<TreeItem> = (0..100)
+        .map(|_| {
+            TreeItem::new("")
+                .expanded(true)
+                .children((0..100).map(|_| TreeItem::new("")))
+        })
+        .collect();
+    for mode in [SelectionMode::Single, SelectionMode::Multiple] {
+        let built = Rc::new(RefCell::new(HashSet::<Vec<usize>>::new()));
+        let labels = Rc::new(RefCell::new(Vec::<(Vec<usize>, naui_windows::Label)>::new()));
+        let window = ui.window("大きなツリー", 300.0, 320.0)?;
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fill());
+        tree.set_selection_mode(mode);
+        tree.set_row_builder(&items, {
+            let (ui, built, labels) = (ui.clone(), built.clone(), labels.clone());
+            move |path| {
+                built.borrow_mut().insert(path.to_vec());
+                let label = ui.label(&format!("{path:?}"))?;
+                labels.borrow_mut().push((path.to_vec(), label.clone()));
+                Ok(TreeRow::new(&label))
+            }
+        });
+        window.set_child(&tree);
+        let on_screen = |path: &[usize]| {
+            labels.borrow().iter().any(|(at, label)| {
+                at == path && native::<TextBlock>(label).IsLoaded().unwrap_or(false)
+            })
+        };
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            assert_eq!(tree.len(), 10_100, "組み立てていない項目も数える");
+            assert!(built.borrow().is_empty(), "画面に出るまで組み立てない");
+            window.show();
+            pump_until(SCROLL_LAYOUT_TIMEOUT, || on_screen(&[0, 0]));
+            if !on_screen(&[0, 0]) {
+                println!("     (行が画面に載らない環境なので、確かめずに通す)");
+                return;
+            }
+            pump_until(Duration::from_millis(300), || false);
+            assert!(
+                built.borrow().len() < 200,
+                "{mode:?}: 画面の辺りだけを組み立てる ({} 行)",
+                built.borrow().len()
+            );
+            assert!(!built.borrow().contains([90, 50].as_slice()));
+
+            // まだ無い行へ送ると組み立てられ、離れた行の中身は手放す。
+            tree.scroll_to_item(&[90, 50]);
+            pump_until(SCROLL_LAYOUT_TIMEOUT, || on_screen(&[90, 50]));
+            assert!(on_screen(&[90, 50]), "{mode:?}: 送った先の行が出る");
+            pump_until(SCROLL_LAYOUT_TIMEOUT, || !on_screen(&[0, 0]));
+            assert!(!on_screen(&[0, 0]), "{mode:?}: 離れた行の中身は残さない");
+
+            // 行の中身が無くても選べる。
+            tree.set_selected(&[2, 1]);
+            assert_eq!(tree.selected(), Some(vec![2, 1]));
+
+            // 閉じた枝の中は組み立てない。
+            tree.collapse_all();
+            pump_until(Duration::from_millis(500), || false);
+            built.borrow_mut().clear();
+            tree.refresh();
+            pump_until(Duration::from_millis(300), || false);
+            assert!(
+                built.borrow().iter().all(|path| path.len() == 1),
+                "{mode:?}: 閉じた枝の中は組み立てない"
+            );
+            assert_eq!(tree.selected(), Some(vec![2, 1]), "{mode:?}: 選択は残る");
+        }));
+        window.close();
+        if let Err(panic) = outcome {
+            std::panic::resume_unwind(panic);
+        }
+    }
+    Ok(())
+}
+
+/// The function passed to `Tree::set_row_builder` may operate the tree: replace its
+/// items, select and expand. It takes effect once the current event is over.
+fn tree_builder_can_touch_the_tree(ui: &Ui) -> Result<()> {
+    use naui_core::{SelectionMode, TreeItem};
+    use naui_windows::TreeRow;
+
+    for mode in [SelectionMode::Single, SelectionMode::Multiple] {
+        let tree = ui.tree()?;
+        tree.set_selection_mode(mode);
+        let items = [
+            TreeItem::new("").child(TreeItem::new("")),
+            TreeItem::new(""),
+        ];
+        let calls = Rc::new(Cell::new(0));
+        tree.set_row_builder(&items, {
+            let (ui, tree, calls) = (ui.clone(), tree.clone(), calls.clone());
+            move |path| {
+                calls.set(calls.get() + 1);
+                tree.set_expanded(&[0], true);
+                tree.set_selected(&[0, 0]);
+                Ok(TreeRow::new(&ui.label(&format!("{path:?}"))?))
+            }
+        });
+        pump_until(Duration::from_millis(300), || false);
+        assert!(tree.is_expanded(&[0]), "{mode:?}: 開ける");
+        assert_eq!(tree.selected(), Some(vec![0, 0]), "{mode:?}: 選べる");
+        // はじめの 2 行 (単一選択では、開いた中の 1 行も) と、出し直した 3 行。
+        assert!(
+            (5..=6).contains(&calls.get()),
+            "{mode:?}: 出し直しは 1 回で済む ({} 回)",
+            calls.get()
+        );
+
+        // 組み立てる途中で文字の項目に差し替える。残りの行は組み立てない。
+        calls.set(0);
+        tree.set_row_builder(&items, {
+            let (ui, tree, calls) = (ui.clone(), tree.clone(), calls.clone());
+            move |_| {
+                calls.set(calls.get() + 1);
+                tree.set_items(&[TreeItem::new("a"), TreeItem::new("b"), TreeItem::new("c")]);
+                Ok(TreeRow::new(&ui.label("古い行")?))
+            }
+        });
+        let rows = || match tree.native_list_view() {
+            Some(list) => list.Items().and_then(|items| items.Size()).unwrap_or(0),
+            None => tree
+                .native_tree_view()
+                .RootNodes()
+                .and_then(|roots| roots.Size())
+                .unwrap_or(0),
+        };
+        pump_until(Duration::from_secs(2), || rows() == 3);
+        assert_eq!(rows(), 3, "{mode:?}: 差し替えた項目が出る");
+        assert_eq!(calls.get(), 1, "{mode:?}: 差し替えたあとは呼ばない");
+        assert_eq!(tree.len(), 3);
+    }
     Ok(())
 }
 
