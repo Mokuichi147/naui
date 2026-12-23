@@ -22,6 +22,9 @@
 //! The registry holds elements by weak reference, as `keys` does, and the handlers
 //! are released on the shutdown path with [`release_handlers`].
 //!
+//! Rows dragged from a `List` or `Tree` of this app come to the same handlers and are
+//! handed to `drag` first, even when they carry files.
+//!
 //! `drop_files` on widgets and windows (for tests and automation) goes through the
 //! same routing ([`route`]), starting from the widget's own element instead of the
 //! element under the pointer. The files are delivered as given, on the spot.
@@ -237,7 +240,7 @@ fn route(
 /// container naui put it in. A window nothing has drawn yet (as on CI runners)
 /// reports neither of the first two, so `drop_files` walks up through naui's own
 /// record there.
-fn parent(object: &DependencyObject) -> Option<DependencyObject> {
+pub(crate) fn parent(object: &DependencyObject) -> Option<DependencyObject> {
     VisualTreeHelper::GetParent(object)
         .ok()
         .or_else(|| {
@@ -257,7 +260,7 @@ fn parent(object: &DependencyObject) -> Option<DependencyObject> {
 /// The pointer's position in `root`'s coordinates (DIPs), read from the cursor.
 ///
 /// `root` is the window's content, so it starts at the client area's origin.
-fn pointer_position(root: &UIElement, hwnd: HWND) -> Option<Point> {
+pub(crate) fn pointer_position(root: &UIElement, hwnd: HWND) -> Option<Point> {
     let mut point = POINT::default();
     // SAFETY: 書き込み先として手元の POINT を渡すだけ。
     unsafe { GetCursorPos(&mut point) }.ok()?;
@@ -286,7 +289,7 @@ fn pointer_position(root: &UIElement, hwnd: HWND) -> Option<Point> {
 /// stacked on top (an overlay layer). So the topmost hit-testable element decides
 /// the subtree, and within it the innermost element whose bounds contain the point
 /// is taken (as on the other platforms, which test against widget frames).
-fn element_at(point: Point, root: &UIElement) -> Option<UIElement> {
+pub(crate) fn element_at(point: Point, root: &UIElement) -> Option<UIElement> {
     let top = first(&VisualTreeHelper::FindElementsInHostCoordinatesPoint(point, root).ok()?)?;
     let all = VisualTreeHelper::FindAllElementsInHostCoordinatesPoint(point, root, true).ok()?;
     // どちらも手前のものから並ぶので、`top` の中で最初に出てくるものが一番内側。
@@ -313,7 +316,7 @@ fn first(elements: &IIterable<UIElement>) -> Option<UIElement> {
 }
 
 /// Whether `element` is `ancestor` or inside it.
-fn is_within(element: &UIElement, ancestor: &UIElement) -> bool {
+pub(crate) fn is_within(element: &UIElement, ancestor: &UIElement) -> bool {
     let mut current = element.cast::<DependencyObject>().ok();
     while let Some(object) = current {
         if same(&object, ancestor) {
@@ -377,12 +380,22 @@ pub(crate) fn install(
             let (Some(root), Some(args)) = (sender_element(&sender), args.as_ref()) else {
                 return Ok(());
             };
-            if !carries_files(args) {
-                return Ok(());
-            }
             let Some((window, hwnd)) = window.try_with_mut(|window| window.clone()) else {
                 return Ok(());
             };
+            // 行のドラッグはファイルも運べるので、先に見分ける。
+            if crate::drag::carries_rows(args) {
+                let operation = match crate::drag::over(&root, hwnd) {
+                    true => DataPackageOperation::Copy,
+                    false => DataPackageOperation::None,
+                };
+                args.SetAcceptedOperation(operation)?;
+                args.SetHandled(true)?;
+                return Ok(());
+            }
+            if !carries_files(args) {
+                return Ok(());
+            }
             // 受け取り手がいなければ断る (ポインターに禁止の印が出る)。
             let operation = if target(&root, hwnd, &window).is_some() {
                 DataPackageOperation::Copy
@@ -401,12 +414,17 @@ pub(crate) fn install(
         let (Some(root), Some(args)) = (sender_element(&sender), args.as_ref()) else {
             return Ok(());
         };
-        if !carries_files(args) {
-            return Ok(());
-        }
         let Some((window, hwnd)) = window.try_with_mut(|window| window.clone()) else {
             return Ok(());
         };
+        if crate::drag::carries_rows(args) {
+            crate::drag::drop_rows(&root, hwnd);
+            args.SetHandled(true)?;
+            return Ok(());
+        }
+        if !carries_files(args) {
+            return Ok(());
+        }
         let Some(handler) = target(&root, hwnd, &window) else {
             return Ok(());
         };

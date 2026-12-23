@@ -472,6 +472,11 @@ impl TreeDragging {
         self.dragged.take();
     }
 
+    /// Whether the item at `path` is one of those being dragged.
+    pub fn is_dragged(&self, path: &[usize]) -> bool {
+        self.rows.is_active() && self.dragged.borrow().iter().any(|item| item == path)
+    }
+
     /// Whether the drag under way may be dropped somewhere in the tree, so branches
     /// expand under it.
     pub fn takes_part(&self) -> bool {

@@ -50,6 +50,7 @@ mod date_picker;
 mod desktop_notifications;
 mod dialog;
 mod direction;
+mod drag;
 mod editable_combo_box;
 mod expander;
 mod file_drop;
@@ -743,6 +744,7 @@ pub(crate) fn open_url(url: &str) -> Result<()> {
 fn release_widget_handlers() {
     keys::release_handlers();
     file_drop::release_handlers();
+    drag::release_handlers();
     focus::release_handlers();
 }
 

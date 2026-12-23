@@ -36,18 +36,19 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use naui_core::{
-    keeps_row_window, list_row_window, merge_hidden_selection, Align, ListItem, Modifiers,
-    Orientation, Point, Result, RowMove, RowSource, RowWindow, SelectionGesture, SelectionMode,
-    Sizing, TextColor, TextStyle, ROW_WINDOW_OVERSCAN,
+    keeps_row_window, list_row_window, merge_hidden_selection, Align, DragData, ListItem,
+    Modifiers, Orientation, Point, Result, RowDragging, RowDropAction, RowMove, RowSource,
+    RowWindow, SelectionGesture, SelectionMode, Sizing, TextColor, TextStyle, ROW_WINDOW_OVERSCAN,
 };
 use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    Border, Control, DragItemsCompletedEventArgs, DragItemsStartingEventHandler, Grid as XamlGrid,
-    IconElement, ListView, ListViewBase, ListViewItem, ListViewSelectionMode, ScrollBarVisibility,
-    ScrollMode, ScrollViewer, ScrollViewerViewChangedEventArgs, SelectionChangedEventHandler,
-    StackPanel, TextBlock,
+    Border, Control, DragItemsCompletedEventArgs, DragItemsStartingEventArgs,
+    DragItemsStartingEventHandler, Grid as XamlGrid, IconElement, ListView, ListViewBase,
+    ListViewItem, ListViewSelectionMode, ScrollBarVisibility, ScrollMode, ScrollViewer,
+    ScrollViewerViewChangedEventArgs, SelectionChangedEventHandler, StackPanel, TextBlock,
 };
 use naui_winui3::Microsoft::UI::Xaml::Input::{
     ContextRequestedEventArgs, DoubleTappedEventHandler, KeyEventHandler, PointerEventHandler,
@@ -60,10 +61,11 @@ use naui_winui3::Microsoft::UI::Xaml::{
     Visibility,
 };
 use windows::ApplicationModel::DataTransfer::DataPackageOperation;
-use windows::Foundation::{Point as XamlPoint, PropertyValue, TypedEventHandler};
+use windows::Foundation::{Point as XamlPoint, PropertyValue, Rect, TypedEventHandler};
 use windows::System::VirtualKey;
 use windows_core::{IInspectable, Interface, HSTRING};
 
+use crate::drag::{At, Landing, Mark, RowTarget};
 use crate::layout::ListScrollTarget;
 use crate::table::selection_gesture;
 use crate::to_error;
@@ -710,6 +712,8 @@ struct ListInner {
     context_menu: ContextMenuHandler,
     /// Whether the user can drag rows ([`List::set_reorderable`]).
     reorderable: Cell<bool>,
+    /// The data the rows carry to other widgets, and what is dropped between them.
+    row_drag: RowDragging<[usize], usize>,
     /// The rows being dragged, from `DragItemsStarting` to `DragItemsCompleted`.
     /// `ListView` moves its items itself on the drop, so the selection it reports in
     /// between is ignored.
@@ -833,6 +837,7 @@ impl List {
             row_activate: SelectHandler::new(),
             context_menu: ContextMenuHandler::new(),
             reorderable: Cell::new(false),
+            row_drag: RowDragging::default(),
             dragging: RefCell::new(None),
             reorder: ReorderHandler::default(),
         }));
@@ -2274,9 +2279,12 @@ impl List {
     /// This is `ListView`'s own reordering (`CanReorderItems`): the user drags a row, or
     /// the selection when the row pressed is selected, the rows open a gap where it will
     /// land, and naui moves the rows when they are dropped ([`List::on_reorder`]). Rows
-    /// that cannot be selected cannot be dragged. Drops from other widgets and other
-    /// apps are refused. The list does not scroll by itself while the pointer is near
-    /// its edge.
+    /// that cannot be selected cannot be dragged. The list does not scroll by itself
+    /// while the pointer is near its edge.
+    ///
+    /// Rows that also carry data ([`List::set_row_drag`]) are dropped where a line is
+    /// drawn between the rows instead, and the list then scrolls near its edges:
+    /// `ListView`'s own reordering would let other apps move the files away.
     ///
     /// Alt + Shift + Up / Down, `ListView`'s own keyboard reordering, moves the focused
     /// row, with the selection when it is in it, one place the same way.
@@ -2313,17 +2321,91 @@ impl List {
         self.apply_move(moved, false);
     }
 
-    /// Turns `ListView`'s own reordering on or off.
+    /// Lets the user drag rows to other widgets and applications, carrying the data
+    /// `f` returns.
+    ///
+    /// `f` receives the dragged rows (ascending) when a drag starts: the row pressed, or
+    /// the selection when that row is selected. Return `None` for rows that cannot leave
+    /// the list. Rows that cannot be selected cannot be dragged. Widgets of this app
+    /// receive the data with [`List::on_row_drop`], `Tree::on_item_drop` and `on_drop`;
+    /// other applications get a copy of [`DragData::text`] and [`DragData::files`]. A
+    /// list that is also reorderable moves the rows by itself when they are dropped on
+    /// it.
+    pub fn set_row_drag(&self, f: impl FnMut(&[usize]) -> Option<DragData> + 'static) {
+        self.0.row_drag.set_source(f);
+        self.apply_reorderable();
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped between the
+    /// rows.
+    ///
+    /// `accepts` is asked while the drag is over the list, with the gap it would land in
+    /// (0 above the first row, the number of rows below the last one), and `f` runs when
+    /// it is dropped. naui changes no rows: put the data into the app's own and set the
+    /// rows again. Rows dragged from this list itself arrive here only while it is not
+    /// [reorderable](List::set_reorderable). What is refused here goes to `on_drop` of
+    /// the list and of the widgets around it.
+    pub fn on_row_drop(
+        &self,
+        accepts: impl Fn(&DragData, usize) -> bool + 'static,
+        mut f: impl FnMut(&DragData, usize) + 'static,
+    ) {
+        self.0.row_drag.target.set(
+            move |data, gap| accepts(data, *gap),
+            move |data, gap| f(data, *gap),
+        );
+        self.join_drags();
+    }
+
+    /// The data dragging `rows` would carry ([`List::set_row_drag`]), for tests and
+    /// automation. Rows that cannot be selected are left out.
+    pub fn row_drag_data(&self, rows: &[usize]) -> Option<DragData> {
+        let rows = self.draggable_rows(rows);
+        (!rows.is_empty())
+            .then(|| self.0.row_drag.data_of(&rows))
+            .flatten()
+    }
+
+    /// Drops `data` into the gap `to` through the same path as the user's drop
+    /// ([`List::on_row_drop`]). `false` if it is refused.
+    pub fn drop_data_at(&self, data: &DragData, to: usize) -> bool {
+        self.0.row_drag.target.deliver(data, &to.min(self.len()))
+    }
+
+    /// The rows of `rows` that can be dragged, ascending.
+    fn draggable_rows(&self, rows: &[usize]) -> Vec<usize> {
+        let mut rows: Vec<usize> = rows
+            .iter()
+            .copied()
+            .filter(|&row| self.is_selectable(row))
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows
+    }
+
+    /// Lets the user drag the rows if they can be reordered or carry data, and turns
+    /// `ListView`'s own reordering on or off.
     fn apply_reorderable(&self) {
         let on = self.0.reorderable.get();
+        let draggable = on || self.0.row_drag.has_source();
         let list_view = &self.0.list_view;
-        let _ = list_view.SetCanDragItems(on);
+        let _ = list_view.SetCanDragItems(draggable);
         let _ = list_view.SetCanReorderItems(on);
         // `AllowDrop` は自分の行のドラッグの間だけ立てる ([`List::end_drag`])。
         // 途中で切ると `DragItemsCompleted` は来ない。
-        if !on {
+        if !draggable {
             self.end_drag();
+        } else if !on {
+            let _ = list_view.SetAllowDrop(false);
         }
+        self.join_drags();
+    }
+
+    /// Lets the window's root find this list under a drag of rows.
+    fn join_drags(&self) {
+        let target = ListTarget(Rc::downgrade(&self.0));
+        crate::drag::register_rows(&self.native_element(), Rc::new(target));
     }
 
     /// Ends the list's own row drag: forgets the rows and stops taking drops.
@@ -2332,7 +2414,13 @@ impl List {
     /// opens a gap for anything dragged over it, files from Explorer too, though they
     /// go to `on_file_drop` and never into the list. Those are handled by the window's
     /// root, which takes them whether or not the list allows drops.
+    ///
+    /// Rows that carry data never raise it: the window's root takes those drops.
     fn end_drag(&self) -> Option<Vec<usize>> {
+        if self.0.row_drag.is_active() {
+            crate::drag::leave();
+        }
+        self.0.row_drag.end();
         let _ = self.0.list_view.SetAllowDrop(false);
         self.0.dragging.take()
     }
@@ -2350,30 +2438,13 @@ impl List {
             let Some(args) = args.as_ref() else {
                 return Ok(());
             };
-            let _ = state.try_with_mut(|weak| {
-                let Some(inner) = weak.upgrade() else {
-                    return;
-                };
-                let list = List(inner);
-                let rows = args
-                    .Items()
-                    .ok()
-                    .and_then(|items| list.rows_of_contents(items.into_iter()));
-                // 選べない行を含むドラッグは始めない (選べない行は押下も握っている)。
-                let rows = rows.filter(|rows| {
-                    list.is_reorderable() && rows.iter().all(|&row| list.is_selectable(row))
-                });
-                match rows {
-                    Some(rows) => {
-                        list.0.dragging.replace(Some(rows));
-                        // 行を落とせるのは、自分の行を運んでいる間だけ。
-                        let _ = list.0.list_view.SetAllowDrop(true);
-                    }
-                    None => {
-                        let _ = args.SetCancel(true);
-                    }
+            // アプリのクロージャが動くので、借りたまま呼ばない。
+            let inner = state.try_with_mut(|weak| weak.upgrade()).flatten();
+            if let Some(list) = inner.map(List) {
+                if !list.on_drag_starting(args) {
+                    let _ = args.SetCancel(true);
                 }
-            });
+            }
             Ok(())
         });
         self.0
@@ -2398,6 +2469,71 @@ impl List {
             .DragItemsCompleted(&completed)
             .map_err(|e| to_error("subscribe to List drags", e))?;
         Ok(())
+    }
+
+    /// The user starts dragging the rows named in `args`. Returns whether they can be.
+    fn on_drag_starting(&self, args: &DragItemsStartingEventArgs) -> bool {
+        let rows = args
+            .Items()
+            .ok()
+            .and_then(|items| self.rows_of_contents(items.into_iter()));
+        // 選べない行を含むドラッグは始めない (選べない行は押下も握っている)。
+        let Some(rows) = rows.filter(|rows| rows.iter().all(|&row| self.is_selectable(row))) else {
+            return false;
+        };
+        // `ListView` が知らせるのは持っている行だけ。選択をつかんだら、組み立てて
+        // いない行も一緒に運ぶ。
+        let selection = self.selection();
+        let whole = match rows.iter().all(|row| selection.binary_search(row).is_ok()) {
+            true => selection,
+            false => rows.clone(),
+        };
+        if let Some(data) = self.0.row_drag.data_of(&whole) {
+            let filled = args
+                .Data()
+                .and_then(|package| crate::drag::fill(&package, Some(&data)));
+            if let Err(error) = filled {
+                eprintln!("naui-windows: failed to prepare a drag of rows: {error}");
+                return false;
+            }
+            self.0.dragging.replace(Some(whole));
+            self.0.row_drag.begin(Some(data));
+            return true;
+        }
+        if !self.is_reorderable() {
+            return false;
+        }
+        // 並べ替えだけなら `ListView` に任せる。行を落とせるのは、自分の行を運んで
+        // いる間だけ。
+        self.0.dragging.replace(Some(rows));
+        self.0.row_drag.begin(None);
+        let _ = self.0.list_view.SetAllowDrop(true);
+        true
+    }
+
+    /// The gap between rows nearest to `at`, and the line that shows it.
+    fn gap_at(&self, at: &At) -> Option<(usize, Mark)> {
+        let body = self.0.body.cast::<UIElement>().ok()?;
+        let y = f64::from(at.within(&body)?.Y);
+        let count = self.len();
+        let (gap, top) = match count {
+            0 => (0, 0.0),
+            _ => {
+                let row = self.row_ending_below(y);
+                let (top, bottom) = self.row_span(row);
+                match y < (top + bottom) / 2.0 {
+                    true => (row, top),
+                    false => (row + 1, bottom),
+                }
+            }
+        };
+        let rect = Rect {
+            X: 0.0,
+            Y: top as f32,
+            Width: self.0.body.ActualWidth().ok()? as f32,
+            Height: 0.0,
+        };
+        Some((gap, Mark::Line(at.in_root(&body, rect)?)))
     }
 
     /// The rows whose `ListViewItem`s hold these contents, in ascending order. `None` if
@@ -2702,6 +2838,59 @@ impl List {
         self.0.silent.set(previous);
         result
     }
+}
+
+/// The list as the window's root finds it under a drag of rows.
+struct ListTarget(std::rc::Weak<ListInner>);
+
+impl RowTarget for ListTarget {
+    fn frame(&self) -> Option<UIElement> {
+        self.0.upgrade().map(|inner| List(inner).native_element())
+    }
+
+    fn takes_part(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|inner| inner.row_drag.takes_part(inner.reorderable.get()))
+    }
+
+    fn landing(&self, at: &At) -> Option<Landing> {
+        let list = List(self.0.upgrade()?);
+        let (gap, mark) = list.gap_at(at)?;
+        let dragged = list.0.dragging.borrow().clone();
+        let action = list
+            .0
+            .row_drag
+            .action(list.is_reorderable(), dragged, gap)?;
+        let generation = list.0.rows.generation();
+        let weak = self.0.clone();
+        Some(Landing {
+            mark: Some(mark),
+            drop: Box::new(move || {
+                let Some(list) = weak.upgrade().map(List) else {
+                    return;
+                };
+                match action {
+                    // 待つ間に行を差し替えられたら、番号はもう別の行を指す。
+                    RowDropAction::Move(rows) if list.0.rows.generation() == generation => {
+                        list.drop_rows(&rows, gap);
+                    }
+                    RowDropAction::Move(_) => {}
+                    RowDropAction::Data(data) => {
+                        list.0.row_drag.target.deliver(&data, &gap);
+                    }
+                }
+            }),
+        })
+    }
+
+    fn rest(&self, at: &At, elapsed: Duration) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|inner| crate::drag::scroll_near_edges(&inner.scroll, at, elapsed))
+    }
+
+    fn leave(&self) {}
 }
 
 /// Empties the holder of a row that is about to be discarded.
