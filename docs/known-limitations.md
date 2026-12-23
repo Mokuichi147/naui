@@ -23,8 +23,9 @@ that shape are covered in
 | Full screen | Possible | Possible | Possible (hides the bars) | Possible | Only from within a user action |
 | What makes a window inactive (`on_active_change`) | Another window or app, a file dialog | Another window or app, a file dialog | Another window on top, leaving the app, a system alert | Another window or app, a file dialog, the `ColorPicker`'s dialog | Another tab or app (all windows of the page together) |
 | `Sender::send` from `std::thread::spawn` | Possible | Possible | Possible | Possible | Not possible (no threads) |
-| Where dragged `List` rows will land | The rows open a gap | A line between the rows | The rows open a gap | A line in the accent color | A line in the `Highlight` system color |
-| Scrolling while dragging `List` rows near the edge | No | Yes | Yes | No | As the browser does |
+| Where dragged `List` rows will land | The rows open a gap (a line in the accent color for rows that carry data) | A line between the rows | The rows open a gap | A line in the accent color | A line in the `Highlight` system color |
+| Scrolling while dragging `List` rows near the edge | Only rows that carry data | Yes | Yes | Yes | As the browser does |
+| What rows dragged to other apps carry (`DragData`) | Text and files | Text and files | Text and files | Text and files | Text |
 | Moving `List` rows with the keyboard | Alt + Shift + Up / Down (`ListView`'s own) | No | No | No | No |
 | What a dropped file carries (`on_file_drop`) | The absolute path | The absolute path | The path of a copy in the app's temporary directory | The absolute path (local files only) | A `blob:` URL, no path |
 | Looks of `ButtonRole` | Only `Primary` (accent) | `Primary` (accent), `Destructive` (red text, macOS 26 and later) | `Primary` (filled), `Destructive` (red text) | Both (`suggested-action` / `destructive-action`) | Neither (only `data-naui-role` is written) |
@@ -341,17 +342,22 @@ that shape are covered in
   inside the hosted view beyond what the platform does for any child view. Its
   `scale_factor` before the host is in a window is a guess (1.0 on Windows).
   `raw-window-handle` is not offered.
-- `on_file_drop` takes only files from the OS. Dragging between widgets (rows from
-  one `List` into another, or onto other widgets), dragging out of the app, and
-  dropped text or links are not supported. Drops onto text-input widgets go to the
-  field itself and do not reach `on_file_drop`.
-- Rows can be rearranged by dragging only within one `List`
-  (`List::set_reorderable`), not in `Tree` or `Table`. Rows that cannot be selected
+- `on_file_drop` takes only files from the OS; dropped text or links are not
+  supported. Drops onto text-input widgets go to the field itself and do not reach
+  `on_file_drop`.
+- Only the rows of a `List` and the items of a `Tree` can be dragged to other widgets
+  and apps (`List::set_row_drag`, `Tree::set_item_drag`), not `Table` rows or other
+  widgets. `on_drop`, `List::on_row_drop` and `Tree::on_item_drop` take only what is
+  dragged from this app, naui moves no rows between widgets by itself, and a drop onto
+  a text-input widget inserts the text of the data instead. Other apps always get a
+  copy, and naui does not tell whether they took it.
+- Rows can be rearranged by dragging in a `List` (`List::set_reorderable`) and a
+  `Tree` (`Tree::set_reorderable`), not in a `Table`. Rows that cannot be selected
   cannot be dragged, and the line or gap showing where the rows will land differs
   by platform (see [the guide](../crates/naui/src/guide.md#rearranging-list-rows)).
-  Only Windows moves rows with the keyboard (Alt + Shift + Up / Down, which
-  `ListView` has by itself); on macOS, Linux and the Web they are moved only by
-  dragging.
+  Only Windows moves `List` rows with the keyboard (Alt + Shift + Up / Down, which
+  `ListView` has by itself); elsewhere, and in a `Tree` everywhere, they are moved
+  only by dragging.
 
 ### Window
 
@@ -730,6 +736,11 @@ that shape are covered in
 - `Window::is_active` follows `WM_ACTIVATE`. WinUI draws menus and the drop-downs of
   `ComboBox` and the pickers in a window of their own, but does not activate it, so
   the window they were opened from stays active.
+- Dragging a branch of a `Tree` collapses it, except with multiple selection.
+  `TreeView` does so before naui is asked whether the item can be dragged, and
+  `Tree::on_expand` is called.
+- Rows dragged from a `List` or `Tree` are taken at the window's root, like dropped
+  files, so `Dialog` contents, which are outside it, do not take them.
 - `on_file_drop` is called a moment after the drop, once
   `GetStorageItemsAsync` has read the files. Files without a path (such as the
   inside of a zip shown by Explorer) are left out. Drops onto the title bar go to
@@ -1147,6 +1158,8 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   the browser does not tell the page that the user switched to another app:
   `on_active_change` passes `false` only once the page is hidden (another tab, or the
   browser minimized), while `is_active` already answers `false`.
+- `DragData::files` does not leave the page: a browser has no way to hand files to
+  other apps by their path. Other apps get `DragData::text`.
 - `on_file_drop` receives contents, not paths. Each file's `source` is a `blob:`
   URL that stays valid until the next drop onto the same widget or window, or
   until that widget or window is dropped. A dropped folder comes with only its

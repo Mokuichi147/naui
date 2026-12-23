@@ -1463,20 +1463,152 @@ since the same rows stay selected.
 | | Windows | macOS | iOS | Linux | Web |
 | --- | --- | --- | --- | --- | --- |
 | Native mechanism | `ListView`'s `CanReorderItems` | `NSTableView`'s drag and drop | `UITableView`'s drag and drop, started by a long press | `GtkDragSource` on each row, `GtkDropTarget` on the `GtkListBox` | HTML drag and drop on `draggable` rows |
-| Where the rows will land | The rows open a gap | A line between the rows | The rows open a gap | A line in the accent color, drawn by naui | A line in the `Highlight` system color, drawn by naui |
-| Scrolling near the edge while dragging | No | Yes | Yes | No | As the browser does |
+| Where the rows will land | The rows open a gap (a line in the accent color, drawn by naui, for rows that also carry data) | A line between the rows | The rows open a gap | A line in the accent color, drawn by naui | A line in the `Highlight` system color, drawn by naui |
+| Scrolling near the edge while dragging | Only rows that also carry data | Yes | Yes | Yes | As the browser does |
 | Moving rows with the keyboard | Alt + Shift + Up / Down moves the focused row (with the selection when it is in it) one place | No | No | No | No |
 
-Rows that cannot be selected cannot be dragged, and only rows from the same list
-can be dropped: rows from other lists, other widgets and other apps are refused,
-and the rows cannot be dragged out of the app. A drag carries only a mark of the
-list it came from (a private pasteboard type, a boxed GType, a `DataTransfer`
-type); the rows themselves stay in the list. On the Web, a list of text-only rows
-becomes a `<ul role="listbox">` while it is reorderable, since an `<option>`
-cannot be dragged.
+Rows that cannot be selected cannot be dragged. Rows stay inside their list unless
+they carry data (see the next section). On the Web, a list of text-only rows
+becomes a `<ul role="listbox">` while its rows can be dragged, since an `<option>`
+cannot be.
 
 [`List::drag_rows`] moves rows through the same path as a drop, for tests, and
 [`List::move_rows`] moves them without notifying.
+
+### Items of a tree
+
+[`Tree::set_reorderable`] does the same for a [`Tree`]. Near the edge of a row the
+items land beside it, where a line is drawn, indented as deep as they will be; in
+the middle they go **into** it. A collapsed branch expands while the drag rests on
+it. What moved arrives in [`Tree::on_reorder`] as a [`TreeMove`]: the paths of the
+items and the [`TreePosition`] they went to, both counted before the move.
+[`TreeMove::apply`] moves the app's own data, given how to reach the children of
+one of its nodes:
+
+```no_run
+# use naui::{Result, TreeItem, Ui};
+# use std::cell::RefCell;
+# use std::rc::Rc;
+# fn build(ui: &Ui) -> Result<()> {
+struct Node {
+    name: String,
+    folder: bool,
+    children: Vec<Node>,
+}
+
+fn item(node: &Node) -> TreeItem {
+    TreeItem::new(node.name.as_str()).children(node.children.iter().map(item))
+}
+
+let nodes: Rc<RefCell<Vec<Node>>> = Rc::default();
+let tree = ui.tree()?;
+tree.set_items(&nodes.borrow().iter().map(item).collect::<Vec<_>>());
+tree.set_reorderable(true);
+// Only folders take items; without a filter every item does.
+tree.set_reorder_filter({
+    let nodes = nodes.clone();
+    move |moved| {
+        let nodes = nodes.borrow();
+        let mut siblings = &*nodes;
+        moved.to.parent.iter().all(|&index| {
+            let node = &siblings[index];
+            siblings = &node.children;
+            node.folder
+        })
+    }
+});
+tree.on_reorder({
+    let nodes = nodes.clone();
+    move |moved| moved.apply(&mut nodes.borrow_mut(), |node| &mut node.children)
+});
+# Ok(())
+# }
+```
+
+The selection and the expansion stay on the items they were on. Items cannot be
+dropped into themselves. On Windows, WinUI collapses a branch when the user starts
+dragging it (except with multiple selection), which [`Tree::on_expand`] tells.
+
+## Dragging rows to other widgets
+
+Rows of a [`List`] and items of a [`Tree`] can be dragged to another list or tree, onto
+any widget, and out to other apps. The app says what a drag carries: a [`DragData`]
+with a value of its own type for the widgets of this app, and text or files for other
+apps. naui moves nothing between widgets; the widget that receives the data says where
+it was dropped, and the app changes its data and sets the rows again.
+
+```no_run
+# use naui::{DragData, List, ListItem, Result, Ui};
+# use std::cell::RefCell;
+# use std::rc::Rc;
+# fn build(ui: &Ui) -> Result<()> {
+/// Rows of the "to do" list on their way to somewhere else.
+struct FromTodo(Vec<usize>);
+
+let show = |list: &List, tasks: &[String]| {
+    list.set_items(&tasks.iter().map(ListItem::new).collect::<Vec<_>>());
+};
+let todo = Rc::new(RefCell::new(vec!["Write".to_owned(), "Review".to_owned()]));
+let done: Rc<RefCell<Vec<String>>> = Rc::default();
+let (todo_list, done_list) = (ui.list()?, ui.list()?);
+show(&todo_list, &todo.borrow());
+
+todo_list.set_row_drag({
+    let todo = todo.clone();
+    move |rows| {
+        let todo = todo.borrow();
+        let text: Vec<&str> = rows.iter().map(|&row| todo[row].as_str()).collect();
+        Some(DragData::new().text(text.join("\n")).value(FromTodo(rows.to_vec())))
+    }
+});
+done_list.on_row_drop(
+    |data, _gap| data.get::<FromTodo>().is_some(),
+    {
+        let (todo_list, done_list) = (todo_list.clone(), done_list.downgrade());
+        move |data, gap| {
+            let (Some(FromTodo(rows)), Some(done_list)) = (data.get(), done_list.upgrade())
+            else {
+                return;
+            };
+            // From the last row, so the indices before it stay right.
+            for &row in rows.iter().rev() {
+                let task = todo.borrow_mut().remove(row);
+                done.borrow_mut().insert(gap, task);
+            }
+            show(&todo_list, &todo.borrow());
+            show(&done_list, &done.borrow());
+        }
+    },
+);
+# Ok(())
+# }
+```
+
+| Where it is dropped | Closure | What it is told besides the data |
+| --- | --- | --- |
+| Between the rows of a list | [`List::on_row_drop`] | The gap |
+| Among the items of a tree | [`Tree::on_item_drop`] | The [`TreePosition`] |
+| Any widget | `on_drop` | Nothing |
+
+Each takes two closures: one that decides, while the drag is over it, whether the data
+can be dropped there, and one that runs on the drop. **The innermost widget under the
+pointer that accepts the data takes it**: what a list refuses goes to its own `on_drop`
+and then to the widgets around it. A list or tree that is also reorderable moves its own
+rows by itself instead of telling `on_row_drop` or `on_item_drop`.
+
+- **Other apps get a copy** of [`DragData::text`] and [`DragData::files`]; the value
+  never leaves the app. On the Web only the text goes out: a browser has no way to
+  hand files to other apps by their path.
+- **A text field takes the text by itself** and does not pass the data to `on_drop`.
+- **Drags from other apps do not arrive** at any of these. For files, see
+  [Receiving dropped files](#receiving-dropped-files). `on_file_drop` in turn does not
+  get rows of this app, even when they carry files.
+- Widgets in a `Dialog` or `Sheet` take rows only where they take dropped files.
+
+| | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Dragging | `CanDragItems` of `ListView` / `TreeView` | `NSDraggingSource` of `NSTableView` / `NSOutlineView` | `UITableView`'s drag, started by a long press | `GtkDragSource` on each row | `draggable` rows |
+| Dropping | `DragOver` / `Drop` on the window root | `NSDraggingDestination` of the table, and of the window for other widgets | `UITableView`'s drop, and `UIDropInteraction` for other widgets | `GtkDropTarget` | `dragover` / `drop` |
 
 ## Label wrapping
 
@@ -3546,7 +3678,8 @@ window.on_file_drop(move |files| {
 drop**, and the window's `on_file_drop` gets only the drops no widget takes. While
 a drag passes over a place where nothing takes it, the pointer shows that it
 cannot be dropped there. Only files are taken; dragged text and links are left to
-the widgets that take them natively.
+the widgets that take them natively. Rows dragged from a `List` or `Tree` of this
+app go to [`on_drop` and the like](#dragging-rows-to-other-widgets) instead.
 
 | naui | Windows | macOS | iOS | Linux | Web |
 | --- | --- | --- | --- | --- | --- |
@@ -4037,9 +4170,9 @@ that notify **like the user's own action**, and checks what the app did:
 | [`Checkbox`], [`Toggle`], [`Expander`] | `click` | `set_checked`, `set_on`, `set_expanded` |
 | [`ComboBox`], [`EditableComboBox`], [`RadioGroup`], [`Tabs`], [`Navbar`], [`Dock`], [`Menu`], [`Breadcrumbs`], [`Sidebar`] | `select` | `set_selected` |
 | [`PopupMenu`] | `select` | |
-| [`List`] | `select`, `select_many`, `drag_rows` | `set_selected`, `set_selection`, `move_rows` |
+| [`List`] | `select`, `select_many`, `drag_rows`, `drop_data_at` | `set_selected`, `set_selection`, `move_rows` |
 | [`Table`] | `select`, `select_many` | `set_selected`, `set_selection` |
-| [`Tree`] | `select`, `select_many`, `expand`, `collapse` | `set_selected`, `set_selection`, `set_expanded` |
+| [`Tree`] | `select`, `select_many`, `expand`, `collapse`, `drag_items`, `drop_data_at` | `set_selected`, `set_selection`, `set_expanded`, `move_items` |
 | [`Pagination`] | `select`, `go_previous`, `go_next` | `set_page` |
 | [`Toolbar`], [`MenuBar`] | `activate` | |
 | [`ColorPicker`] | `pick` | `set_value` |
@@ -4055,7 +4188,7 @@ that notify **like the user's own action**, and checks what the app did:
 | [`Toast`] | `click_action` | `dismiss` |
 | [`Canvas`] | `send_pointer`, `send_wheel` | |
 | [`FilePicker`], [`FileSaver`] | `choose` | |
-| Every widget | `drop_files` | |
+| Every widget | `drop_files`, `drop_data` | |
 | [`Window`] | `request_close`, `drop_files`, `send_key`, `simulate_active`, [`testing::resize`] | `close` |
 
 `click` goes through each platform's own path for a click (`performClick` on
@@ -4152,6 +4285,16 @@ with `blob:` URLs and no paths, so compare names:
 ```rust,ignore
 app.photo.drop_files(&[FileEntry::from_path("/tmp/photo.png")]);
 testing::wait_until(&ui, || app.caption.text() == "photo.png").await?;
+```
+
+To drag a row to another widget, ask for the data it would carry
+([`List::row_drag_data`], [`Tree::item_drag_data`]) and drop that: `drop_data` on a
+widget, [`List::drop_data_at`] and [`Tree::drop_data_at`] at a place among the rows.
+They tell whether it was taken, after the closure has run:
+
+```rust,ignore
+let data = app.todo.row_drag_data(&[0]).expect("the row can be dragged");
+assert!(app.done.drop_data_at(&data, 0));
 ```
 
 Inside a test case [`Ui::open_url`] opens nothing. It reads the URL as it does

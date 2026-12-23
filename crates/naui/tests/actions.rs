@@ -16,9 +16,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use naui::{
-    testing, CloseResponse, DateTime, DesktopNotification, DialogButtons, DialogResponse,
-    EventResponse, FileEntry, Key, KeyEvent, MenuItem, MenuSpec, Modifiers, NotificationPermission,
-    Orientation, Point, PointerButton, PointerEvent, PointerPhase, Result, Shortcut, Ui, Window,
+    testing, CloseResponse, DateTime, DesktopNotification, DialogButtons, DialogResponse, DragData,
+    EventResponse, FileEntry, Key, KeyEvent, ListItem, MenuItem, MenuSpec, Modifiers,
+    NotificationPermission, Orientation, Point, PointerButton, PointerEvent, PointerPhase, Result,
+    Shortcut, TreeItem, TreeMove, TreePosition, Ui, Window,
 };
 
 naui::test_cases!(
@@ -32,6 +33,8 @@ naui::test_cases!(
     choose_picks_files_without_the_dialog,
     pick_selects_a_calendar_day_like_a_click,
     drop_files_goes_where_a_real_drop_would,
+    rows_carry_data_to_other_widgets,
+    tree_items_are_dragged_like_the_user,
     open_url_is_recorded_instead_of_opened,
     desktop_notifications_are_kept_instead_of_sent,
     shortcuts_go_from_the_focus_outward,
@@ -565,6 +568,118 @@ async fn drop_files_goes_where_a_real_drop_would(ui: Ui) -> Result<()> {
     assert_eq!(to_inner.borrow().len(), 1, "an empty drop delivers nothing");
     assert_eq!(to_outer.borrow().len(), 1);
     assert_eq!(to_window.borrow().len(), 2);
+    window.close();
+    Ok(())
+}
+
+/// The data of a row goes between the rows of another list, among the items of a tree,
+/// or to the nearest widget that accepts it, and the rows stay where they are.
+async fn rows_carry_data_to_other_widgets(ui: Ui) -> Result<()> {
+    #[derive(Clone, Debug, PartialEq)]
+    struct City(&'static str);
+
+    let window = shown_window(&ui, "rows")?;
+    let column = ui.stack(Orientation::Vertical)?;
+    let (from, to) = (ui.list()?, ui.list()?);
+    let tree = ui.tree()?;
+    let trash = ui.label("Trash")?;
+    column.append(&from);
+    column.append(&to);
+    column.append(&tree);
+    column.append(&trash);
+    window.set_child(&column);
+
+    const CITIES: [&str; 3] = ["Tokyo", "Osaka", "Naha"];
+    from.set_items(&CITIES.map(|city| ListItem::new(city).enabled(city != "Naha")));
+    to.set_items(&[ListItem::new("Kyoto")]);
+    tree.set_items(&[TreeItem::new("Japan").child("Nara")]);
+    assert!(from.row_drag_data(&[0]).is_none());
+    from.set_row_drag(|rows| {
+        let city = CITIES[*rows.first()?];
+        Some(DragData::new().text(city).value(City(city)))
+    });
+    assert!(from.row_drag_data(&[2]).is_none(), "cannot be selected");
+    let osaka = from.row_drag_data(&[2, 1]).expect("the data of a row");
+    assert_eq!(osaka.text.as_deref(), Some("Osaka"));
+
+    let (rows, mut sink) = recorder();
+    to.on_row_drop(
+        |data, gap| gap > 0 && data.get::<City>().is_some(),
+        move |data, gap| sink((data.get::<City>().cloned(), gap)),
+    );
+    assert!(!to.drop_data_at(&osaka, 0));
+    assert!(!to.drop_data_at(&DragData::new().text("Osaka"), 1));
+    assert!(to.drop_data_at(&osaka, 1));
+    assert_eq!(*rows.borrow(), [(Some(City("Osaka")), 1)]);
+    assert_eq!((from.len(), to.len()), (3, 1), "the app moves its own data");
+
+    let (items, mut sink) = recorder();
+    tree.on_item_drop(
+        |_, to| !to.parent.is_empty(),
+        move |data, to| sink((data.get::<City>().cloned(), to.clone())),
+    );
+    assert!(!tree.drop_data_at(&osaka, &TreePosition::new([], 0)));
+    assert!(!tree.drop_data_at(&osaka, &TreePosition::new([4], 0)));
+    let inside = TreePosition::new([0], 1);
+    assert!(tree.drop_data_at(&osaka, &inside));
+    assert_eq!(*items.borrow(), [(Some(City("Osaka")), inside)]);
+
+    let (outside, mut sink) = recorder();
+    column.on_drop(
+        |data| data.get::<City>().is_some(),
+        move |data| sink(data.get::<City>().cloned()),
+    );
+    assert!(trash.drop_data(&osaka), "goes to the enclosing widget");
+    assert!(!trash.drop_data(&DragData::new()));
+    trash.on_drop(|_| true, |_| {});
+    assert!(trash.drop_data(&osaka));
+    assert_eq!(*outside.borrow(), [Some(City("Osaka"))]);
+    window.close();
+    Ok(())
+}
+
+/// `drag_items` moves the items with what is inside them, and `TreeMove` keeps the app's
+/// data in step.
+async fn tree_items_are_dragged_like_the_user(ui: Ui) -> Result<()> {
+    let window = shown_window(&ui, "tree")?;
+    let tree = ui.tree()?;
+    window.set_child(&tree);
+    let items = Rc::new(RefCell::new(vec![
+        TreeItem::new("src")
+            .expanded(true)
+            .children(TreeItem::list(["main.rs", "lib.rs"])),
+        TreeItem::new("docs").child("README"),
+    ]));
+    tree.set_items(&items.borrow());
+    tree.set_selected(&[0, 1]);
+    let (moves, mut sink) = recorder::<TreeMove>();
+    tree.on_reorder({
+        let items = items.clone();
+        move |moved| {
+            moved.apply(&mut items.borrow_mut(), |item| &mut item.children);
+            sink(moved.clone());
+        }
+    });
+    let into_docs = TreePosition::new([1], 1);
+    tree.drag_items(&[vec![0]], &into_docs);
+    assert!(moves.borrow().is_empty(), "not reorderable yet");
+
+    tree.set_reorderable(true);
+    tree.drag_items(&[vec![0]], &TreePosition::new([0], 0));
+    assert!(moves.borrow().is_empty(), "not into itself");
+    tree.set_reorder_filter(|moved| !moved.to.parent.is_empty());
+    tree.drag_items(&[vec![0]], &TreePosition::new([], 2));
+    assert!(moves.borrow().is_empty(), "the app refuses the top level");
+    tree.drag_items(&[vec![0]], &into_docs);
+    assert_eq!(moves.borrow().len(), 1);
+    assert_eq!(tree.selected(), Some(vec![0, 1, 1]));
+    assert!(tree.is_expanded(&[0, 1]));
+    assert_eq!(items.borrow()[0].children[1].label, "src");
+    let back = TreeMove::new([[0, 1]], TreePosition::new([], 0));
+    tree.move_items(&back);
+    assert_eq!(moves.borrow().len(), 1, "moving from code is not notified");
+    assert_eq!(tree.selected(), Some(vec![0, 1]));
+    assert!(tree.item_drag_data(&[vec![0]]).is_none());
     window.close();
     Ok(())
 }

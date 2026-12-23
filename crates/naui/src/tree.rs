@@ -1,6 +1,6 @@
 use crate::sys;
 use crate::Widget;
-use naui_core::{Result, SelectionMode, TreeItem};
+use naui_core::{DragData, Result, SelectionMode, TreeItem, TreeMove, TreePosition};
 
 /// A list whose nested items can be expanded and collapsed. It scrolls by itself.
 ///
@@ -252,6 +252,148 @@ impl Tree {
     #[inline]
     pub fn on_expand(&self, f: impl FnMut(&[usize], bool) + 'static) {
         self.0.on_expand(f)
+    }
+
+    /// Lets the user move the items by dragging them within this tree: to another place
+    /// among their siblings, or into another branch. Off by default.
+    ///
+    /// The user drags an item, or the whole selection when the item pressed is selected.
+    /// Near the edge of a row the items land beside it, where a line is drawn, and in
+    /// the middle **into** it, after its last child, where the row is marked. How far
+    /// the line is indented shows how deep the items land. The tree scrolls near its top
+    /// and bottom edges, and a collapsed branch expands while the drag rests on it
+    /// ([`Tree::on_expand`] is called). Items cannot be dropped into themselves, and
+    /// those that cannot be selected cannot be dragged.
+    ///
+    /// naui moves the items by itself, with what is inside them; the selection and the
+    /// expansion stay on the items they were on, and [`Tree::on_reorder`] tells the app
+    /// what moved.
+    ///
+    /// A leaf takes items too and becomes a branch, since an empty folder is a leaf as
+    /// well. Say which items take others with [`Tree::set_reorder_filter`].
+    #[inline]
+    pub fn set_reorderable(&self, reorderable: bool) {
+        self.0.set_reorderable(reorderable)
+    }
+
+    #[inline]
+    pub fn is_reorderable(&self) -> bool {
+        self.0.is_reorderable()
+    }
+
+    /// Decides which moves the user can make. It is asked while the drag is over the
+    /// tree, and a place it returns `false` for is not offered. Every move is allowed by
+    /// default. [`Tree::move_items`] does not ask it.
+    ///
+    /// ```no_run
+    /// # use naui::Tree;
+    /// # fn wire(tree: &Tree) {
+    /// // Folders are at the top level, files inside them.
+    /// tree.set_reorder_filter(|moved| {
+    ///     moved.items.iter().all(|path| path.len() == moved.to.parent.len() + 1)
+    /// });
+    /// # }
+    /// ```
+    #[inline]
+    pub fn set_reorder_filter(&self, f: impl Fn(&TreeMove) -> bool + 'static) {
+        self.0.set_reorder_filter(f)
+    }
+
+    /// Called after the user moved items by dragging them ([`Tree::set_reorderable`]).
+    ///
+    /// The items have already moved on screen, so paths the app kept point elsewhere
+    /// now; map them with [`TreeMove::new_path`]. [`Tree::on_select`] is not called,
+    /// since the same items stay selected.
+    ///
+    /// Move the app's own data the same way inside it, with [`TreeMove::apply`]. For
+    /// items from [`Tree::set_row_builder`] this is required: the rows on screen are
+    /// built again from the app's data once this returns.
+    ///
+    /// ```no_run
+    /// # use naui::Tree;
+    /// # use std::cell::RefCell;
+    /// # use std::rc::Rc;
+    /// struct Folder {
+    ///     name: String,
+    ///     children: Vec<Folder>,
+    /// }
+    /// # fn wire(tree: &Tree, folders: Rc<RefCell<Vec<Folder>>>) {
+    /// tree.set_reorderable(true);
+    /// tree.on_reorder(move |moved| {
+    ///     moved.apply(&mut folders.borrow_mut(), |folder| &mut folder.children)
+    /// });
+    /// # }
+    /// ```
+    #[inline]
+    pub fn on_reorder(&self, f: impl FnMut(&TreeMove) + 'static) {
+        self.0.on_reorder(f)
+    }
+
+    /// Moves the items at `paths` to `to` through the same path as the user's drag and
+    /// drop (notifies [`Tree::on_reorder`]).
+    ///
+    /// As with the user's drag, it does nothing unless the tree is
+    /// [reorderable](Tree::set_reorderable) and the move is possible and allowed
+    /// ([`Tree::set_reorder_filter`]), and items that cannot be selected are left where
+    /// they are.
+    #[inline]
+    pub fn drag_items(&self, paths: &[Vec<usize>], to: &TreePosition) {
+        self.0.drag_items(paths, to)
+    }
+
+    /// Moves items without notifying. The selection and the expansion stay on the items
+    /// they were on. Does nothing if the move is impossible ([`TreeMove::within`]).
+    ///
+    /// For items from [`Tree::set_row_builder`], move the app's data first. It works
+    /// whether or not the tree is [reorderable](Tree::set_reorderable).
+    #[inline]
+    pub fn move_items(&self, moved: &TreeMove) {
+        self.0.move_items(moved)
+    }
+
+    /// Lets the user drag items to other widgets and applications, carrying the data `f`
+    /// returns.
+    ///
+    /// `f` receives the paths of the dragged items when a drag starts: the item pressed,
+    /// or the selection when that item is selected, without those inside another one of
+    /// them. Return `None` for items that cannot leave the tree. Items that cannot be
+    /// selected cannot be dragged. Who receives the data is the same as for
+    /// [`List::set_row_drag`](crate::List::set_row_drag). A tree that is also
+    /// [reorderable](Tree::set_reorderable) moves the items by itself when they are
+    /// dropped on it.
+    #[inline]
+    pub fn set_item_drag(&self, f: impl FnMut(&[Vec<usize>]) -> Option<DragData> + 'static) {
+        self.0.set_item_drag(f)
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped on the items.
+    ///
+    /// `accepts` is asked while the drag is over the tree, with the place it would land,
+    /// and `f` runs when it is dropped. naui changes no items: put the data into the
+    /// app's own and set the items again. Items dragged from this tree itself arrive here
+    /// only while it is not [reorderable](Tree::set_reorderable). What is refused here
+    /// goes to `on_drop` of the tree and of the widgets around it.
+    #[inline]
+    pub fn on_item_drop(
+        &self,
+        accepts: impl Fn(&DragData, &TreePosition) -> bool + 'static,
+        f: impl FnMut(&DragData, &TreePosition) + 'static,
+    ) {
+        self.0.on_item_drop(accepts, f)
+    }
+
+    /// The data dragging the items at `paths` would carry ([`Tree::set_item_drag`]), for
+    /// tests and automation. Items that cannot be selected are left out.
+    #[inline]
+    pub fn item_drag_data(&self, paths: &[Vec<usize>]) -> Option<DragData> {
+        self.0.item_drag_data(paths)
+    }
+
+    /// Drops `data` at `to` through the same path as the user's drop
+    /// ([`Tree::on_item_drop`]). `false` if it is refused or `to` does not exist.
+    #[inline]
+    pub fn drop_data_at(&self, data: &DragData, to: &TreePosition) -> bool {
+        self.0.drop_data_at(data, to)
     }
 }
 

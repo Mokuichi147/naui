@@ -302,6 +302,13 @@ collected in [Known limitations](known-limitations.md).
   Alt + Shift + the arrow keys, moving only its `Items`, so naui takes Alt + Shift +
   Up / Down in the row's `PreviewKeyDown` and moves the focused row (with the
   selection when it is in it) one place itself, and stops Alt + Shift + Left / Right.
+  Rows that carry data (`set_row_drag`) are offered as a copy only, since Explorer
+  would take the file itself away if moving were allowed on the same drive. `ListView`
+  reorders only by moving, so `AllowDrop` stays off for them and naui moves the rows
+  itself. Those drops, and drops onto other widgets, arrive at the window's root like
+  dropped files; a private format in the `DataPackage` tells them apart, and the line
+  between the rows is an element of the window's root. `StorageItems` are made only
+  when asked for (`SetDataProvider`), off the UI thread.
 - **`Table`**: WinUI 3 has no `DataGrid` (it belongs to the Community Toolkit), so
   the table is built with `ListView` rows made of `Grid`s, and the header is put in
   a separate `Grid` with the same column definitions to align widths. Only the row
@@ -334,6 +341,15 @@ collected in [Known limitations](known-limitations.md).
   200 the slot is filled on its `Loading`, when WinUI puts the row on screen, and emptied
   on `Unloaded`. `ContainerContentChanging`, WinUI's own event for this, is not in the
   projection.
+  `TreeView` reorders by itself unless told not to, moving nodes without asking which
+  item may go where, so `CanReorderItems` and `AllowDrop` are turned off, and
+  `CanDragItems` is on only with `set_reorderable` or `set_item_drag`. naui takes
+  `DragItemsStarting` from the list inside the `TreeView` (`TreeView`'s own drag events
+  are not in the projection), and drops at the window's root as for `List` rows that
+  carry data. `TreeViewItem` still moves the dragged node when a drop is accepted as a
+  move, so moves are accepted as copies too. The line, the frame around the row that
+  takes the items, scrolling near the edges and expanding a branch after 0.7 s are
+  naui's.
 - **`PopupMenu`**: A `MenuFlyout`. Positioning, shadow, rounded corners, light
   dismiss, keyboard operation (arrows and Esc) and wrapping at screen edges all come
   from WinUI. Right-click is delegated to `UIElement.ContextFlyout`, so long press
@@ -541,7 +557,10 @@ collected in [Known limitations](known-limitations.md).
   yet reports an estimated height, corrected with
   `noteHeightOfRowsWithIndexesChanged:` once its content is known. AppKit would then
   push down the rows the user sees when one above them grows, so naui moves the scroll
-  position by the same amount.
+  position by the same amount. Items are dragged with the data source's
+  `outlineView:pasteboardWriterForItem:`, `validateDrop` and `acceptDrop`:
+  `NSOutlineView` draws where they land, chooses the level from the pointer's
+  indentation, scrolls, and expands the branch under a resting drag.
 - **`Popover`**: `NSPopover` with `NSPopoverBehaviorTransient` (closes on a click
   outside or Esc). The content is placed with a 12 pt margin in the view of its
   `contentViewController`, and the popover's size follows that view's constraints,
@@ -607,6 +626,10 @@ collected in [Known limitations](known-limitations.md).
   measures its content with naui's layout. `UITableView` has one column, so the cells
   of a `Table` lay out naui's columns and the headings are a row of buttons above. The
   content of a `Tree` row is built when `UITableView` asks for its cell.
+  Rows are dragged with the table's `dragDelegate` and `dropDelegate`. A table offers
+  only gaps, without a depth, so for a `Tree` naui draws the indented line itself; the
+  row that takes the items is marked by UIKit. Drops onto other widgets come to a
+  `UIDropInteraction` on the window.
 - **`Checkbox` / `RadioGroup`**: `UIButton`s with the symbols `checkmark.square.fill`,
   `circle` and so on, reported to VoiceOver with their state.
 - **`PopupMenu`**: attached to a widget it is a `UIContextMenuInteraction`. Opened from
@@ -756,6 +779,9 @@ collected in [Known limitations](known-limitations.md).
   list; the rows stay in it). `GtkListBox` has only `drag_highlight_row`, which frames
   a whole row and reads as dropping onto it, so the line between rows is an inset
   `box-shadow` in libadwaita's `@accent_bg_color`, added with a `GtkCssProvider`.
+  `GtkListBox` does not scroll during a drag either, so naui moves the
+  `GtkAdjustment` while the pointer is near an edge. The text and files of
+  `set_row_drag` join the boxed type in a `GdkContentProvider` union.
 - **`Table`**: Instead of `GtkColumnView` (which requires a `GtkListItemFactory` and
   a `GListModel`), it is built from `GtkListBox` rows laid out horizontally, with
   column widths aligned by a `GtkSizeGroup` per column. Sortable headers are `flat`
@@ -773,6 +799,8 @@ collected in [Known limitations](known-limitations.md).
   invisible ones too). With many visible rows, only those on screen are in the
   `GtkListBox`, between two spacers as in `List`; naui then handles Page Up / Down,
   Home / End, Ctrl + A and Shift ranges itself, so they reach rows not built.
+  Dragging works as for `List`; the indented line, the frame around the row that takes
+  the items and expanding a branch after 0.7 s are naui's.
 - **`Window` state**: On X11, the window manager sometimes does not restore a window
   with `unminimize` alone, so restoring from minimized also asks for it to be brought
   to the front with `present`. Minimizing requested before showing is applied after
@@ -885,7 +913,7 @@ collected in [Known limitations](known-limitations.md).
   works. With `set_reorderable`, selectable rows are `draggable`, the drag carries
   the list's id under a private `DataTransfer` type, and the line where the rows will
   land is an inset `box-shadow` in `Highlight`, since no DOM element marks a gap
-  between rows.
+  between rows. `set_row_drag` adds the text as `text/plain`.
 - **`Table`**: `<table role="grid">`. `<table>` has no mechanism for selecting rows,
   so naui adds clicks (⌘ / Ctrl / Shift) and keyboard operation (arrows, Home / End,
   Space). Column widths are decided by `<col>` in a `<colgroup>` and
@@ -898,7 +926,9 @@ collected in [Known limitations](known-limitations.md).
   Ctrl + arrows with Space, and Ctrl + A, as the composed `List` does. The visible
   items are laid out flat, with their place told by `aria-level`, `aria-posinset` and
   `aria-setsize` rather than nested `role="group"`s, so that with many of them only the
-  rows on screen are in the document, between two spacers as in `List`.
+  rows on screen are in the document, between two spacers as in `List`. Dragging uses
+  `draggable` rows as in `List`; naui places the indented line, frames the row that
+  takes the items, and expands a branch after 0.7 s.
 - **`Dialog` and `Sheet`**: The same `<dialog>`; a sheet leaves the body text
   empty and has a minimum width of 320 px (`SHEET_MIN_WIDTH`, but no wider than the
   viewport allows). Enter in a text field (an `<input>` other than check boxes,
