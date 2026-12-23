@@ -27,16 +27,23 @@ mod ios {
     use std::time::Duration;
 
     use naui_core::{
-        Align, Breakpoint, EventResponse, GridCell, Key, KeyEvent, Length, MenuItem, MenuSpec,
-        Modifiers, Orientation, Padding, Result, Shortcut, SidebarItem, SidebarSection, Sizing,
-        TextColor, ToolbarIcon, ToolbarItem, Track, TreeItem,
+        Align, Breakpoint, DragData, EventResponse, GridCell, Key, KeyEvent, Length, ListItem,
+        MenuItem, MenuSpec, Modifiers, Orientation, Padding, Result, SelectionMode, Shortcut,
+        SidebarItem, SidebarSection, Sizing, TextColor, ToolbarIcon, ToolbarItem, Track, TreeItem,
+        TreeMove, TreePosition,
     };
     use naui_ios::{TreeRow, Ui, Widget, Window};
-    use objc2::{msg_send, rc::Retained, runtime::AnyObject};
+    use objc2::{
+        define_class, msg_send,
+        rc::Retained,
+        runtime::{AnyObject, NSObjectProtocol},
+        DefinedClass as _, MainThreadMarker, MainThreadOnly, Message as _,
+    };
     use objc2_core_foundation::CGPoint;
-    use objc2_foundation::NSIndexPath;
+    use objc2_foundation::{NSArray, NSIndexPath, NSString};
     use objc2_ui_kit::{
-        NSIndexPathUIKitAdditions as _, UIButton, UIColor, UIControlEvents, UILabel, UIView,
+        NSIndexPathUIKitAdditions as _, UIButton, UIColor, UIControlEvents, UIDragItem,
+        UIDropOperation, UILabel, UITableView, UITableViewDropProposal, UIView,
     };
 
     type Case = (
@@ -82,6 +89,9 @@ mod ios {
         a_tree_builder_can_touch_the_tree,
         a_page_goes_onto_the_navigation_controller,
         text_colors_reach_headings_and_labels,
+        rows_are_dropped_on_other_widgets,
+        tree_items_move_with_their_state,
+        tree_items_are_dragged_with_the_table,
     ];
 
     pub fn main() {
@@ -1367,6 +1377,284 @@ mod ios {
         );
         assert_eq!(code_backs.get(), 0, "pop では呼ばない");
         assert_eq!(backs.get(), 1);
+        window.close();
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ ドラッグ
+
+    define_class!(
+        /// Stands in for the drag session, the drop session and the drop coordinator
+        /// UIKit passes. A real drag cannot be synthesized.
+        #[unsafe(super(objc2_foundation::NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "NauiTestDropSession"]
+        #[ivars = (Cell<CGPoint>, Cell<Option<usize>>)]
+        struct FakeSession;
+
+        unsafe impl NSObjectProtocol for FakeSession {}
+
+        impl FakeSession {
+            #[unsafe(method_id(localDragSession))]
+            fn local_drag_session(&self) -> Option<Retained<AnyObject>> {
+                Some(Retained::into_super(Retained::into_super(self.retain())))
+            }
+
+            #[unsafe(method_id(session))]
+            fn session(&self) -> Retained<AnyObject> {
+                Retained::into_super(Retained::into_super(self.retain()))
+            }
+
+            #[unsafe(method(locationInView:))]
+            fn location_in_view(&self, _view: &UIView) -> CGPoint {
+                self.ivars().0.get()
+            }
+
+            #[unsafe(method_id(destinationIndexPath))]
+            fn destination(&self) -> Option<Retained<NSIndexPath>> {
+                self.ivars().1.get().map(index_path)
+            }
+        }
+    );
+
+    fn index_path(row: usize) -> Retained<NSIndexPath> {
+        NSIndexPath::indexPathForRow_inSection(row as isize, 0)
+    }
+
+    impl FakeSession {
+        fn new() -> Retained<Self> {
+            let mtm = MainThreadMarker::new().expect("main thread");
+            let session = Self::alloc(mtm).set_ivars((Cell::default(), Cell::new(None)));
+            unsafe { msg_send![super(session), init] }
+        }
+
+        /// What the table's delegate hands UIKit when a drag starts on `row`.
+        fn begin(&self, table: &UITableView, row: usize) -> Retained<NSArray<UIDragItem>> {
+            let delegate = table.delegate().expect("デリゲート");
+            unsafe {
+                msg_send![&*delegate, tableView: table, itemsForBeginningDragSession: self,
+                    atIndexPath: &*index_path(row)]
+            }
+        }
+
+        fn end(&self, table: &UITableView) {
+            let delegate = table.delegate().expect("デリゲート");
+            let _: () = unsafe { msg_send![&*delegate, tableView: table, dragSessionDidEnd: self] };
+        }
+
+        fn can_drop(&self, table: &UITableView) -> bool {
+            let delegate = table.delegate().expect("デリゲート");
+            unsafe { msg_send![&*delegate, tableView: table, canHandleDropSession: self] }
+        }
+
+        /// The operation proposed with the finger where the session says.
+        fn update(&self, table: &UITableView) -> UIDropOperation {
+            let delegate = table.delegate().expect("デリゲート");
+            let path = self.ivars().1.get().map(index_path);
+            let proposal: Retained<UITableViewDropProposal> = unsafe {
+                msg_send![&*delegate, tableView: table, dropSessionDidUpdate: self,
+                    withDestinationIndexPath: path.as_deref()]
+            };
+            proposal.operation()
+        }
+
+        fn perform_drop(&self, table: &UITableView) {
+            let delegate = table.delegate().expect("デリゲート");
+            let _: () = unsafe {
+                msg_send![&*delegate, tableView: table, performDropWithCoordinator: self]
+            };
+        }
+    }
+
+    /// Rows with data are dropped on another list and, where it refuses them, on the
+    /// widget around it. What other applications can take is in the drag items.
+    async fn rows_are_dropped_on_other_widgets(ui: Ui) -> Result<()> {
+        let window = ui.window("行を運ぶ", 400.0, 500.0)?;
+        let root = ui.stack(Orientation::Vertical)?;
+        let (from, to) = (ui.list()?, ui.list()?);
+        let label = ui.label("ごみ箱")?;
+        for list in [&from, &to] {
+            list.set_sizing(Sizing::fixed(300.0, 160.0));
+            root.append(list);
+        }
+        root.append(&label);
+        window.set_child(&root);
+        from.set_items(&[
+            ListItem::new("東京"),
+            ListItem::new("大阪"),
+            ListItem::new("那覇").enabled(false),
+        ]);
+        to.set_items(&ListItem::list(["札幌", "仙台"]));
+        window.show();
+        settle(&ui).await;
+
+        from.set_selection_mode(SelectionMode::Multiple);
+        from.set_selection(&[0, 1]);
+        let session = FakeSession::new();
+        let table = from.native_table();
+        assert_eq!(session.begin(&table, 0).len(), 0, "既定ではつかめない");
+        from.set_row_drag(|rows| {
+            let data = DragData::new().text("行");
+            (rows != [1]).then(|| data.value(rows.to_vec()))
+        });
+        assert_eq!(session.begin(&table, 2).len(), 0, "選べない行はつかめない");
+
+        type Drops = Rc<RefCell<Vec<(Vec<usize>, usize)>>>;
+        let rows_of = |data: &DragData| data.get::<Vec<usize>>().cloned().unwrap_or_default();
+        let (drops, outside) = (Drops::default(), Drops::default());
+        to.on_row_drop(|_, gap| gap > 0, {
+            let drops = drops.clone();
+            move |data, gap| drops.borrow_mut().push((rows_of(data), gap))
+        });
+        root.on_drop(|data| data.get::<Vec<usize>>().is_some(), {
+            let outside = outside.clone();
+            move |data| outside.borrow_mut().push((rows_of(data), 0))
+        });
+        let target = to.native_table();
+        assert!(!session.can_drop(&target), "始まるまでは受けない");
+        let items = session.begin(&table, 1);
+        assert_eq!(items.len(), 2, "選択ごと動く");
+        let text = NSString::from_str("public.utf8-plain-text");
+        assert!(items
+            .objectAtIndex(0)
+            .itemProvider()
+            .hasItemConformingToTypeIdentifier(&text));
+        assert!(session.can_drop(&target));
+        session.ivars().1.set(Some(1));
+        assert_eq!(session.update(&target), UIDropOperation::Copy);
+        session.perform_drop(&target);
+        assert_eq!(*drops.borrow(), [(vec![0, 1], 1)]);
+        session.perform_drop(&target);
+        assert_eq!(drops.borrow().len(), 1, "一度だけ");
+        session.end(&table);
+
+        session.begin(&table, 1);
+        session.ivars().1.set(Some(0));
+        assert_eq!(
+            session.update(&target),
+            UIDropOperation::Copy,
+            "外側が受ける"
+        );
+        session.perform_drop(&target);
+        assert_eq!(outside.borrow().len(), 1);
+        session.end(&table);
+
+        // コードからの入口。
+        let data = from.row_drag_data(&[2, 0]).expect("データ");
+        assert_eq!(data.get::<Vec<usize>>(), Some(&vec![0]));
+        assert!(!to.drop_data_at(&data, 0) && to.drop_data_at(&data, 9));
+        assert_eq!(drops.borrow()[1], (vec![0], 2));
+        assert!(label.drop_data(&data));
+        assert_eq!(outside.borrow().len(), 2);
+        assert!(!label.drop_data(&DragData::new()), "断られたら false");
+        window.close();
+        Ok(())
+    }
+
+    /// A shown tree: src(main.rs, lib.rs) expanded, docs(README), empty.
+    fn shown_drag_tree(ui: &Ui) -> Result<(Window, naui_ios::Tree)> {
+        let window = ui.window("ツリーのドラッグ", 360.0, 400.0)?;
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fill());
+        tree.set_items(&[
+            TreeItem::new("src")
+                .expanded(true)
+                .children(TreeItem::list(["main.rs", "lib.rs"])),
+            TreeItem::new("docs").child("README"),
+            TreeItem::new("empty"),
+        ]);
+        window.set_child(&tree);
+        window.show();
+        Ok((window, tree))
+    }
+
+    fn shown_rows(tree: &naui_ios::Tree) -> usize {
+        tree.native_table().numberOfRowsInSection(0) as usize
+    }
+
+    /// `drag_items` moves the items like the user's drop: the selection and the
+    /// expansion go along, and `on_reorder` is told.
+    async fn tree_items_move_with_their_state(ui: Ui) -> Result<()> {
+        let (window, tree) = shown_drag_tree(&ui)?;
+        settle(&ui).await;
+        let moves: Rc<RefCell<Vec<TreeMove>>> = Rc::default();
+        tree.on_reorder({
+            let moves = moves.clone();
+            move |moved| moves.borrow_mut().push(moved.clone())
+        });
+        tree.on_select(|_| panic!("選ばれている項目は同じなので来ない"));
+        tree.set_selected(&[0, 1]);
+        let to_docs = TreePosition::new([1], 1);
+        tree.drag_items(&[vec![0]], &to_docs);
+        assert!(moves.borrow().is_empty(), "許すまでは何もしない");
+        tree.set_reorderable(true);
+        tree.drag_items(&[vec![0]], &TreePosition::new([0, 1], 0));
+        assert!(moves.borrow().is_empty(), "自分の子孫へは移せない");
+        tree.drag_items(&[vec![0]], &to_docs);
+        assert_eq!(*moves.borrow(), [TreeMove::new([[0]], to_docs)]);
+        assert_eq!(shown_rows(&tree), 2, "閉じた枝の中へ入る");
+        assert_eq!(tree.selection(), [vec![0, 1, 1]]);
+        tree.set_expanded(&[0], true);
+        settle(&ui).await;
+        assert_eq!(shown_rows(&tree), 6, "開いたまま移る");
+        let selected = tree.native_table().indexPathForSelectedRow();
+        assert_eq!(selected.map(|path| path.row()), Some(4));
+        window.close();
+        Ok(())
+    }
+
+    /// The finger's place in a row decides between beside it and into it, and a branch
+    /// expands while a drag rests on it.
+    async fn tree_items_are_dragged_with_the_table(ui: Ui) -> Result<()> {
+        let (window, tree) = shown_drag_tree(&ui)?;
+        settle(&ui).await;
+        let moves: Rc<RefCell<Vec<TreeMove>>> = Rc::default();
+        tree.on_reorder({
+            let moves = moves.clone();
+            move |moved| moves.borrow_mut().push(moved.clone())
+        });
+        let table = tree.native_table();
+        let session = FakeSession::new();
+        assert_eq!(session.begin(&table, 0).len(), 0);
+        tree.set_reorderable(true);
+        let finger = |row: usize, fraction: f64| {
+            let rect = table.rectForRowAtIndexPath(&index_path(row));
+            let y = rect.origin.y + rect.size.height * fraction;
+            session.ivars().0.set(CGPoint::new(10.0, y));
+            session.ivars().1.set(Some(row));
+        };
+
+        // 行は src, main.rs, lib.rs, docs, empty。
+        assert_eq!(session.begin(&table, 0).len(), 1);
+        finger(1, 0.5);
+        assert_eq!(
+            session.update(&table),
+            UIDropOperation::Cancel,
+            "自分の子孫へは落とせない"
+        );
+        let before = table.subviews().len();
+        finger(3, 0.95);
+        assert_eq!(session.update(&table), UIDropOperation::Move);
+        assert_eq!(table.subviews().len(), before + 1, "入る先に線を引く");
+        session.perform_drop(&table);
+        assert_eq!(
+            moves.borrow()[0],
+            TreeMove::new([[0]], TreePosition::new([], 2))
+        );
+        session.end(&table);
+        settle(&ui).await;
+
+        // 行は docs, src, main.rs, lib.rs, empty。empty を docs の上に止める。
+        session.begin(&table, 4);
+        finger(0, 0.5);
+        assert_eq!(session.update(&table), UIDropOperation::Move);
+        wait(&ui, "docs が開く", || tree.is_expanded(&[0])).await;
+        session.perform_drop(&table);
+        assert_eq!(
+            moves.borrow()[1],
+            TreeMove::new([[2]], TreePosition::new([0], 1))
+        );
+        session.end(&table);
         window.close();
         Ok(())
     }

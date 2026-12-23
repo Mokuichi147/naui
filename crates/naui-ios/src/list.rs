@@ -29,7 +29,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use naui_core::{
-    Align, Length, ListItem, Point, Result, RowMove, RowSource, SelectionMode, Sizing, TextStyle,
+    finish_active_drag, Align, DragData, Length, ListItem, Point, Result, RowDragging,
+    RowDropAction, RowMove, RowSource, SelectionMode, Sizing, TextStyle,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
@@ -37,14 +38,12 @@ use objc2::{
     define_class, ffi, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly, Message as _,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_foundation::{
-    NSArray, NSIndexPath, NSInteger, NSItemProvider, NSNumber, NSObject, NSString,
-};
+use objc2_foundation::{NSArray, NSIndexPath, NSInteger, NSNumber, NSObject, NSString};
 use objc2_ui_kit::{
     NSIndexPathUIKitAdditions as _, UIColor, UIContentSizeCategoryAdjusting,
-    UIContextMenuConfiguration, UIDragItem, UIDragSession, UIDropOperation, UIDropSession, UIFont,
-    UILabel, UILayoutPriority, UIResponder, UIScrollViewDelegate, UITableView,
-    UITableViewAutomaticDimension, UITableViewCell, UITableViewCellSelectionStyle,
+    UIContextMenuConfiguration, UIDragDropSession as _, UIDragItem, UIDragSession, UIDropOperation,
+    UIDropSession, UIFont, UILabel, UILayoutPriority, UIResponder, UIScrollViewDelegate,
+    UITableView, UITableViewAutomaticDimension, UITableViewCell, UITableViewCellSelectionStyle,
     UITableViewCellStyle, UITableViewDataSource, UITableViewDelegate, UITableViewDragDelegate,
     UITableViewDropCoordinator, UITableViewDropDelegate, UITableViewDropIntent,
     UITableViewDropProposal, UITableViewScrollPosition, UITableViewStyle, UITapGestureRecognizer,
@@ -643,18 +642,46 @@ pub(crate) trait RowModel {
     fn activated(&self, _index: usize) {}
     /// The user asked for the menu of a row, at a point measured from the top left shown.
     fn menu_asked(&self, _index: usize, _point: Point) {}
-    /// The rows to drag when the user starts on this one. Empty to refuse.
-    fn dragged(&self, _index: usize) -> Vec<usize> {
-        Vec::new()
+    /// The user starts a drag on this row: how many rows go along and their data.
+    /// `None` refuses.
+    fn begin_drag(&self, _index: usize) -> Option<(usize, Option<DragData>)> {
+        None
     }
-    fn dropped(&self, _rows: &[usize], _to: usize) {}
+    fn end_drag(&self) {}
+    /// Whether the drag under way may be dropped somewhere in the table.
+    fn takes_drag(&self) -> bool {
+        false
+    }
+    /// The drag is over the table. `None` where it cannot be dropped.
+    fn drag_moved(&self, _at: DragPlace) -> Option<DropAnswer> {
+        None
+    }
+    /// The drag is not over the table any more.
+    fn drag_left(&self) {}
+    /// The drag was dropped. Whether the table took it.
+    fn drag_dropped(&self, _at: DragPlace) -> bool {
+        false
+    }
 }
+
+/// Where a drag is in a table.
+#[derive(Clone, Copy)]
+pub(crate) struct DragPlace {
+    /// The row UIKit would insert at, counted without the rows it moves away. `None`
+    /// below the last one.
+    pub(crate) row: Option<usize>,
+    /// The finger, in the table's coordinates.
+    pub(crate) point: CGPoint,
+}
+
+/// What a drop would do, and how UIKit shows it.
+pub(crate) type DropAnswer = (UIDropOperation, UITableViewDropIntent);
 
 #[derive(Default)]
 pub(crate) struct DelegateState {
     model: RefCell<Option<Weak<dyn RowModel>>>,
-    /// The rows being dragged.
-    dragging: RefCell<Vec<usize>>,
+    /// Whether the drag under way has nothing for other applications.
+    stays_inside: Cell<bool>,
 }
 
 define_class!(
@@ -754,54 +781,72 @@ define_class!(
             self.begin_drag(path)
         }
 
-        // ほかのアプリへは出さない。
+        // 渡すものが無ければ、ほかのアプリへは出さない。
         #[unsafe(method(tableView:dragSessionIsRestrictedToDraggingApplication:))]
         fn stays_inside(
             &self,
             _table: &UITableView,
             _session: &ProtocolObject<dyn UIDragSession>,
         ) -> bool {
-            true
+            self.ivars().stays_inside.get()
         }
 
         #[unsafe(method(tableView:dragSessionDidEnd:))]
         fn drag_ended(&self, _table: &UITableView, _session: &ProtocolObject<dyn UIDragSession>) {
-            self.ivars().dragging.borrow_mut().clear();
+            if let Some(model) = self.model() {
+                model.end_drag();
+            }
         }
     }
 
     unsafe impl UITableViewDropDelegate for RowsDelegate {
-        // この表から始まったドラッグだけを受ける。
+        // このアプリの行のドラッグだけを受ける。
         #[unsafe(method(tableView:canHandleDropSession:))]
         fn can_drop(
             &self,
             _table: &UITableView,
             session: &ProtocolObject<dyn UIDropSession>,
         ) -> bool {
-            session.localDragSession().is_some() && !self.ivars().dragging.borrow().is_empty()
+            session.localDragSession().is_some()
+                && self.model().is_some_and(|model| model.takes_drag())
         }
 
         #[unsafe(method_id(tableView:dropSessionDidUpdate:withDestinationIndexPath:))]
         fn drop_proposal(
             &self,
-            _table: &UITableView,
-            _session: &ProtocolObject<dyn UIDropSession>,
-            _path: Option<&NSIndexPath>,
+            table: &UITableView,
+            session: &ProtocolObject<dyn UIDropSession>,
+            path: Option<&NSIndexPath>,
         ) -> Retained<UITableViewDropProposal> {
+            let (operation, intent) = self.answer(table, session, path);
             UITableViewDropProposal::initWithDropOperation_intent(
                 UITableViewDropProposal::alloc(self.mtm()),
-                UIDropOperation::Move,
-                UITableViewDropIntent::InsertAtDestinationIndexPath,
+                operation,
+                intent,
             )
+        }
+
+        #[unsafe(method(tableView:dropSessionDidExit:))]
+        fn drop_left(&self, _table: &UITableView, _session: &ProtocolObject<dyn UIDropSession>) {
+            if let Some(model) = self.model() {
+                model.drag_left();
+            }
+        }
+
+        #[unsafe(method(tableView:dropSessionDidEnd:))]
+        fn drop_ended(&self, _table: &UITableView, _session: &ProtocolObject<dyn UIDropSession>) {
+            if let Some(model) = self.model() {
+                model.drag_left();
+            }
         }
 
         #[unsafe(method(tableView:performDropWithCoordinator:))]
         fn drop(
             &self,
-            _table: &UITableView,
+            table: &UITableView,
             coordinator: &ProtocolObject<dyn UITableViewDropCoordinator>,
         ) {
-            self.finish_drop(coordinator);
+            self.finish_drop(table, coordinator);
         }
     }
 );
@@ -837,34 +882,52 @@ impl RowsDelegate {
     }
 
     fn begin_drag(&self, path: &NSIndexPath) -> Retained<NSArray<UIDragItem>> {
-        let rows = self
+        let begun = self
             .model()
-            .map(|model| model.dragged(path.row() as usize))
-            .unwrap_or_default();
-        let items: Vec<_> = rows
-            .iter()
-            .map(|_| {
-                UIDragItem::initWithItemProvider(
-                    UIDragItem::alloc(self.mtm()),
-                    &NSItemProvider::new(),
-                )
-            })
-            .collect();
-        *self.ivars().dragging.borrow_mut() = rows;
-        NSArray::from_retained_slice(&items)
+            .and_then(|model| model.begin_drag(path.row() as usize));
+        let Some((rows, data)) = begun else {
+            return NSArray::new();
+        };
+        let for_others = data.as_ref().is_some_and(DragData::is_for_other_apps);
+        self.ivars().stays_inside.set(!for_others);
+        crate::drag::items(self.mtm(), data.as_ref(), rows)
     }
 
-    fn finish_drop(&self, coordinator: &ProtocolObject<dyn UITableViewDropCoordinator>) {
-        let rows = std::mem::take(&mut *self.ivars().dragging.borrow_mut());
-        let Some(model) = self.model().filter(|_| !rows.is_empty()) else {
-            return;
+    fn answer(
+        &self,
+        table: &UITableView,
+        session: &ProtocolObject<dyn UIDropSession>,
+        path: Option<&NSIndexPath>,
+    ) -> DropAnswer {
+        let at = DragPlace {
+            row: path.map(|path| path.row() as usize),
+            point: session.locationInView(table),
         };
-        let count = model.count();
-        // UIKit の行き先は、つかんだ行を抜いたあとの番号。naui は抜く前のすき間で数える。
-        let to = coordinator
-            .destinationIndexPath()
-            .map_or(count, |path| gap_before_removal(&rows, path.row() as usize));
-        model.dropped(&rows, to.min(count));
+        let answer = self.model().and_then(|model| model.drag_moved(at));
+        answer.unwrap_or_else(|| {
+            // ここでは受けられない場所なら、外側の受け取り手に聞く。
+            let operation = match crate::drag::accepted_from(Some(table.retain_view())) {
+                true => UIDropOperation::Copy,
+                false => UIDropOperation::Cancel,
+            };
+            (operation, UITableViewDropIntent::Unspecified)
+        })
+    }
+
+    fn finish_drop(
+        &self,
+        table: &UITableView,
+        coordinator: &ProtocolObject<dyn UITableViewDropCoordinator>,
+    ) {
+        let at = DragPlace {
+            row: coordinator
+                .destinationIndexPath()
+                .map(|path| path.row() as usize),
+            point: coordinator.session().locationInView(table),
+        };
+        if !self.model().is_some_and(|model| model.drag_dropped(at)) {
+            crate::drag::drop_from(Some(table.retain_view()));
+        }
     }
 }
 
@@ -921,19 +984,14 @@ impl RowsView {
         *self.delegate.ivars().model.borrow_mut() = Some(model);
     }
 
-    /// Lets the user drag rows.
-    fn set_draggable(&self, draggable: bool) {
+    /// Lets the user drag rows out, and drop rows here.
+    pub(crate) fn set_dragging(&self, drags: bool, drops: bool) {
         let table = &self.table;
-        if draggable {
-            let delegate = &*self.delegate;
-            table.setDragDelegate(Some(ProtocolObject::from_ref(delegate)));
-            table.setDropDelegate(Some(ProtocolObject::from_ref(delegate)));
-        } else {
-            table.setDragDelegate(None);
-            table.setDropDelegate(None);
-        }
+        let delegate = &*self.delegate;
+        table.setDragDelegate(drags.then(|| ProtocolObject::from_ref(delegate)));
+        table.setDropDelegate(drops.then(|| ProtocolObject::from_ref(delegate)));
         // iPhone では既定で切れている。
-        table.setDragInteractionEnabled(draggable);
+        table.setDragInteractionEnabled(drags);
     }
 
     /// Reads the rows again and shows `selection`.
@@ -1231,6 +1289,10 @@ struct ListInner {
     on_row_activate: ValueHandler<usize>,
     on_context_menu: ValueHandler<(usize, Point)>,
     on_reorder: ValueHandler<RowMove>,
+    /// The rows being dragged out of this list, from the start of the drag to the drop.
+    dragging: RefCell<Option<Vec<usize>>>,
+    /// The data the rows carry to other widgets, and the data dropped between rows.
+    row_drag: RowDragging<[usize], usize>,
     /// The gestures added for the closures above, once they are set.
     double_tap: RefCell<Option<Gesture<UITapGestureRecognizer>>>,
 }
@@ -1339,24 +1401,101 @@ impl RowModel for ListInner {
         }
     }
 
-    fn dragged(&self, index: usize) -> Vec<usize> {
-        if !self.reorderable.get() || !self.rows.is_selectable(index) {
-            return Vec::new();
+    fn begin_drag(&self, index: usize) -> Option<(usize, Option<DragData>)> {
+        let can_drag = self.reorderable.get() || self.row_drag.has_source();
+        if !can_drag || !self.rows.is_selectable(index) {
+            return None;
         }
-        let selection = self.selection.borrow();
-        if selection.contains(&index) {
-            selection.clone()
-        } else {
-            vec![index]
+        let selection = self.draggable_rows(&self.selection.borrow());
+        let rows = match selection.contains(&index) {
+            true => selection,
+            false => vec![index],
+        };
+        let data = self.row_drag.data_of(&rows);
+        if data.is_none() && !self.reorderable.get() {
+            return None;
         }
+        let count = rows.len();
+        self.dragging.replace(Some(rows));
+        self.row_drag.begin(data.clone());
+        Some((count, data))
     }
 
-    fn dropped(&self, rows: &[usize], to: usize) {
-        self.drop_rows(rows, to);
+    fn end_drag(&self) {
+        self.dragging.take();
+        self.row_drag.end();
+    }
+
+    fn takes_drag(&self) -> bool {
+        self.row_drag.takes_part(self.reorderable.get())
+    }
+
+    fn drag_moved(&self, at: DragPlace) -> Option<DropAnswer> {
+        // 自分の行を動かすときだけ、UIKit は元の行を抜いて見せる。
+        let operation = match self.drop_at(at)?.0 {
+            RowDropAction::Move(_) => UIDropOperation::Move,
+            RowDropAction::Data(_) => UIDropOperation::Copy,
+        };
+        Some((
+            operation,
+            UITableViewDropIntent::InsertAtDestinationIndexPath,
+        ))
+    }
+
+    fn drag_dropped(&self, at: DragPlace) -> bool {
+        let Some((action, gap)) = self.drop_at(at) else {
+            return false;
+        };
+        finish_active_drag();
+        self.dragging.take();
+        match action {
+            RowDropAction::Move(rows) => {
+                self.drop_rows(&rows, gap);
+                true
+            }
+            RowDropAction::Data(data) => self.row_drag.target.deliver(&data, &gap),
+        }
     }
 }
 
 impl ListInner {
+    /// The rows of `rows` that can be dragged, ascending.
+    fn draggable_rows(&self, rows: &[usize]) -> Vec<usize> {
+        let mut rows: Vec<usize> = rows
+            .iter()
+            .copied()
+            .filter(|&row| self.rows.is_selectable(row))
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows
+    }
+
+    /// What dropping the drag under way there would do, and the gap it lands in.
+    fn drop_at(&self, at: DragPlace) -> Option<(RowDropAction, usize)> {
+        let count = self.rows.len();
+        let dragged = self.dragging.borrow().clone();
+        let moves = self.reorderable.get() && self.row_drag.is_active();
+        let gap = match (at.row, &dragged) {
+            (None, _) => count,
+            // UIKit の行き先は、つかんだ行を抜いたあとの番号。naui は抜く前のすき間で
+            // 数える。
+            (Some(row), Some(rows)) if moves => gap_before_removal(rows, row),
+            (Some(row), _) => row,
+        };
+        let gap = gap.min(count);
+        let action = self.row_drag.action(self.reorderable.get(), dragged, gap)?;
+        Some((action, gap))
+    }
+
+    fn update_dragging(&self) {
+        let reorderable = self.reorderable.get();
+        self.view.set_dragging(
+            reorderable || self.row_drag.has_source(),
+            reorderable || self.row_drag.target.is_set(),
+        );
+    }
+
     /// Moves the rows the user dropped, and notifies.
     fn drop_rows(&self, rows: &[usize], to: usize) {
         let rows = rows
@@ -1417,6 +1556,8 @@ impl List {
             on_row_activate: ValueHandler::default(),
             on_context_menu: ValueHandler::default(),
             on_reorder: ValueHandler::default(),
+            dragging: RefCell::new(None),
+            row_drag: RowDragging::default(),
             double_tap: RefCell::new(None),
         });
         inner
@@ -1747,11 +1888,10 @@ impl List {
     /// it, or the selection when the row pressed is selected, UIKit opens a gap where
     /// the rows will land and scrolls near an edge, and naui moves the rows when they
     /// are dropped ([`List::on_reorder`]). Rows that cannot be selected cannot be
-    /// dragged. Drops from other widgets and other apps are refused, and the rows
-    /// cannot be dragged out of the app.
+    /// dragged. Drops from other widgets go to [`List::on_row_drop`].
     pub fn set_reorderable(&self, reorderable: bool) {
         if self.0.reorderable.replace(reorderable) != reorderable {
-            self.0.view.set_draggable(reorderable);
+            self.0.update_dragging();
         }
     }
 
@@ -1780,6 +1920,57 @@ impl List {
     /// Moves rows without notifying. The selection stays on the rows it was on.
     pub fn move_rows(&self, moved: &RowMove) {
         self.0.apply_move(moved);
+    }
+
+    /// Lets the user drag rows to other widgets and applications, carrying the data
+    /// `f` returns.
+    ///
+    /// `f` receives the dragged rows (ascending) when a drag starts: the row pressed, or
+    /// the selection when that row is selected. Return `None` for rows that cannot leave
+    /// the list. Rows that cannot be selected cannot be dragged. Widgets of this app
+    /// receive the data with [`List::on_row_drop`], `Tree::on_item_drop` and `on_drop`;
+    /// other applications get a copy of [`DragData::text`] and [`DragData::files`]. A
+    /// list that is also reorderable moves the rows by itself when they are dropped on
+    /// it.
+    pub fn set_row_drag(&self, f: impl FnMut(&[usize]) -> Option<DragData> + 'static) {
+        self.0.row_drag.set_source(f);
+        self.0.update_dragging();
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped between the
+    /// rows.
+    ///
+    /// `accepts` is asked while the drag is over the list, with the gap it would land in
+    /// (0 above the first row, the number of rows below the last one), and `f` runs when
+    /// it is dropped. naui changes no rows: put the data into the app's own and set the
+    /// rows again. Rows dragged from this list itself arrive here only while it is not
+    /// [reorderable](List::set_reorderable). What is refused here goes to `on_drop` of
+    /// the list and of the widgets around it.
+    pub fn on_row_drop(
+        &self,
+        accepts: impl Fn(&DragData, usize) -> bool + 'static,
+        mut f: impl FnMut(&DragData, usize) + 'static,
+    ) {
+        self.0.row_drag.target.set(
+            move |data, gap| accepts(data, *gap),
+            move |data, gap| f(data, *gap),
+        );
+        self.0.update_dragging();
+    }
+
+    /// The data dragging `rows` would carry ([`List::set_row_drag`]), for tests and
+    /// automation. Rows that cannot be selected are left out.
+    pub fn row_drag_data(&self, rows: &[usize]) -> Option<DragData> {
+        let rows = self.0.draggable_rows(rows);
+        (!rows.is_empty())
+            .then(|| self.0.row_drag.data_of(&rows))
+            .flatten()
+    }
+
+    /// Drops `data` into the gap `to` through the same path as the user's drop
+    /// ([`List::on_row_drop`]). `false` if it is refused.
+    pub fn drop_data_at(&self, data: &DragData, to: usize) -> bool {
+        self.0.row_drag.target.deliver(data, &to.min(self.len()))
     }
 
     /// The table. Public as a backend-specific escape hatch.
