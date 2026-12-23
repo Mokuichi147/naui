@@ -1373,7 +1373,7 @@ impl Tree {
             gtk::TextDirection::Rtl => f64::from(native.width()) - x,
             _ => x,
         };
-        let level = (start - f64::from(text_start(0))) / f64::from(INDENT);
+        let level = (start - f64::from(text_start(1) - INDENT)) / f64::from(INDENT);
         let level = level.max(1.0) as usize;
         let window = self.0.window.get();
         let Some(row) = native.row_at_y(y as i32) else {

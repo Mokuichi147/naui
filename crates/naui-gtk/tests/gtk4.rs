@@ -7625,8 +7625,8 @@ fn tree_reorder_goes_through_drag_source_and_drop_target(ui: &Ui) -> Result<()> 
         ["docs", "src", "main.rs", "lib.rs", "empty"]
     );
 
-    // lib.rs の下端は、字下げで src の中か後ろかを選ぶ。
-    for (x, parent) in [(5.0, vec![]), (120.0, vec![1])] {
+    // lib.rs の下端は、字下げで src の中か後ろかを選ぶ (2 段目の文字は 50 から始まる)。
+    for (x, parent) in [(45.0, vec![]), (55.0, vec![1])] {
         tick(&native);
         let value = start_row_drag(&row(0)).expect("つかめること");
         assert!(drop_on(&native, &value, 3, x, 0.95));
