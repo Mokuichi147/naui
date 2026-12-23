@@ -219,8 +219,8 @@ define_class!(
         }
     }
 
-    // `NSWindow` passes the messages for the file drags it registered for to its
-    // delegate (see `file_drop`).
+    // `NSWindow` passes the messages for the drags it registered for to its delegate
+    // (see `file_drop` and `drag`).
     unsafe impl NSDraggingDestination for WindowDelegate {
         #[unsafe(method(draggingEntered:))]
         fn dragging_entered(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
@@ -235,6 +235,9 @@ define_class!(
         #[unsafe(method(performDragOperation:))]
         fn perform_drag_operation(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
             self.ivars().upgrade().is_some_and(|inner| {
+                if crate::drag::carries_rows(sender) {
+                    return crate::drag::perform(&inner.native, sender);
+                }
                 crate::file_drop::perform(&inner.native, sender, &inner.on_file_drop)
             })
         }
@@ -242,11 +245,14 @@ define_class!(
 );
 
 impl WindowDelegate {
-    /// Answers whether the files being dragged would be taken at the pointer.
+    /// Answers whether the files or rows being dragged would be taken at the pointer.
     fn drag_operation(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
         self.ivars()
             .upgrade()
             .map_or(NSDragOperation::None, |inner| {
+                if crate::drag::carries_rows(sender) {
+                    return crate::drag::operation(&inner.native, sender);
+                }
                 crate::file_drop::operation(&inner.native, sender, &inner.on_file_drop)
             })
     }

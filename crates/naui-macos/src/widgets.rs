@@ -133,6 +133,33 @@ macro_rules! impl_interaction {
                 crate::file_drop::drop_onto_view(&<$t as Widget>::native_view(self), files);
             }
 
+            /// Lets data dragged from the rows of a `List` (`set_row_drag`) or the items
+            /// of a `Tree` (`set_item_drag`) of this app be dropped onto this widget.
+            ///
+            /// `accepts` is asked when the drag comes over the widget and decides whether
+            /// it can be dropped; `f` runs when it is. Moving the app's own data is up to
+            /// `f`: naui moves no rows between widgets. When widgets with this closure are
+            /// nested, the innermost one under the pointer that accepts the data takes it.
+            /// Setting it again replaces the previous closures. A drop onto a text field
+            /// inserts the text of the data instead, and drags from other apps do not
+            /// arrive.
+            pub fn on_drop(
+                &self,
+                accepts: impl Fn(&naui_core::DragData) -> bool + 'static,
+                f: impl FnMut(&naui_core::DragData) + 'static,
+            ) {
+                crate::drag::set_handler(&<$t as Widget>::native_view(self), accepts, f);
+            }
+
+            /// Drops `data` onto this widget the way the user drops rows (for tests and
+            /// automation): this widget's `on_drop`, or else the nearest enclosing
+            /// widget's that accepts it, is called before this returns. `false` if none
+            /// takes it. A drop onto a text field
+            /// arrives nowhere.
+            pub fn drop_data(&self, data: &naui_core::DragData) -> bool {
+                crate::drag::drop_data(&<$t as Widget>::native_view(self), data)
+            }
+
             /// Runs `f` when `shortcut` is pressed while keyboard focus is inside this
             /// widget (on it or on anything it contains). Giving the same shortcut again
             /// replaces the closure.

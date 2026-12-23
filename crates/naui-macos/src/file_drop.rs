@@ -88,9 +88,10 @@ fn handler_of(view: &NSView) -> Option<Rc<FileDropHandler>> {
     })
 }
 
-/// Makes the window a destination for file drags. Called once when it is made.
+/// Makes the window a destination for drags of files and of rows (`drag`). Called once when it is made.
 pub(crate) fn register_window(window: &NSWindow) {
-    let types = NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]);
+    let rows = crate::drag::row_drag_type();
+    let types = NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }, &*rows]);
     window.registerForDraggedTypes(&types);
 }
 
@@ -104,13 +105,20 @@ fn target(
     if !has_files(&sender.draggingPasteboard()) {
         return None;
     }
+    target_from(view_under(window, sender), window_handler)
+}
+
+/// The deepest view under the pointer of a drag.
+pub(crate) fn view_under(
+    window: &NSWindow,
+    sender: &ProtocolObject<dyn NSDraggingInfo>,
+) -> Option<Retained<NSView>> {
     let location = sender.draggingLocation();
     // 窓の座標で引けるよう、タイトルバーまで含む枠のビューから探す。
     let frame_view = window
         .contentView()
         .map(|content| unsafe { content.superview() }.unwrap_or(content));
-    let view: Option<Retained<NSView>> = frame_view.and_then(|frame| frame.hitTest(location));
-    target_from(view, window_handler)
+    frame_view.and_then(|frame| frame.hitTest(location))
 }
 
 /// Who takes a drop onto `view`: the nearest widget from `view` outward that has a

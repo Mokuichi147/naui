@@ -457,9 +457,14 @@ impl TreeDragging {
         if data.is_none() && !self.is_reorderable() {
             return None;
         }
-        self.dragged.replace(items);
-        self.rows.begin(data.clone());
+        self.begin_with(items, data.clone());
         Some(data)
+    }
+
+    /// Starts dragging `items` with the data the app already returned for them.
+    pub fn begin_with(&self, items: Vec<Vec<usize>>, data: Option<DragData>) {
+        self.dragged.replace(items);
+        self.rows.begin(data);
     }
 
     pub fn end(&self) {

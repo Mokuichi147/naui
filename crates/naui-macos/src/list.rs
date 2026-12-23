@@ -28,24 +28,24 @@ use std::rc::Rc;
 
 use dispatch2::{DispatchQueue, MainThreadBound};
 use naui_core::{
-    Align, ListItem, Orientation, Point, Result, RowMove, RowSource, SelectionMode, Sizing,
-    TextColor, TextStyle,
+    finish_active_drag, Align, DragData, ListItem, Orientation, Point, Result, RowDragging,
+    RowDropAction, RowMove, RowSource, SelectionMode, Sizing, TextColor, TextStyle,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
     NSColor, NSControlTextEditingDelegate, NSDragOperation, NSDraggingInfo, NSDraggingSession,
-    NSEvent, NSEventModifierFlags, NSLayoutConstraint, NSMenu, NSPasteboardItem, NSPasteboardType,
-    NSPasteboardWriting, NSScrollView, NSTableCellView, NSTableColumn,
-    NSTableColumnResizingOptions, NSTableView, NSTableViewColumnAutoresizingStyle,
-    NSTableViewDataSource, NSTableViewDelegate, NSTableViewDropOperation, NSTableViewStyle,
-    NSTextField, NSView, NSViewNoIntrinsicMetric,
+    NSEvent, NSEventModifierFlags, NSLayoutConstraint, NSMenu, NSPasteboardWriting, NSScrollView,
+    NSTableCellView, NSTableColumn, NSTableColumnResizingOptions, NSTableView,
+    NSTableViewColumnAutoresizingStyle, NSTableViewDataSource, NSTableViewDelegate,
+    NSTableViewDropOperation, NSTableViewStyle, NSTextField, NSView, NSViewNoIntrinsicMetric,
 };
 use objc2_foundation::{
     NSArray, NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSPoint, NSSize, NSString,
 };
 
+use crate::drag::{is_local, Prepared};
 use crate::row_cell::{CellOwner, WidgetCell};
 use crate::trampoline::{SelectHandler, SharedSlot, ValueHandler};
 use crate::widgets::{Label, Stack, Widget};
@@ -526,19 +526,14 @@ struct SourceState {
     reorderable: Cell<bool>,
     /// The rows being dragged out of this list, from the start of the drag to its end.
     ///
-    /// This is what a drag carries within the app: the pasteboard gets only a marker of
-    /// the type [`ROW_DRAG_TYPE`], and a drop is taken only when its source is this
-    /// table and these rows are set.
+    /// This is what a drag carries within the list: the pasteboard gets only a marker
+    /// ([`crate::drag`]).
     dragging: RefCell<Option<Vec<usize>>>,
+    /// The data the rows carry to other widgets, and the data dropped between rows.
+    row_drag: RowDragging<[usize], usize>,
+    prepared: Prepared<Vec<usize>>,
     /// The list, for moving the rows when they are dropped. Set right after it is made.
     list: RefCell<std::rc::Weak<ListInner>>,
-}
-
-/// The pasteboard type that marks rows dragged within a naui `List`.
-const ROW_DRAG_TYPE: &str = "dev.naui.list-rows";
-
-fn row_drag_type() -> Retained<NSPasteboardType> {
-    NSString::from_str(ROW_DRAG_TYPE)
 }
 
 define_class!(
@@ -556,8 +551,8 @@ define_class!(
             self.ivars().rows.len() as NSInteger
         }
 
-        /// What a row puts on the pasteboard when dragged: only a marker. Rows that
-        /// cannot be selected answer `nil`, so they cannot be dragged.
+        /// What a row puts on the pasteboard when dragged. Rows that cannot be selected
+        /// answer `nil`, so they cannot be dragged.
         #[unsafe(method_id(tableView:pasteboardWriterForRow:))]
         fn pasteboard_writer_for_row(
             &self,
@@ -571,12 +566,12 @@ define_class!(
         fn dragging_will_begin(
             &self,
             _table_view: &NSTableView,
-            _session: Option<&NSDraggingSession>,
+            session: Option<&NSDraggingSession>,
             _screen_point: NSPoint,
             row_indexes: &NSIndexSet,
         ) {
             let rows = indices_of(row_indexes, self.ivars().rows.len());
-            self.ivars().dragging.replace(Some(rows));
+            self.begin_drag(session, rows);
         }
 
         #[unsafe(method(tableView:draggingSession:endedAtPoint:operation:))]
@@ -587,10 +582,11 @@ define_class!(
             _screen_point: NSPoint,
             _operation: NSDragOperation,
         ) {
-            self.ivars().dragging.take();
+            self.end_drag();
         }
 
-        /// Takes only this table's own rows, and always between two rows.
+        /// Takes this table's own rows and the data of other widgets' rows, always
+        /// between two rows.
         #[unsafe(method(tableView:validateDrop:proposedRow:proposedDropOperation:))]
         fn validate_drop(
             &self,
@@ -599,9 +595,11 @@ define_class!(
             row: NSInteger,
             _operation: NSTableViewDropOperation,
         ) -> NSDragOperation {
-            if self.dragged_rows(table_view, info).is_none() {
+            let lands_here = self.drop_at(info, row).is_some();
+            if !lands_here && !(is_local(info) && crate::drag::accepted_above(table_view)) {
                 return NSDragOperation::None;
             }
+            crate::drag::show_feedback(table_view, lands_here);
             table_view.setDropRow_dropOperation(row, NSTableViewDropOperation::Above);
             NSDragOperation::Move
         }
@@ -871,56 +869,95 @@ impl ListSource {
         &self,
         row: NSInteger,
     ) -> Option<Retained<ProtocolObject<dyn NSPasteboardWriting>>> {
-        let state = self.ivars();
-        if !state.reorderable.get() {
+        let row = usize::try_from(row).ok()?;
+        let rows = self.grabbed(row)?;
+        let data = self.data_of(&rows);
+        if data.is_none() && !self.ivars().reorderable.get() {
             return None;
         }
-        let row = usize::try_from(row)
-            .ok()
-            .filter(|&row| state.rows.is_selectable(row))?;
-        let item = NSPasteboardItem::new();
-        item.setString_forType(&NSString::from_str(&row.to_string()), &row_drag_type());
-        Some(ProtocolObject::from_retained(item))
+        let nth = rows.iter().position(|&other| other == row)?;
+        Some(crate::drag::writer(data.as_ref(), nth))
     }
 
-    /// Moves the dropped rows into the gap above `row`.
+    /// The rows that go along when the user grabs `row`: the selection when it is in it.
+    /// `None` if it cannot be dragged.
+    fn grabbed(&self, row: usize) -> Option<Vec<usize>> {
+        let state = self.ivars();
+        let can_drag = state.reorderable.get() || state.row_drag.has_source();
+        if !can_drag || !state.rows.is_selectable(row) {
+            return None;
+        }
+        let list = List(state.list.borrow().upgrade()?);
+        let selection = list.draggable_rows(&list.selection());
+        Some(match selection.contains(&row) {
+            true => selection,
+            false => vec![row],
+        })
+    }
+
+    /// The data the app attaches to `rows`, asked once for each drag.
+    fn data_of(&self, rows: &Vec<usize>) -> Option<DragData> {
+        let state = self.ivars();
+        state.prepared.data(MainThreadMarker::from(self), rows, || {
+            state.row_drag.data_of(rows)
+        })
+    }
+
+    fn begin_drag(&self, session: Option<&NSDraggingSession>, rows: Vec<usize>) {
+        let data = self.data_of(&rows);
+        crate::drag::write_rest(session, data.as_ref(), rows.len());
+        self.ivars().dragging.replace(Some(rows));
+        self.ivars().row_drag.begin(data);
+    }
+
+    fn end_drag(&self) {
+        self.ivars().dragging.take();
+        self.ivars().prepared.clear();
+        self.ivars().row_drag.end();
+    }
+
+    /// Takes the drop into the gap above `row`, or passes it on to the widgets around
+    /// the table.
     fn accept_rows(
         &self,
         table_view: &NSTableView,
         info: &ProtocolObject<dyn NSDraggingInfo>,
         row: NSInteger,
     ) -> bool {
-        let (Some(rows), Ok(to)) = (self.dragged_rows(table_view, info), usize::try_from(row))
-        else {
-            return false;
+        let Some((action, gap)) = self.drop_at(info, row) else {
+            return is_local(info) && crate::drag::drop_above(table_view);
         };
-        let list = self.ivars().list.borrow().upgrade();
-        match list {
-            Some(inner) => {
-                List(inner).drop_rows(&rows, to);
-                true
+        finish_active_drag();
+        match action {
+            RowDropAction::Move(rows) => {
+                let list = self.ivars().list.borrow().upgrade();
+                list.is_some_and(|inner| {
+                    List(inner).drop_rows(&rows, gap);
+                    true
+                })
             }
-            None => false,
+            RowDropAction::Data(data) => self.ivars().row_drag.target.deliver(&data, &gap),
         }
     }
 
-    /// The rows a drag carries, if it is a drag of this table's own rows that can be
-    /// dropped here.
-    fn dragged_rows(
+    /// What dropping a drag into the gap above `row` would do, and the gap.
+    fn drop_at(
         &self,
-        table_view: &NSTableView,
         info: &ProtocolObject<dyn NSDraggingInfo>,
-    ) -> Option<Vec<usize>> {
+        row: NSInteger,
+    ) -> Option<(RowDropAction, usize)> {
+        if !is_local(info) {
+            return None;
+        }
         let state = self.ivars();
-        if !state.reorderable.get() {
-            return None;
-        }
-        let source = info.draggingSource()?;
-        let table: &AnyObject = table_view.as_ref();
-        if !std::ptr::eq(&*source, table) {
-            return None;
-        }
-        state.dragging.borrow().clone()
+        // 表の外側の余白は、最後の行より後ろ。
+        let len = state.rows.len();
+        let gap = usize::try_from(row).map_or(len, |row| row.min(len));
+        let dragged = state.dragging.borrow().clone();
+        let action = state
+            .row_drag
+            .action(state.reorderable.get(), dragged, gap)?;
+        Some((action, gap))
     }
 
     fn new(mtm: MainThreadMarker, state: SourceState) -> Retained<Self> {
@@ -1113,6 +1150,8 @@ impl List {
                 fixed_row_height: fixed_row_height.clone(),
                 reorderable: Cell::new(false),
                 dragging: RefCell::new(None),
+                row_drag: RowDragging::default(),
+                prepared: Prepared::default(),
                 list: RefCell::new(std::rc::Weak::new()),
             },
         );
@@ -1140,7 +1179,7 @@ impl List {
         let document: &NSView = &table;
         scroll.setDocumentView(Some(document));
 
-        // ほかのアプリへは出さない (同じアプリの中の並べ替えだけ)。
+        // データを付けるまでは、ほかのアプリへ出さない (同じアプリの中の並べ替えだけ)。
         table.setDraggingSourceOperationMask_forLocal(NSDragOperation::None, false);
         table.setDraggingSourceOperationMask_forLocal(NSDragOperation::Move, true);
 
@@ -1465,16 +1504,18 @@ impl List {
     /// when the row pressed is selected, AppKit draws the line where the rows will land
     /// and scrolls while the pointer is near an edge, and naui moves the rows when they
     /// are dropped ([`List::on_reorder`]). Rows that cannot be selected cannot be
-    /// dragged. Drops from other widgets and other apps are refused, and the rows
-    /// cannot be dragged out of the app.
+    /// dragged. Drops from other widgets go to [`List::on_row_drop`].
     pub fn set_reorderable(&self, reorderable: bool) {
         self.0.source.ivars().reorderable.set(reorderable);
-        if reorderable {
-            let types = NSArray::from_retained_slice(&[row_drag_type()]);
-            self.0.table.registerForDraggedTypes(&types);
-        } else {
-            self.0.table.unregisterDraggedTypes();
-        }
+        self.register_for_drops();
+    }
+
+    /// Makes the table a destination while it can take something. While it is not, the
+    /// window looks for the widget that takes the drag.
+    fn register_for_drops(&self) {
+        let state = self.0.source.ivars();
+        let takes_rows = state.reorderable.get() || state.row_drag.target.is_set();
+        crate::drag::register(&self.0.table, takes_rows);
     }
 
     pub fn is_reorderable(&self) -> bool {
@@ -1502,6 +1543,76 @@ impl List {
     /// Moves rows without notifying. The selection stays on the rows it was on.
     pub fn move_rows(&self, moved: &RowMove) {
         self.apply_move(moved);
+    }
+
+    /// Lets the user drag rows to other widgets and applications, carrying the data
+    /// `f` returns.
+    ///
+    /// `f` receives the dragged rows (ascending) when a drag starts: the row pressed, or
+    /// the selection when that row is selected. Return `None` for rows that cannot leave
+    /// the list. Rows that cannot be selected cannot be dragged. Widgets of this app
+    /// receive the data with [`List::on_row_drop`], `Tree::on_item_drop` and `on_drop`;
+    /// other applications get a copy of [`DragData::text`] and [`DragData::files`]. A
+    /// list that is also reorderable moves the rows by itself when they are dropped on
+    /// it.
+    pub fn set_row_drag(&self, f: impl FnMut(&[usize]) -> Option<DragData> + 'static) {
+        let state = self.0.source.ivars();
+        state.prepared.clear();
+        state.row_drag.set_source(f);
+        crate::drag::allow_leaving(&self.0.table);
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped between the
+    /// rows.
+    ///
+    /// `accepts` is asked while the drag is over the list, with the gap it would land in
+    /// (0 above the first row, the number of rows below the last one), and `f` runs when
+    /// it is dropped. naui changes no rows: put the data into the app's own and set the
+    /// rows again. Rows dragged from this list itself arrive here only while it is not
+    /// [reorderable](List::set_reorderable). What is refused here goes to `on_drop` of
+    /// the list and of the widgets around it.
+    pub fn on_row_drop(
+        &self,
+        accepts: impl Fn(&DragData, usize) -> bool + 'static,
+        mut f: impl FnMut(&DragData, usize) + 'static,
+    ) {
+        self.0.source.ivars().row_drag.target.set(
+            move |data, gap| accepts(data, *gap),
+            move |data, gap| f(data, *gap),
+        );
+        self.register_for_drops();
+    }
+
+    /// The data dragging `rows` would carry ([`List::set_row_drag`]), for tests and
+    /// automation. Rows that cannot be selected are left out.
+    pub fn row_drag_data(&self, rows: &[usize]) -> Option<DragData> {
+        let rows = self.draggable_rows(rows);
+        (!rows.is_empty())
+            .then(|| self.0.source.ivars().row_drag.data_of(&rows))
+            .flatten()
+    }
+
+    /// Drops `data` into the gap `to` through the same path as the user's drop
+    /// ([`List::on_row_drop`]). `false` if it is refused.
+    pub fn drop_data_at(&self, data: &DragData, to: usize) -> bool {
+        self.0
+            .source
+            .ivars()
+            .row_drag
+            .target
+            .deliver(data, &to.min(self.len()))
+    }
+
+    /// The rows of `rows` that can be dragged, ascending.
+    fn draggable_rows(&self, rows: &[usize]) -> Vec<usize> {
+        let mut rows: Vec<usize> = rows
+            .iter()
+            .copied()
+            .filter(|&row| self.0.rows.is_selectable(row))
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows
     }
 
     /// Moves the rows the user dropped, and notifies.
