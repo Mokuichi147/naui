@@ -28,7 +28,7 @@ use naui_core::{
     NavItem, Orientation, Padding, Pane, Point, PointerButton, PointerPhase, PopupItem, Rect,
     Result, RichText, ScrollMetrics, SelectionMode, Shortcut, SidebarItem, SidebarSection, Sizing,
     TableColumn, TableRow, TextColor, TextRun, TextStyle, Theme, ToastPosition, ToastPriority,
-    ToolbarIcon, ToolbarItem, WindowPlacement, WindowState, DEFAULT_SIDEBAR_WIDTH,
+    ToolbarIcon, ToolbarItem, TreeItem, WindowPlacement, WindowState, DEFAULT_SIDEBAR_WIDTH,
     ROW_WINDOW_OVERSCAN, ROW_WINDOW_THRESHOLD,
 };
 use naui_web::{run_for_test, ListRow, TableCells, TreeRow, Ui, WebWidgetExt, Widget};
@@ -10366,6 +10366,466 @@ fn list_reorder_with_row_builder() {
         assert_eq!(data.borrow()[ROWS - 1], "行 0");
         assert_eq!(list.selection(), vec![ROWS - 1]);
         assert_eq!(list_texts(&list)[..2], ["行 1", "行 2"]);
+        Ok(())
+    });
+}
+
+/// Fires a drag event over the middle (`fraction` 0.5), top (0) or bottom (1) of `row`,
+/// `x` pixels right of its left edge. Whether it was taken, as `fire_row_drag`.
+fn fire_drag_on(row: &HtmlElement, kind: &str, data: &JsValue, x: f64, fraction: f64) -> bool {
+    let rect = row.get_bounding_client_rect();
+    let make = js_sys::Function::new_with_args(
+        "kind, data, x, y",
+        "return new DragEvent(kind, { dataTransfer: data, bubbles: true, cancelable: true, clientX: x, clientY: y });",
+    );
+    let event: web_sys::Event = make
+        .apply(
+            &JsValue::NULL,
+            &js_sys::Array::of4(
+                &JsValue::from_str(kind),
+                data,
+                &JsValue::from_f64(rect.left() + x),
+                &JsValue::from_f64(rect.top() + rect.height() * fraction),
+            ),
+        )
+        .expect("ドラッグのイベントの生成")
+        .unchecked_into();
+    !row.dispatch_event(&event).expect("イベントの配送")
+}
+
+/// The text a drag hands to other applications.
+fn plain_text(data: &JsValue) -> String {
+    data.unchecked_ref::<web_sys::DataTransfer>()
+        .get_data("text/plain")
+        .unwrap_or_default()
+}
+
+/// Rows with data go to another list, which decides where it takes them and is told the
+/// gap. naui moves nothing itself.
+#[wasm_bindgen_test]
+fn list_rows_are_dropped_on_another_list() {
+    with_ui(|ui| {
+        use naui_core::DragData;
+
+        let (from, _from) = mounted_list(ui)?;
+        let (to, _to) = mounted_list(ui)?;
+        from.set_items(&[
+            ListItem::new("東京"),
+            ListItem::new("大阪"),
+            ListItem::new("那覇").enabled(false),
+        ]);
+        to.set_items(&ListItem::list(["札幌", "仙台"]));
+        from.set_selection_mode(SelectionMode::Multiple);
+        assert!(from.native_select().is_some());
+        from.set_row_drag(|rows| {
+            (rows != [1]).then(|| DragData::new().text("行").value(rows.to_vec()))
+        });
+        assert!(from.native_select().is_none(), "<option> はつかめない");
+        assert!(list_rows(&from)[0].draggable());
+        assert!(!list_rows(&from)[2].draggable(), "選べない行はつかめない");
+
+        type Drops = Rc<RefCell<Vec<(Vec<usize>, usize)>>>;
+        let drops: Drops = Rc::default();
+        to.on_row_drop(|data, gap| data.get::<Vec<usize>>().is_some() && gap > 0, {
+            let drops = drops.clone();
+            move |data, gap| {
+                let rows = data.get::<Vec<usize>>().cloned().unwrap_or_default();
+                drops.borrow_mut().push((rows, gap));
+            }
+        });
+        assert!(!list_rows(&to)[0].draggable(), "受けるだけなら、つかめない");
+
+        // 選択に含まれる行をつかむと、選択ごと運ぶ。
+        from.set_selection(&[0, 1]);
+        let data = new_data_transfer();
+        fire_drag_on(&list_rows(&from)[1], "dragstart", &data, 5.0, 0.5);
+        assert_eq!(plain_text(&data), "行", "ほかのアプリへは文字を渡す");
+        let target = list_rows(&to);
+        assert!(
+            !fire_drag_on(&target[0], "dragover", &data, 5.0, 0.1),
+            "先頭は断る"
+        );
+        assert!(fire_drag_on(&target[0], "dragover", &data, 5.0, 0.9));
+        assert!(!fire_drag_on(
+            &list_rows(&from)[0],
+            "dragover",
+            &data,
+            5.0,
+            0.9
+        ));
+        assert!(fire_drag_on(&target[1], "drop", &data, 5.0, 0.9));
+        assert_eq!(*drops.borrow(), [(vec![0, 1], 2)]);
+        assert_eq!(list_texts(&from).len(), 3, "行を動かすのはアプリの仕事");
+        assert!(
+            !fire_drag_on(&target[1], "drop", &data, 5.0, 0.9),
+            "一度だけ"
+        );
+
+        // None の行は運べない (ドラッグそのものを始めさせない)。
+        from.set_selection(&[]);
+        let data = new_data_transfer();
+        assert!(fire_drag_on(
+            &list_rows(&from)[1],
+            "dragstart",
+            &data,
+            5.0,
+            0.5
+        ));
+        assert!(!fire_drag_on(&target[1], "dragover", &data, 5.0, 0.9));
+
+        // 途中でやめたドラッグは、もう受けない。
+        let data = new_data_transfer();
+        fire_drag_on(&list_rows(&from)[0], "dragstart", &data, 5.0, 0.5);
+        assert!(fire_drag_on(&target[1], "dragover", &data, 5.0, 0.9));
+        fire_drag_on(&list_rows(&from)[0], "dragend", &data, 5.0, 0.5);
+        assert!(!fire_drag_on(&target[1], "dragover", &data, 5.0, 0.9));
+
+        // コードからの入口も同じ判断を通る。
+        let data = from.row_drag_data(&[2, 0]).expect("データ");
+        assert_eq!(data.get::<Vec<usize>>(), Some(&vec![0]));
+        assert!(from.row_drag_data(&[2]).is_none());
+        assert!(!to.drop_data_at(&data, 0));
+        assert!(to.drop_data_at(&data, 99));
+        assert_eq!(drops.borrow().last(), Some(&(vec![0], 2)));
+        Ok(())
+    });
+}
+
+/// `on_drop` of any widget: the innermost one that accepts the data takes it, and a text
+/// field keeps the drop to itself.
+#[wasm_bindgen_test]
+fn dragged_rows_are_dropped_on_any_widget() {
+    with_ui(|ui| {
+        use naui_core::DragData;
+
+        let outer = ui.stack(Orientation::Vertical)?;
+        let label = ui.label("ごみ箱")?;
+        let input = ui.text_input("")?;
+        let (list, _list) = mounted_list(ui)?;
+        outer.append(&label);
+        outer.append(&input);
+        let _outer = Mounted::new(&outer);
+        let log: Rc<RefCell<Vec<&str>>> = Rc::default();
+        let record = |name: &'static str| {
+            let log = log.clone();
+            move |_: &DragData| log.borrow_mut().push(name)
+        };
+        outer.on_drop(|_| true, record("外"));
+        label.on_drop(|data| data.get::<u32>().is_some(), record("内"));
+        let take = || log.borrow_mut().split_off(0);
+
+        assert!(label.drop_data(&DragData::new().value(1_u32)));
+        assert_eq!(take(), ["内"]);
+        assert!(label.drop_data(&DragData::new().text("a")));
+        assert_eq!(take(), ["外"], "内側が断れば外側が受ける");
+        assert!(!input.drop_data(&DragData::new().text("a")));
+        assert!(!list.drop_data(&DragData::new()), "受け取り手が無い");
+        assert!(take().is_empty());
+
+        list.set_items(&ListItem::list(["東京"]));
+        list.set_row_drag(|_| Some(DragData::new().text("東京").value(1_u32)));
+        let data = new_data_transfer();
+        fire_drag_on(&list_rows(&list)[0], "dragstart", &data, 5.0, 0.5);
+        let (on_label, on_input): (HtmlElement, HtmlElement) = (
+            label.native_element().unchecked_into(),
+            input.native_element().unchecked_into(),
+        );
+        assert!(fire_drag_on(&on_label, "dragover", &data, 1.0, 0.5));
+        assert!(
+            !fire_drag_on(&on_input, "dragover", &data, 1.0, 0.5),
+            "入力欄はブラウザに任せる"
+        );
+        assert!(fire_drag_on(&on_label, "drop", &data, 1.0, 0.5));
+        assert_eq!(take(), ["内"]);
+
+        // 並べ替えだけのドラッグは何も運ばない。
+        let (plain, _plain) = mounted_list(ui)?;
+        plain.set_items(&ListItem::list(["a", "b"]));
+        plain.set_reorderable(true);
+        let data = new_data_transfer();
+        fire_drag_on(&list_rows(&plain)[0], "dragstart", &data, 5.0, 0.5);
+        assert!(!fire_drag_on(&on_label, "dragover", &data, 1.0, 0.5));
+        Ok(())
+    });
+}
+
+/// src(main.rs, lib.rs), docs(README), empty
+fn drag_tree(ui: &Ui) -> Result<(naui_web::Tree, Mounted)> {
+    let tree = ui.tree()?;
+    tree.set_sizing(Sizing::fixed(240.0, 200.0));
+    tree.set_items(&[
+        TreeItem::new("src")
+            .expanded(true)
+            .children(TreeItem::list(["main.rs", "lib.rs"])),
+        TreeItem::new("docs").child("README"),
+        TreeItem::new("empty"),
+    ]);
+    let mounted = Mounted::new(&tree);
+    Ok((tree, mounted))
+}
+
+fn tree_labels(tree: &naui_web::Tree) -> Vec<String> {
+    let rows = tree
+        .native_element()
+        .query_selector_all("[role=treeitem] > div")
+        .expect("検索");
+    (0..rows.length())
+        .filter_map(|index| rows.get(index))
+        .map(|row| {
+            let text = row.text_content().unwrap_or_default();
+            text.trim_start_matches(['▾', '▸']).to_owned()
+        })
+        .collect()
+}
+
+/// `drag_items` moves the items like the user's drop: what is below them, the selection
+/// and the expansion go along, and `on_reorder` is told.
+#[wasm_bindgen_test]
+fn tree_drag_items_moves_items_and_their_state() {
+    with_ui(|ui| {
+        use naui_core::{TreeMove, TreePosition};
+
+        let (tree, _mounted) = drag_tree(ui)?;
+        let moves: Rc<RefCell<Vec<TreeMove>>> = Rc::default();
+        tree.on_reorder({
+            let moves = moves.clone();
+            move |moved| moves.borrow_mut().push(moved.clone())
+        });
+        tree.on_select(|_| panic!("選ばれている項目は同じなので来ない"));
+        tree.set_selected(&[0, 1]);
+        let to_docs = TreePosition::new([1], 1);
+        tree.drag_items(&[vec![0]], &to_docs);
+        assert!(moves.borrow().is_empty(), "許すまでは何もしない");
+
+        tree.set_reorderable(true);
+        tree.drag_items(&[vec![0]], &TreePosition::new([0, 1], 0));
+        assert!(moves.borrow().is_empty(), "自分の子孫へは移せない");
+        tree.drag_items(&[vec![0]], &to_docs);
+        assert_eq!(*moves.borrow(), [TreeMove::new([[0]], to_docs.clone())]);
+        assert_eq!(tree_labels(&tree), ["docs", "empty"], "閉じた枝の中へ入る");
+        assert_eq!(tree.selection(), [vec![0, 1, 1]]);
+        assert!(tree.is_expanded(&[0, 1]), "開いたまま移る");
+        tree.set_expanded(&[0], true);
+        assert_eq!(
+            tree_labels(&tree),
+            ["docs", "README", "src", "main.rs", "lib.rs", "empty"]
+        );
+
+        // アプリが断った移動はできない。コードからの移動は聞かない。
+        tree.set_reorder_filter(|moved| moved.to.parent != [1]);
+        let into_empty = TreePosition::new([1], 0);
+        tree.drag_items(&[vec![0, 0]], &into_empty);
+        assert_eq!(moves.borrow().len(), 1);
+        tree.move_items(&TreeMove::new([[0, 0]], into_empty));
+        assert_eq!(moves.borrow().len(), 1, "move_items は通知しない");
+        tree.expand(&[1]);
+        assert_eq!(
+            tree_labels(&tree),
+            ["docs", "src", "main.rs", "lib.rs", "empty", "README"],
+            "葉も受け入れて枝になる"
+        );
+        Ok(())
+    });
+}
+
+/// The pointer's place in a row decides between beside it and into it, its indentation
+/// between the levels a gap stands for, and the marker shows which.
+#[wasm_bindgen_test]
+fn tree_reorder_goes_through_html_drag_and_drop() {
+    with_ui(|ui| {
+        use naui_core::{TreeMove, TreePosition};
+
+        let (tree, _mounted) = drag_tree(ui)?;
+        let moves: Rc<RefCell<Vec<TreeMove>>> = Rc::default();
+        tree.on_reorder({
+            let moves = moves.clone();
+            move |moved| moves.borrow_mut().push(moved.clone())
+        });
+        let root = tree.native_tree();
+        let line = |label: &str| tree_row(&root, label).unchecked_into::<HtmlElement>();
+        assert!(!line("docs").draggable());
+        tree.set_reorderable(true);
+        assert!(line("docs").draggable());
+        let marker = || {
+            root.query_selector(":scope > [aria-hidden=true][role=presentation][style*=absolute]")
+                .expect("検索")
+        };
+
+        // 自分の中へは落とせない。
+        let data = new_data_transfer();
+        fire_drag_on(&line("src"), "dragstart", &data, 5.0, 0.5);
+        assert!(!fire_drag_on(&line("src"), "dragover", &data, 5.0, 0.5));
+        assert!(!fire_drag_on(&line("main.rs"), "dragover", &data, 5.0, 0.5));
+        assert!(marker().is_none());
+
+        // docs の中央なら中へ、下端なら後ろへ。
+        assert!(fire_drag_on(&line("docs"), "dragover", &data, 5.0, 0.5));
+        let frame = marker().expect("行を囲む枠").get_bounding_client_rect();
+        assert!((frame.height() - line("docs").get_bounding_client_rect().height()).abs() < 1.0);
+        assert!(fire_drag_on(&line("docs"), "dragover", &data, 5.0, 0.95));
+        assert!(marker().expect("線").get_bounding_client_rect().height() <= 3.0);
+        assert!(fire_drag_on(&line("docs"), "drop", &data, 5.0, 0.95));
+        assert!(marker().is_none(), "落としたら消える");
+        assert_eq!(
+            moves.borrow()[0],
+            TreeMove::new([[0]], TreePosition::new([], 2))
+        );
+        assert_eq!(
+            tree_labels(&tree),
+            ["docs", "src", "main.rs", "lib.rs", "empty"]
+        );
+
+        // lib.rs の下端は、字下げで src の中か後ろかを選ぶ。
+        for (x, expected) in [(5.0, vec![]), (80.0, vec![1])] {
+            let data = new_data_transfer();
+            fire_drag_on(&line("docs"), "dragstart", &data, 5.0, 0.5);
+            assert!(fire_drag_on(&line("lib.rs"), "dragover", &data, x, 0.95));
+            fire_drag_on(&line("docs"), "dragend", &data, 5.0, 0.5);
+            assert!(marker().is_none(), "やめたら消える");
+            assert!(!fire_drag_on(&line("lib.rs"), "drop", &data, x, 0.95));
+
+            let data = new_data_transfer();
+            fire_drag_on(&line("docs"), "dragstart", &data, 5.0, 0.5);
+            assert!(fire_drag_on(&line("lib.rs"), "drop", &data, x, 0.95));
+            let moved = moves.borrow().last().cloned().expect("移動");
+            assert_eq!(moved.to.parent, expected);
+            // 元へ戻す。
+            let back = moved.new_path(&[0]);
+            tree.move_items(&TreeMove::new([back], TreePosition::new([], 0)));
+            assert_eq!(tree_labels(&tree)[0], "docs");
+        }
+        Ok(())
+    });
+}
+
+/// Selected items are dragged together, their data goes to other widgets, and a tree
+/// takes data from others at a place of its own.
+#[wasm_bindgen_test]
+fn tree_items_carry_data() {
+    with_ui(|ui| {
+        use naui_core::{DragData, TreePosition};
+
+        let (from, _from) = drag_tree(ui)?;
+        let (to, _to) = drag_tree(ui)?;
+        from.set_selection_mode(SelectionMode::Multiple);
+        from.set_selection(&[vec![0], vec![0, 1], vec![2]]);
+        from.set_item_drag(|paths| Some(DragData::new().value(paths.to_vec())));
+        type Drops = Rc<RefCell<Vec<(Vec<Vec<usize>>, TreePosition)>>>;
+        let drops: Drops = Rc::default();
+        to.on_item_drop(|_, at| at.parent != [2], {
+            let drops = drops.clone();
+            move |data, at| {
+                let paths = data.get::<Vec<Vec<usize>>>().cloned().unwrap_or_default();
+                drops.borrow_mut().push((paths, at.clone()));
+            }
+        });
+        let line = |tree: &naui_web::Tree, label: &str| {
+            tree_row(&tree.native_tree(), label).unchecked_into::<HtmlElement>()
+        };
+        let data = new_data_transfer();
+        fire_drag_on(&line(&from, "empty"), "dragstart", &data, 5.0, 0.5);
+        assert!(!fire_drag_on(
+            &line(&from, "docs"),
+            "dragover",
+            &data,
+            5.0,
+            0.5
+        ));
+        assert!(fire_drag_on(&line(&to, "docs"), "drop", &data, 5.0, 0.5));
+        assert_eq!(
+            *drops.borrow(),
+            [(vec![vec![0], vec![2]], TreePosition::new([1], 1))],
+            "祖先といっしょに選ばれた項目は、祖先に含める"
+        );
+
+        let data = from.item_drag_data(&[vec![1, 0]]).expect("データ");
+        assert!(
+            !to.drop_data_at(&data, &TreePosition::new([2], 0)),
+            "アプリが断る"
+        );
+        assert!(
+            !to.drop_data_at(&data, &TreePosition::new([9], 0)),
+            "無い場所"
+        );
+        assert!(to.drop_data_at(&data, &TreePosition::new([], 99)));
+        assert_eq!(
+            drops.borrow().last(),
+            Some(&(vec![vec![1, 0]], TreePosition::new([], 3)))
+        );
+        Ok(())
+    });
+}
+
+/// A collapsed branch expands while a drag rests on it, and notifies as when the user
+/// expands it. Leaving it in time leaves it collapsed.
+#[wasm_bindgen_test]
+async fn tree_branches_expand_under_a_resting_drag() {
+    let mut made = None;
+    with_ui(|ui| {
+        made = Some(drag_tree(ui)?);
+        Ok(())
+    });
+    let (tree, _mounted) = made.expect("ツリー");
+    let expanded: Rc<RefCell<Vec<Vec<usize>>>> = Rc::default();
+    tree.on_expand({
+        let expanded = expanded.clone();
+        move |path, _| expanded.borrow_mut().push(path.to_vec())
+    });
+    tree.set_reorderable(true);
+    let line = |label: &str| tree_row(&tree.native_tree(), label).unchecked_into::<HtmlElement>();
+    let data = new_data_transfer();
+    fire_drag_on(&line("empty"), "dragstart", &data, 5.0, 0.5);
+    fire_drag_on(&line("docs"), "dragover", &data, 5.0, 0.5);
+    fire_drag_on(&line("empty"), "dragover", &data, 5.0, 0.5);
+    wait_millis(900).await;
+    assert!(expanded.borrow().is_empty(), "離れたら開かない");
+    fire_drag_on(&line("docs"), "dragover", &data, 5.0, 0.5);
+    wait_millis(300).await;
+    fire_drag_on(&line("docs"), "dragover", &data, 5.0, 0.6);
+    wait_millis(600).await;
+    assert_eq!(*expanded.borrow(), [vec![1]]);
+    assert!(tree_labels(&tree).contains(&"README".to_owned()));
+    fire_drag_on(&line("empty"), "dragend", &data, 5.0, 0.5);
+}
+
+/// Rows from a builder move too, with only the rows on screen built.
+#[wasm_bindgen_test]
+fn tree_reorder_with_row_builder() {
+    with_ui(|ui| {
+        use naui_core::TreePosition;
+
+        const FILES: usize = 1000;
+        let data: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(
+            (0..FILES)
+                .map(|index| format!("ファイル {index}"))
+                .collect(),
+        ));
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fixed(240.0, 200.0));
+        let _mounted = Mounted::new(&tree);
+        tree.set_row_builder(&vec![TreeItem::new(""); FILES], {
+            let (ui, data) = (ui.clone(), data.clone());
+            move |path| Ok(TreeRow::new(&ui.label(&data.borrow()[path[0]])?))
+        });
+        tree.on_reorder({
+            let data = data.clone();
+            // 平らな木なので、親は無い。
+            move |moved| {
+                let mut nodes: Vec<TreeItem> = data.borrow().iter().map(TreeItem::new).collect();
+                moved.apply(&mut nodes, |item| &mut item.children);
+                *data.borrow_mut() = nodes.into_iter().map(|item| item.label).collect();
+            }
+        });
+        tree.set_reorderable(true);
+        tree.set_selected(&[0]);
+        tree.drag_items(&[vec![0]], &TreePosition::new([], FILES));
+        assert_eq!(data.borrow()[FILES - 1], "ファイル 0");
+        assert_eq!(tree_labels(&tree)[..2], ["ファイル 1", "ファイル 2"]);
+        assert_eq!(
+            tree.selection(),
+            [vec![FILES - 1]],
+            "組み立てていない行でも覚えている"
+        );
         Ok(())
     });
 }

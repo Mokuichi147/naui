@@ -29,13 +29,17 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use naui_core::{
-    keeps_row_window, list_row_window, Result, RowWindow, SelectionMode, TreeItem, TreeRowSource,
-    VisibleItems, ROW_WINDOW_OVERSCAN,
+    finish_active_drag, keeps_row_window, list_row_window, tree_drop_spots, DragData, Result,
+    RowWindow, SelectionMode, TreeDragging, TreeDropAction, TreeDropMark, TreeDropSpot, TreeItem,
+    TreeMove, TreePosition, TreeRowSource, VisibleItems, DRAG_EXPAND_DELAY, ROW_WINDOW_OVERSCAN,
 };
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
-use web_sys::{Document, Element, Event, HtmlElement, KeyboardEvent, MouseEvent, ResizeObserver};
+use web_sys::{
+    Document, DragEvent, Element, Event, HtmlElement, KeyboardEvent, MouseEvent, ResizeObserver,
+};
 
+use crate::file_drop::{carries_rows, fill_row_drag, take_row_drag};
 use crate::handover::Owner;
 use crate::list::{
     control_was_targeted, reveal_range, reveal_within, set_spacer_height, spacer_item,
@@ -308,6 +312,30 @@ struct TreeInner {
     _listeners: RefCell<Vec<Listener>>,
     /// `on_file_drop`.
     file_drop: crate::file_drop::FileDrop,
+    drag: TreeDragging,
+    /// The line or frame showing where a drop would land, while it is over the tree.
+    drop_marker: RefCell<Option<HtmlElement>>,
+    /// The collapsed branch the drag rests on, until it expands.
+    hover: RefCell<Option<Hover>>,
+}
+
+/// What the tree does with one kind of drag event.
+type DragHandler = fn(&Tree, &DragEvent);
+
+/// A collapsed branch that expands when the drag stays on it.
+struct Hover {
+    path: Vec<usize>,
+    timeout: i32,
+    _callback: Closure<dyn FnMut()>,
+}
+
+impl Drop for Hover {
+    fn drop(&mut self) {
+        // 時間切れより先に捨てると、解放した `Closure` を呼んでしまう。
+        if let Some(window) = web_sys::window() {
+            window.clear_timeout_with_handle(self.timeout);
+        }
+    }
 }
 
 impl Drop for TreeInner {
@@ -386,6 +414,9 @@ impl Tree {
             expand: ExpandHandler::default(),
             _listeners: RefCell::new(Vec::new()),
             file_drop: Default::default(),
+            drag: TreeDragging::default(),
+            drop_marker: RefCell::new(None),
+            hover: RefCell::new(None),
         }));
 
         let keys = Listener::attach_event(this.0.root.as_ref(), "keydown", {
@@ -416,7 +447,9 @@ impl Tree {
                 }
             }
         })?;
-        *this.0._listeners.borrow_mut() = vec![keys, scroll];
+        let mut listeners = vec![keys, scroll];
+        this.listen_drag_events(&mut listeners)?;
+        *this.0._listeners.borrow_mut() = listeners;
         this.observe_size()?;
         Ok(this)
     }
@@ -658,6 +691,117 @@ impl Tree {
     /// Called with the item's path and its new state when its expansion changes.
     pub fn on_expand(&self, f: impl FnMut(&[usize], bool) + 'static) {
         self.0.expand.set(f);
+    }
+
+    /// Lets the user move the items by dragging them within this tree: to another place
+    /// among their siblings, or into another branch. Off by default.
+    ///
+    /// This is HTML drag and drop: the rows become `draggable`, and the user drags an
+    /// item, or the selection when the item pressed is selected. Near the edge of a row
+    /// the items land beside it, where a line in the system's highlight color is drawn,
+    /// and in the middle **into** it, after its last child, where the row is framed. A
+    /// collapsed branch expands while the drag rests on it ([`Tree::on_expand`] is
+    /// called). Items cannot be dropped into themselves, and those that cannot be
+    /// selected cannot be dragged. naui moves the items when they are dropped
+    /// ([`Tree::on_reorder`]).
+    ///
+    /// A leaf takes items too and becomes a branch, since an empty folder is a leaf as
+    /// well. Say which items take others with [`Tree::set_reorder_filter`].
+    pub fn set_reorderable(&self, reorderable: bool) {
+        self.0.drag.set_reorderable(reorderable);
+        self.mark_draggable();
+    }
+
+    pub fn is_reorderable(&self) -> bool {
+        self.0.drag.is_reorderable()
+    }
+
+    /// Decides which moves the user can make. It is asked while the drag is over the
+    /// tree, and a place it returns `false` for is not offered. Every move is allowed by
+    /// default. [`Tree::move_items`] does not ask it.
+    pub fn set_reorder_filter(&self, f: impl Fn(&TreeMove) -> bool + 'static) {
+        self.0.drag.set_filter(f);
+    }
+
+    /// Called after the user moved items by dragging them ([`Tree::set_reorderable`]).
+    ///
+    /// The selection and the expansion have followed the items ([`Tree::on_select`] is
+    /// not called). Move the app's data the same way with [`TreeMove::apply`]; the rows
+    /// on screen are built again once this returns, and for rows from
+    /// [`Tree::set_row_builder`] they read it.
+    pub fn on_reorder(&self, f: impl FnMut(&TreeMove) + 'static) {
+        self.0.drag.set_on_reorder(f);
+    }
+
+    /// Moves the items at `paths` to `to` through the same path as the user's drop
+    /// (notifies). Does nothing unless the tree is reorderable and the move is possible
+    /// and allowed ([`Tree::set_reorder_filter`]); items that cannot be selected stay
+    /// where they are.
+    pub fn drag_items(&self, paths: &[Vec<usize>], to: &TreePosition) {
+        if !self.is_reorderable() {
+            return;
+        }
+        let moved = TreeMove::new(self.draggable_items(paths), to.clone());
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved.filter(|moved| self.0.drag.allows(moved)) {
+            self.apply_move(&moved, true);
+        }
+    }
+
+    /// Moves items without notifying. The selection and the expansion stay on the items
+    /// they were on. Does nothing if the move is impossible ([`TreeMove::within`]).
+    pub fn move_items(&self, moved: &TreeMove) {
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved {
+            self.apply_move(&moved, false);
+        }
+    }
+
+    /// Lets the user drag items to other widgets and applications, carrying the data `f`
+    /// returns.
+    ///
+    /// `f` receives the paths of the dragged items when a drag starts: the item pressed,
+    /// or the selection when that item is selected, without those inside another one of
+    /// them. Return `None` for items that cannot leave the tree. Items that cannot be
+    /// selected cannot be dragged. Widgets of this page receive the data with
+    /// `List::on_row_drop`, [`Tree::on_item_drop`] and `on_drop`; other pages and
+    /// applications get [`DragData::text`]. **The browser has no way to hand out files
+    /// by path, so [`DragData::files`] reaches only this page.** A tree that is also
+    /// reorderable moves the items by itself when they are dropped on it.
+    pub fn set_item_drag(&self, f: impl FnMut(&[Vec<usize>]) -> Option<DragData> + 'static) {
+        self.0.drag.rows.set_source(f);
+        self.mark_draggable();
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this page be dropped on the items.
+    ///
+    /// `accepts` is asked while the drag is over the tree, with the place it would land,
+    /// and `f` runs when it is dropped. naui changes no items: put the data into the
+    /// app's own and set the items again. Items dragged from this tree itself arrive here
+    /// only while it is not [reorderable](Tree::set_reorderable). What is refused here
+    /// goes to `on_drop` of the tree and of the widgets around it.
+    pub fn on_item_drop(
+        &self,
+        accepts: impl Fn(&DragData, &TreePosition) -> bool + 'static,
+        f: impl FnMut(&DragData, &TreePosition) + 'static,
+    ) {
+        self.0.drag.rows.target.set(accepts, f);
+    }
+
+    /// The data dragging the items at `paths` would carry ([`Tree::set_item_drag`]), for
+    /// tests and automation. Items that cannot be selected are left out.
+    pub fn item_drag_data(&self, paths: &[Vec<usize>]) -> Option<DragData> {
+        let moved = TreeMove::new(self.draggable_items(paths), TreePosition::default());
+        (!moved.items.is_empty())
+            .then(|| self.0.drag.rows.data_of(&moved.items))
+            .flatten()
+    }
+
+    /// Drops `data` at `to` through the same path as the user's drop
+    /// ([`Tree::on_item_drop`]). `false` if it is refused or `to` does not exist.
+    pub fn drop_data_at(&self, data: &DragData, to: &TreePosition) -> bool {
+        let to = to.within(&self.0.items.borrow());
+        to.is_some_and(|to| self.0.drag.rows.target.deliver(data, &to))
     }
 
     /// The inner `role="tree"` element. Public as a backend-specific escape hatch.
@@ -907,6 +1051,9 @@ impl Tree {
         );
 
         let selectable = TreeItem::selectable(&items, path);
+        if selectable && self.0.drag.can_drag() {
+            row.set_draggable(true);
+        }
         let twisty = match item.is_leaf() {
             true => {
                 // 葉でも文字の左端をそろえるため、印と同じ幅を空ける。
@@ -1169,6 +1316,310 @@ impl Tree {
         }
         drop(set);
         self.show_rows(true);
+    }
+
+    // --------------------------------------------------------- ドラッグ
+
+    /// The items at `paths` that can be dragged.
+    fn draggable_items(&self, paths: &[Vec<usize>]) -> Vec<Vec<usize>> {
+        let items = self.0.items.borrow();
+        paths
+            .iter()
+            .filter(|path| TreeItem::selectable(&items, path))
+            .cloned()
+            .collect()
+    }
+
+    /// Makes the built rows `draggable` or not. Rows built later are made so from the
+    /// start.
+    fn mark_draggable(&self) {
+        let items = self.0.items.borrow();
+        let can_drag = self.0.drag.can_drag();
+        for node in self.0.nodes.borrow().iter() {
+            match can_drag && TreeItem::selectable(&items, &node.path) {
+                true => node.row.set_draggable(true),
+                false => {
+                    let _ = node.row.remove_attribute("draggable");
+                }
+            }
+        }
+    }
+
+    /// Moves the items and, with them, the selection and the expansion, notifies if
+    /// asked, and builds the rows on screen again.
+    ///
+    /// The app moves its data in the notification, and rows from a builder read it, so
+    /// the rows are built only after it. If the app replaced the items in it, they are
+    /// built already.
+    fn apply_move(&self, moved: &TreeMove, notify: bool) {
+        let inner = &self.0;
+        moved.apply(&mut inner.items.borrow_mut(), |item| &mut item.children);
+        inner.rows.move_items(moved);
+        let expanded = moved.new_expanded(&inner.expanded.borrow(), &inner.items.borrow());
+        inner.expanded.replace(expanded);
+        let selected = moved.new_paths(&inner.selected.borrow());
+        inner.selected.replace(selected);
+        for path in [&inner.active, &inner.anchor, &inner.pending_reveal] {
+            let new = path.borrow().as_ref().map(|path| moved.new_path(path));
+            path.replace(new);
+        }
+        let generation = inner.rows.generation();
+        if notify {
+            inner.drag.notify(moved);
+        }
+        if inner.rows.generation() == generation {
+            self.show_rows(false);
+        }
+    }
+
+    /// Receives drags on the tree: `dragstart` from a row, `dragover` and `drop`
+    /// anywhere over it, `dragleave` and `dragend` to clear up.
+    fn listen_drag_events(&self, listeners: &mut Vec<Listener>) -> Result<()> {
+        let handlers: [(&'static str, DragHandler); 5] = [
+            ("dragstart", Tree::on_drag_start),
+            ("dragover", Tree::on_drag_over),
+            ("drop", Tree::on_dropped),
+            ("dragleave", |tree, event| {
+                // 中の要素から要素へ移るときにも来るので、外へ出たときだけ消す。
+                let inside = event
+                    .related_target()
+                    .and_then(|node| node.dyn_into::<web_sys::Node>().ok())
+                    .is_some_and(|node| tree.0.root.contains(Some(&node)));
+                if !inside {
+                    tree.leave_drag();
+                }
+            }),
+            ("dragend", |tree, _| {
+                tree.leave_drag();
+                tree.0.drag.end();
+            }),
+        ];
+        for (name, handler) in handlers {
+            let weak = Rc::downgrade(&self.0);
+            listeners.push(Listener::attach_event(
+                self.0.root.as_ref(),
+                name,
+                move |event| {
+                    if let (Some(inner), Some(event)) =
+                        (weak.upgrade(), event.dyn_ref::<DragEvent>())
+                    {
+                        handler(&Tree(inner), event);
+                    }
+                },
+            )?);
+        }
+        Ok(())
+    }
+
+    fn on_drag_start(&self, event: &DragEvent) {
+        let Some(target) = event
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+        else {
+            return;
+        };
+        let grabbed = self
+            .0
+            .nodes
+            .borrow()
+            .iter()
+            .find(|node| node.row.contains(Some(&target)))
+            .map(|node| (node.path.clone(), node.row.clone()));
+        let Some((path, row)) = grabbed.filter(|_| self.0.drag.can_drag()) else {
+            return;
+        };
+        // 行の中のコントロール (入力欄の文字など) から始まったドラッグは、そのもの。
+        if control_was_targeted(&row, event) {
+            return;
+        }
+        let Some(transfer) = event.data_transfer() else {
+            return;
+        };
+        let items = TreeDragging::grabbed(&self.0.items.borrow(), &self.0.selected.borrow(), &path);
+        match self.0.drag.begin(items) {
+            Some(data) => fill_row_drag(&transfer, self.0.id, data.as_ref()),
+            // この項目は運べない。
+            None => event.prevent_default(),
+        }
+    }
+
+    /// Where a drop at the event's place would land and what it would do. `None` if it
+    /// cannot be dropped there.
+    fn drop_at(&self, event: &DragEvent) -> Option<(TreeDropSpot, TreeDropAction)> {
+        if event.default_prevented() || !carries_rows(event) {
+            return None;
+        }
+        let spots = {
+            let (row, fraction, level) = self.place_of(event);
+            tree_drop_spots(
+                &self.0.items.borrow(),
+                &self.0.shown.borrow(),
+                row,
+                fraction,
+                level,
+            )
+        };
+        let proposals = self.0.drag.proposals(&self.0.items.borrow(), spots);
+        self.0.drag.choose(proposals)
+    }
+
+    /// The row under the pointer, how far down it the pointer is (0 to 1), and how deep
+    /// it is indented.
+    fn place_of(&self, event: &DragEvent) -> (Option<usize>, f64, usize) {
+        let root = self.0.root.get_bounding_client_rect();
+        let x = f64::from(event.client_x());
+        let start = match crate::is_rtl() {
+            true => root.right() - x,
+            false => x - root.left(),
+        };
+        // 深さ n の文字は、字下げ n - 1 段と開閉の印の後ろから始まる。
+        let start = start + f64::from(self.0.root.scroll_left().abs());
+        let level = ((start - 4.0) / INDENT).max(1.0) as usize;
+        let y = f64::from(event.client_y());
+        let first = self.0.window.get().start;
+        let nodes = self.0.nodes.borrow();
+        for (offset, node) in nodes.iter().enumerate() {
+            let rect = node.row.get_bounding_client_rect();
+            if y < rect.bottom() {
+                let fraction = (y - rect.top()) / rect.height().max(1.0);
+                return (Some(first + offset), fraction, level);
+            }
+        }
+        (None, 0.0, level)
+    }
+
+    fn on_drag_over(&self, event: &DragEvent) {
+        self.rest_on(self.branch_under(event));
+        let drop = self.drop_at(event);
+        if drop.is_some() {
+            take_row_drag(event);
+        }
+        self.show_drop_marker(drop.map(|(spot, _)| spot.mark));
+    }
+
+    fn on_dropped(&self, event: &DragEvent) {
+        let drop = self.drop_at(event);
+        self.leave_drag();
+        let Some((spot, action)) = drop else {
+            return;
+        };
+        take_row_drag(event);
+        finish_active_drag();
+        match action {
+            TreeDropAction::Move(moved) => self.apply_move(&moved, true),
+            TreeDropAction::Data(data) => {
+                self.0.drag.rows.target.deliver(&data, &spot.position);
+            }
+        }
+    }
+
+    /// The drag is not over the tree any more.
+    fn leave_drag(&self) {
+        self.show_drop_marker(None);
+        self.rest_on(None);
+    }
+
+    /// The collapsed branch under the pointer, if the drag is one the tree may take.
+    fn branch_under(&self, event: &DragEvent) -> Option<Vec<usize>> {
+        if !carries_rows(event) || !self.0.drag.takes_part() {
+            return None;
+        }
+        let row = self.place_of(event).0?;
+        let path = self.0.shown.borrow().path(row)?.to_vec();
+        let branch =
+            TreeItem::at(&self.0.items.borrow(), &path).is_some_and(|item| !item.is_leaf());
+        (branch && !self.is_expanded(&path)).then_some(path)
+    }
+
+    /// Expands `path` once the drag has rested on it long enough.
+    fn rest_on(&self, path: Option<Vec<usize>>) {
+        if self.0.hover.borrow().as_ref().map(|hover| &hover.path) == path.as_ref() {
+            return;
+        }
+        let next = path.and_then(|path| {
+            let weak = Rc::downgrade(&self.0);
+            let branch = path.clone();
+            let callback = Closure::<dyn FnMut()>::new(move || {
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                // 呼ばれている `Closure` は捨てずに、次に別の項目へ移るまで持っておく。
+                Tree(inner).toggle(&branch, true);
+            });
+            let timeout = web_sys::window()?
+                .set_timeout_with_callback_and_timeout_and_arguments_0(
+                    callback.as_ref().unchecked_ref(),
+                    i32::try_from(DRAG_EXPAND_DELAY.as_millis()).unwrap_or(i32::MAX),
+                )
+                .ok()?;
+            Some(Hover {
+                path,
+                timeout,
+                _callback: callback,
+            })
+        });
+        let previous = self.0.hover.replace(next);
+        drop(previous);
+    }
+
+    /// Draws where a drop lands: a line between rows, indented as deep as the items will
+    /// be, or a frame around the row that receives them.
+    ///
+    /// No DOM element marks a place in a tree, so this is drawn here in the system's
+    /// highlight color, as in `List`.
+    fn show_drop_marker(&self, mark: Option<TreeDropMark>) {
+        let place = mark.and_then(|mark| {
+            let nodes = self.0.nodes.borrow();
+            let first = self.0.window.get().start;
+            let row = |row: usize| nodes.get(row.checked_sub(first)?);
+            Some(match mark {
+                TreeDropMark::Row(index) => {
+                    let item = &row(index)?.item;
+                    (item.offset_top(), item.offset_height(), 1)
+                }
+                TreeDropMark::Line { gap, level } => {
+                    let top = match row(gap) {
+                        Some(node) => node.item.offset_top(),
+                        None => nodes.last().map_or(0, |node| {
+                            node.item.offset_top() + node.item.offset_height() - 2
+                        }),
+                    };
+                    (top, 0, level)
+                }
+            })
+        });
+        let Some((top, height, level)) = place else {
+            if let Some(marker) = self.0.drop_marker.take() {
+                marker.remove();
+            }
+            return;
+        };
+        let existing = self.0.drop_marker.borrow().clone();
+        let Some(marker) = existing.or_else(|| {
+            let marker: HtmlElement = create(&self.0.document, "li").ok()?.unchecked_into();
+            let _ = marker.set_attribute("role", "presentation");
+            let _ = marker.set_attribute("aria-hidden", "true");
+            style(&marker, "list-style", "none");
+            style(&marker, "position", "absolute");
+            style(&marker, "box-sizing", "border-box");
+            style(&marker, "inset-inline-end", "0");
+            // 印の上へ来たポインターも、下の行を指しているものとして扱う。
+            style(&marker, "pointer-events", "none");
+            let _ = self.0.root.append_child(&marker);
+            self.0.drop_marker.replace(Some(marker.clone()));
+            Some(marker)
+        }) else {
+            return;
+        };
+        // 高さが無ければ、上の線だけが見える。
+        style(&marker, "border", "0 solid Highlight");
+        let width = if height == 0 { "2px 0 0" } else { "2px" };
+        style(&marker, "border-width", width);
+        style(&marker, "top", &format!("{top}px"));
+        style(&marker, "height", &format!("{}px", height.max(2)));
+        let start = 4.0 + INDENT * (level - 1) as f64;
+        let start = if height == 0 { start } else { 0.0 };
+        style(&marker, "inset-inline-start", &format!("{start}px"));
     }
 
     // --------------------------------------------------------- 操作の受け口
