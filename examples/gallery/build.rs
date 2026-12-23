@@ -1,13 +1,32 @@
-//! `self-contained` フィーチャーのとき、同梱する Windows App SDK ランタイムの
-//! マニフェストを exe に埋め込む。
+//! Windows の exe にアイコンを埋め込む。`self-contained` フィーチャーのときは、
+//! 同梱する Windows App SDK ランタイムのマニフェストも埋め込む。
 //!
-//! 埋め込まなくても Windows 10 1903 以降では動く。OS が reg-free WinRT を
+//! アイコンは、エクスプローラーとタスクマネージャーが exe から読む分。起動中の
+//! 窓の分は `Settings::icon` が渡す (docs/distribution/app-icon.md)。
+//!
+//! マニフェストは、埋め込まなくても Windows 10 1903 以降では動く。OS が reg-free WinRT を
 //! 持たない 1809 では、Windows App SDK が exe に埋め込まれたマニフェストしか
 //! 読まないので要る。naui を使うアプリが同じことをするときの見本も兼ねる
 //! (docs/windows-self-contained.md の「マニフェストを exe に埋め込む」)。
 
+/// packaging/icon.png から作ったもの。絵を変えたら作り直す。
+const ICON: &str = "packaging/windows/icon.ico";
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed={ICON}");
+
+    // Windows の上で Web などへ向けてビルドするときは埋め込まない。
+    #[cfg(windows)]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        winresource::WindowsResource::new()
+            .set_icon(ICON)
+            // タスクマネージャーなどは、この説明をアプリの名前として出す。
+            .set("FileDescription", "naui UI gallery")
+            .set("ProductName", "naui UI gallery")
+            .compile_for("gallery")
+            .expect("embed the icon");
+    }
 
     let windows_msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");

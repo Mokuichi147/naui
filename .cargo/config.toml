@@ -1,3 +1,15 @@
+# `cargo run` と同じだが、macOS ではアイコンのあるアプリを .app に包んで起動する。
+# 裸の実行ファイルでは、アクティビティモニタや Mission Control にアイコンが出ない。
+# 既定のランナーにしないのは、`cargo test` まで通るため。リポジトリの直下で使う。
+#
+#   cargo app -p gallery
+[alias]
+app = [
+    "run",
+    "--config",
+    "target.'cfg(target_os = \"macos\")'.runner = 'tools/macos-app-runner.sh'",
+]
+
 # wasm のテストは実ブラウザの上で走らせる。
 #
 # `crates/naui-web/tests/dom.rs` は DOM の実コントロールを作って操作するため、

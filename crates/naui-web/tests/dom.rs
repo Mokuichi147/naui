@@ -2089,6 +2089,58 @@ fn stack_padding_insets_its_children() {
     });
 }
 
+/// `Settings::icon` becomes the page's `<link rel="icon">`, unless the page has one.
+#[wasm_bindgen_test]
+fn app_icon_becomes_the_page_icon() {
+    let document = web_sys::window()
+        .and_then(|w| w.document())
+        .expect("document");
+    let icons = || {
+        document
+            .query_selector_all("link[rel~='icon']")
+            .expect("link")
+    };
+    let icon = |value: u8| {
+        let png = naui_core::media::encode_png(2, 2, &[value; 2 * 2 * 4]).expect("PNG");
+        naui_core::AppIcon::from_png(&png).expect("アイコン")
+    };
+    assert_eq!(icons().length(), 0, "テストのページはアイコンを持たない");
+
+    // ページのアイコンには触れない。rel は大文字でも書ける。
+    let own = document.create_element("link").expect("link");
+    own.set_attribute("rel", "Shortcut Icon").expect("rel");
+    own.set_attribute("href", "data:,own").expect("href");
+    document
+        .head()
+        .expect("head")
+        .append_child(&own)
+        .expect("置く");
+    naui_web::apply_icon(&icon(1));
+    let kept = own.get_attribute("href");
+    let added = document
+        .query_selector("link[data-naui-app-icon]")
+        .expect("link");
+    own.remove();
+    assert_eq!(kept.as_deref(), Some("data:,own"));
+    assert!(added.is_none());
+
+    naui_web::apply_icon(&icon(200));
+    let link = document
+        .query_selector("link[rel~='icon']")
+        .expect("link")
+        .expect("アイコンが付く");
+    let href = link.get_attribute("href").expect("href");
+    // もう一度渡すと、増やさずに差し替える。
+    naui_web::apply_icon(&icon(100));
+    let (count, replaced) = (icons().length(), link.get_attribute("href"));
+    link.remove();
+    assert_eq!(link.get_attribute("type").as_deref(), Some("image/png"));
+    // PNG の先頭 6 バイトの base64。
+    assert!(href.starts_with("data:image/png;base64,iVBORw0K"), "{href}");
+    assert_eq!(count, 1);
+    assert_ne!(replaced, Some(href));
+}
+
 /// The app's language becomes `lang` on `<html>`, which decides the glyphs and the
 /// screen reader's voice for the whole page.
 #[wasm_bindgen_test]

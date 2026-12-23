@@ -278,6 +278,10 @@ impl Dialog {
         let alert = NSAlert::new(self.0.mtm);
         alert.setMessageText(&NSString::from_str(&self.0.title.borrow()));
         alert.setInformativeText(&NSString::from_str(&self.0.message.borrow()));
+        if let Some(icon) = crate::app_icon::current() {
+            // SAFETY: メインスレッドから、アプリのアイコンの画像を渡すだけ。
+            unsafe { alert.setIcon(Some(&icon)) };
+        }
 
         // 渡したあとにアプリが別の親へ移した中身は、そこから取り返さない。
         // 取るのは、どこにもないときと、前に組み立てた alert の中にあるときだけ。

@@ -11,7 +11,8 @@ distribution method.
 This page lists, for each distribution method, whether notifications work, what
 the app has to provide, and what naui does when the condition is not met. For
 opening files and URLs, and for single-instance behavior, see
-[Opening files and URLs](opening-files-and-urls.md).
+[Opening files and URLs](opening-files-and-urls.md); for the icon, see
+[The app icon](app-icon.md).
 
 These are not [`Toast`](../widgets.md)s. A toast is drawn inside a window for
 something the user is looking at; a desktop notification reaches the user while
@@ -22,7 +23,7 @@ notifications", which is why naui names them after the desktop.
 
 | Distribution method | Notifications | What the app provides | When the condition is not met |
 | --- | --- | --- | --- |
-| macOS, `cargo run` (a bare executable) | No | — | Every method passes `Err` ("not running from an app bundle"); nothing is touched |
+| macOS, `cargo run` (a bare executable; one [wrapped in an `.app`](app-icon.md#cargo-run-in-an-app) counts as an `.app`) | No | — | Every method passes `Err` ("not running from an app bundle"); nothing is touched |
 | macOS, `.app` | Yes, once the user allows them | `CFBundleIdentifier` in `Info.plist`; a code signature | A `.app` in a temporary folder (`/tmp`) is refused: `Err` from `request_permission` and `send` |
 | Linux, `cargo run` on GNOME | No | — | Dropped by GNOME Shell without a word; `send` passes `Ok` |
 | Linux, `cargo run` on KDE and others | Yes | — | — |
@@ -167,8 +168,9 @@ HKEY_CURRENT_USER\Software\Classes\CLSID\{CLSID}\LocalServer32
 - Changing `Settings::app_id` makes Windows treat the app as a new one (a new
   entry in Settings > System > Notifications).
 - `Register(displayName, iconUri)` refuses to register without an icon file, and
-  naui has no setting for the icon, so naui uses `Register()` and then writes
-  `DisplayName` itself.
+  naui has the app's icon (`Settings::icon`) only in memory, so naui uses
+  `Register()` and then writes `DisplayName` itself. Notifications show a generic
+  icon.
 - Setting the process's AppUserModelID can also change how the taskbar groups
   the app's windows (by `Settings::app_id` instead of the exe's path).
 
