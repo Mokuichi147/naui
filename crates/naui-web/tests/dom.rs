@@ -14060,12 +14060,15 @@ async fn window_stays_active_while_an_iframe_has_the_focus() {
         window.close();
         return;
     }
-    next_frames().await;
     let seen = Rc::new(RefCell::new(Vec::new()));
     window.on_active_change({
         let seen = seen.clone();
         move |active| seen.borrow_mut().push(active)
     });
+    // 作ったときの通知は、混んだブラウザでは数フレーム遅れる。届いてから始める。
+    frames_until(|| !seen.borrow().is_empty()).await;
+    assert_eq!(*seen.borrow(), [true]);
+    seen.borrow_mut().clear();
     let blurred = Rc::new(Cell::new(false));
     let on_blur = wasm_bindgen::closure::Closure::<dyn FnMut()>::new({
         let blurred = blurred.clone();
