@@ -8,11 +8,11 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use naui_core::{Orientation, Result};
+use naui_core::{Orientation, Result, TextColor};
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, HtmlElement, HtmlInputElement};
 
-use crate::widgets::{create, impl_widget, Listener, SelectionHandler, Widget};
+use crate::widgets::{create, impl_widget, set_or_clear, Listener, SelectionHandler, Widget};
 
 thread_local! {
     /// A counter for creating a unique `name` per group.
@@ -34,6 +34,8 @@ struct RadioGroupInner {
     /// The `name` shared by the radios. The browser uses it to make them exclusive.
     name: String,
     inputs: RefCell<Vec<HtmlInputElement>>,
+    /// The text of each option, in the same order as the inputs.
+    captions: RefCell<Vec<HtmlElement>>,
     /// The `change` subscriptions, in the same order as the inputs. Dropping them also
     /// unsubscribes.
     listeners: RefCell<Vec<Listener>>,
@@ -41,6 +43,8 @@ struct RadioGroupInner {
     /// The setting from [`set_enabled`](RadioGroup::set_enabled). Remembered so the
     /// inputs recreated by `set_items` get the same state.
     enabled: Cell<bool>,
+    /// The setting from [`set_color`](RadioGroup::set_color), remembered likewise.
+    color: Cell<TextColor>,
     /// `on_file_drop`.
     file_drop: crate::file_drop::FileDrop,
 }
@@ -69,9 +73,11 @@ impl RadioGroup {
             document: document.clone(),
             name: next_group_name(),
             inputs: RefCell::new(Vec::new()),
+            captions: RefCell::new(Vec::new()),
             listeners: RefCell::new(Vec::new()),
             on_select: SelectionHandler::default(),
             enabled: Cell::new(true),
+            color: Cell::new(TextColor::default()),
             file_drop: Default::default(),
         })))
     }
@@ -87,9 +93,10 @@ impl RadioGroup {
 
         let enabled = self.0.enabled.get();
         let mut inputs = Vec::with_capacity(items.len());
+        let mut captions = Vec::with_capacity(items.len());
         let mut listeners = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
-            let Ok(input) = self.build_item(item.as_ref(), enabled) else {
+            let Ok((input, caption)) = self.build_item(item.as_ref(), enabled) else {
                 continue;
             };
             let listener = Listener::attach(input.as_ref(), "change", {
@@ -105,8 +112,10 @@ impl RadioGroup {
                 listeners.push(listener);
             }
             inputs.push(input);
+            captions.push(caption);
         }
         *self.0.inputs.borrow_mut() = inputs;
+        *self.0.captions.borrow_mut() = captions;
         *self.0.listeners.borrow_mut() = listeners;
     }
 
@@ -163,6 +172,17 @@ impl RadioGroup {
         );
     }
 
+    /// The color role of the options' text. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the circles. The colors are those of
+    /// [`Label::set_color`](crate::Label::set_color).
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        for caption in self.0.captions.borrow().iter() {
+            set_or_clear(caption, "color", color.css_color());
+        }
+    }
+
     pub fn set_enabled(&self, enabled: bool) {
         self.0.enabled.set(enabled);
         for input in self.0.inputs.borrow().iter() {
@@ -176,16 +196,17 @@ impl RadioGroup {
         self.0.on_select.set(f);
     }
 
-    /// Builds one `<label><input type="radio">text</label>` and adds it.
-    fn build_item(&self, text: &str, enabled: bool) -> Result<HtmlInputElement> {
+    /// Builds one `<label><input type="radio"><span>text</span></label>` and adds it.
+    fn build_item(&self, text: &str, enabled: bool) -> Result<(HtmlInputElement, HtmlElement)> {
         let label: HtmlElement = create(&self.0.document, "label")?.unchecked_into();
         let input: HtmlInputElement = create(&self.0.document, "input")?.unchecked_into();
         input.set_type("radio");
         input.set_name(&self.0.name);
         input.set_checked(false);
         input.set_disabled(!enabled);
-        let caption = create(&self.0.document, "span")?;
+        let caption: HtmlElement = create(&self.0.document, "span")?.unchecked_into();
         caption.set_text_content(Some(text));
+        set_or_clear(&caption, "color", self.0.color.get().css_color());
         let style = label.style();
         let _ = style.set_property("display", "inline-flex");
         let _ = style.set_property("align-items", "center");
@@ -200,6 +221,6 @@ impl RadioGroup {
             .element
             .append_child(&label)
             .map_err(|e| crate::to_error("build the radio group", e))?;
-        Ok(input)
+        Ok((input, caption))
     }
 }

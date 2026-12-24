@@ -562,7 +562,7 @@ fn nest(parent: &Element, child: Element) -> Result<Element> {
 
 /// Writes a CSS property, or with `None`, removes it to return to the browser's
 /// default.
-fn set_or_clear(element: &HtmlElement, property: &str, value: Option<&str>) {
+pub(crate) fn set_or_clear(element: &HtmlElement, property: &str, value: Option<&str>) {
     let style = element.style();
     match value {
         Some(value) => {
@@ -701,9 +701,10 @@ pub(crate) fn click_check(input: &HtmlInputElement) {
 // --------------------------------------------------------------- Checkbox
 
 struct CheckboxInner {
-    /// `<label><input type="checkbox">text</label>`
+    /// `<label><input type="checkbox"><span>text</span></label>`
     element: HtmlElement,
     input: HtmlInputElement,
+    text: HtmlElement,
     listener: RefCell<Option<Listener>>,
     /// `on_file_drop`.
     file_drop: crate::file_drop::FileDrop,
@@ -719,7 +720,7 @@ impl Checkbox {
         let element: HtmlElement = create(doc, "label")?.unchecked_into();
         let input: HtmlInputElement = create(doc, "input")?.unchecked_into();
         input.set_type("checkbox");
-        let text = create(doc, "span")?;
+        let text: HtmlElement = create(doc, "span")?.unchecked_into();
         text.set_text_content(Some(label));
         element
             .append_child(&input)
@@ -736,6 +737,7 @@ impl Checkbox {
         Ok(Self(Rc::new(CheckboxInner {
             element,
             input,
+            text,
             listener: RefCell::new(None),
             file_drop: Default::default(),
         })))
@@ -747,6 +749,14 @@ impl Checkbox {
 
     pub fn set_checked(&self, checked: bool) {
         self.0.input.set_checked(checked);
+    }
+
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the box. The colors are those of
+    /// [`Label::set_color`].
+    pub fn set_color(&self, color: TextColor) {
+        set_or_clear(&self.0.text, "color", color.css_color());
     }
 
     pub fn set_enabled(&self, enabled: bool) {

@@ -1,5 +1,5 @@
 use crate::sys;
-use naui_core::Orientation;
+use naui_core::{Orientation, TextColor};
 
 /// A radio group that lays out options and lets the user choose exactly one.
 ///
@@ -57,6 +57,15 @@ impl RadioGroup {
     #[inline]
     pub fn set_orientation(&self, orientation: Orientation) {
         self.0.set_orientation(orientation)
+    }
+
+    /// The color role of the options' text. The default is [`TextColor::Default`].
+    ///
+    /// The colors are those of [`Label::set_color`](crate::Label::set_color). Only the
+    /// text takes the color, not the circles. Options set later get it too.
+    #[inline]
+    pub fn set_color(&self, color: TextColor) {
+        self.0.set_color(color)
     }
 
     #[inline]

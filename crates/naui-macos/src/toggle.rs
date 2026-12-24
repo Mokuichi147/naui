@@ -6,20 +6,22 @@
 //! The label takes the leftover width and the switch keeps its own size (the same
 //! treatment as `NumberInput`'s up/down buttons).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use objc2::rc::Retained;
 use objc2::{sel, MainThreadMarker, Message};
 use objc2_app_kit::{
-    NSControlStateValueOff, NSControlStateValueOn, NSLayoutAttribute,
+    NSColor, NSControlStateValueOff, NSControlStateValueOn, NSLayoutAttribute,
     NSLayoutConstraintOrientation, NSLayoutPriority, NSStackView, NSStackViewDistribution,
     NSSwitch, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::NSString;
 
+use naui_core::TextColor;
+
 use crate::trampoline::{ActionTarget, ValueHandler};
-use crate::widgets::{impl_widget, Widget};
+use crate::widgets::{impl_widget, label_color, Widget};
 
 /// The gap between the switch and the label.
 const SPACING: f64 = 8.0;
@@ -31,6 +33,7 @@ struct ToggleInner {
     native: Retained<NSStackView>,
     switch: Retained<NSSwitch>,
     label: Retained<NSTextField>,
+    color: Cell<TextColor>,
     handler: ValueHandler<bool>,
     /// AppKit targets are weak references, so they are kept alive here.
     target: RefCell<Option<Retained<ActionTarget>>>,
@@ -63,6 +66,7 @@ impl Toggle {
             native,
             switch,
             label,
+            color: Cell::new(TextColor::default()),
             handler: ValueHandler::default(),
             target: RefCell::new(None),
         }));
@@ -108,6 +112,27 @@ impl Toggle {
         // 文字も操作できないように見せる (`NSTextField` のラベルは
         // enabled を持つが、押しても何も起きないので見た目だけ)。
         self.0.label.setEnabled(enabled);
+        self.apply_color();
+    }
+
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the switch. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        self.apply_color();
+    }
+
+    /// A disabled field dims only the default color, so a role's color is replaced
+    /// while disabled.
+    fn apply_color(&self) {
+        let color = match self.0.color.get() {
+            TextColor::Default => label_color(TextColor::Default),
+            _ if !self.0.switch.isEnabled() => NSColor::disabledControlTextColor(),
+            role => label_color(role),
+        };
+        self.0.label.setTextColor(Some(&color));
     }
 
     /// Called with the new state every time the user switches it.

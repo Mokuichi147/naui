@@ -6,13 +6,13 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use naui_core::{Align, Orientation};
+use naui_core::{Align, Orientation, TextColor};
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, Message};
 use objc2_core_foundation::CGSize;
 use objc2_ui_kit::{UIButton, UIControlEvents, UIView};
 
-use crate::button::{bare_configuration, configured_button, set_symbol};
+use crate::button::{bare_configuration, configured_button, set_symbol, set_text_color};
 use crate::layout::{self, Flow, RetainView, Stack};
 use crate::trampoline::{ActionTarget, ValueHandler};
 use crate::widgets::{impl_widget, Widget};
@@ -62,6 +62,8 @@ struct RadioGroupInner {
     /// The setting from [`set_enabled`](RadioGroup::set_enabled). Remembered so the
     /// buttons recreated by `set_items` get the same state.
     enabled: Cell<bool>,
+    /// The setting from [`set_color`](RadioGroup::set_color), remembered likewise.
+    color: Cell<TextColor>,
 }
 
 /// A radio group that lays out options and lets the user choose exactly one
@@ -85,6 +87,7 @@ impl RadioGroup {
             selected: Cell::new(None),
             handler: ValueHandler::default(),
             enabled: Cell::new(true),
+            color: Cell::new(TextColor::default()),
         }));
         this.0.flow.set_spacing(20.0, 0.0);
         this.0.stack.set_align(Align::Start);
@@ -116,6 +119,7 @@ impl RadioGroup {
                 let configuration = bare_configuration(mtm, item.as_ref(), "circle");
                 let button = configured_button(mtm, &configuration);
                 button.setEnabled(self.0.enabled.get());
+                set_text_color(&button, self.0.color.get());
                 show_circle(&button, false);
                 let weak = Rc::downgrade(&self.0);
                 let target =
@@ -190,6 +194,17 @@ impl RadioGroup {
         }
         if !inner.orientation.get().is_vertical() {
             inner.stack.append(&inner.flow);
+        }
+    }
+
+    /// The color role of the options' text. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the circles. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        for (button, _) in self.0.buttons.borrow().iter() {
+            set_text_color(button, color);
         }
     }
 

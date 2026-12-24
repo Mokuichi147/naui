@@ -399,14 +399,30 @@ impl Label {
     /// The theme owns the colors themselves (`.accent` is the desktop's accent color).
     /// The theme also follows light / dark switching.
     pub fn set_color(&self, color: TextColor) {
-        for candidate in TextColor::ALL {
-            if let Some(class) = candidate.style_class() {
-                self.0.native.remove_css_class(class);
-            }
+        apply_text_color(&self.0.native, color);
+    }
+}
+
+/// Gives a text widget the style class of a color role, in place of the previous one.
+///
+/// The widget must be the text itself: a container would pass the color on to its
+/// content, and `.dim-label` would fade all of it.
+pub(crate) fn apply_text_color(text: &impl IsA<gtk::Widget>, color: TextColor) {
+    for candidate in TextColor::ALL {
+        if let Some(class) = candidate.style_class() {
+            text.remove_css_class(class);
         }
-        if let Some(class) = color.style_class() {
-            self.0.native.add_css_class(class);
-        }
+    }
+    if let Some(class) = color.style_class() {
+        text.add_css_class(class);
+    }
+}
+
+/// Gives the label of a check or radio button a color role, leaving the indicator.
+pub(crate) fn apply_check_color(button: &gtk::CheckButton, color: TextColor) {
+    // `with_label` のラベルを返す口は無いので、印の次に並ぶ子から取る。
+    if let Some(label) = button.last_child().and_downcast::<gtk::Label>() {
+        apply_text_color(&label, color);
     }
 }
 
@@ -624,6 +640,13 @@ pub struct Checkbox(Rc<CheckboxInner>);
 impl_widget!(Checkbox);
 
 impl Checkbox {
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the box.
+    pub fn set_color(&self, color: TextColor) {
+        apply_check_color(&self.0.native, color);
+    }
+
     pub(crate) fn new(label: &str) -> Self {
         let native = gtk::CheckButton::with_label(label);
         crate::indicator::watch(&native);

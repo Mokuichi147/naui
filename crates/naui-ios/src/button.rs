@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use naui_core::{ButtonRole, ToolbarIcon};
+use naui_core::{ButtonRole, TextColor, ToolbarIcon};
 use objc2::rc::Retained;
 use objc2::MainThreadMarker;
 use objc2_foundation::NSString;
@@ -15,7 +15,7 @@ use objc2_ui_kit::{
 };
 
 use crate::interaction;
-use crate::label::Label;
+use crate::label::{text_color, Label};
 use crate::layout::{self, Container};
 use crate::row::Row;
 use crate::trampoline::{ActionTarget, EventHandler, ValueHandler};
@@ -174,6 +174,13 @@ pub(crate) fn bare_configuration(
     configuration
 }
 
+/// Writes the text of a button made from [`bare_configuration`] in a color role.
+pub(crate) fn set_text_color(button: &UIButton, color: TextColor) {
+    configure(button, |configuration| {
+        configuration.setBaseForegroundColor(Some(&text_color(color)));
+    });
+}
+
 /// Shows `symbol` on a button made from [`bare_configuration`], tinted when `on`, and
 /// tells screen readers whether it is on.
 pub(crate) fn set_symbol(button: &UIButton, symbol: &str, on: bool) {
@@ -274,6 +281,14 @@ impl Checkbox {
         set_symbol(&self.0.native, symbol, checked);
     }
 
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the box. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        set_text_color(&self.0.native, color);
+    }
+
     pub fn set_enabled(&self, enabled: bool) {
         self.0.native.setEnabled(enabled);
         self.apply();
@@ -298,6 +313,7 @@ struct ToggleInner {
     _row: Row,
     switch: Retained<UISwitch>,
     label: Label,
+    color: Cell<TextColor>,
     handler: Rc<ValueHandler<bool>>,
     _target: Retained<ActionTarget>,
 }
@@ -335,6 +351,7 @@ impl Toggle {
             _row: row,
             switch,
             label,
+            color: Cell::new(TextColor::default()),
             handler,
             _target: target,
         }))
@@ -353,10 +370,23 @@ impl Toggle {
 
     pub fn set_enabled(&self, enabled: bool) {
         self.0.switch.setEnabled(enabled);
-        self.0.label.set_color(if enabled {
-            naui_core::TextColor::Default
+        self.apply_color();
+    }
+
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the switch. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        self.apply_color();
+    }
+
+    fn apply_color(&self) {
+        self.0.label.set_color(if self.0.switch.isEnabled() {
+            self.0.color.get()
         } else {
-            naui_core::TextColor::Secondary
+            TextColor::Secondary
         });
     }
 

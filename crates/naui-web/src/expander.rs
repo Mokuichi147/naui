@@ -7,18 +7,20 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use naui_core::Result;
+use naui_core::{Result, TextColor};
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, HtmlDetailsElement, HtmlElement};
 
 use crate::layout::{apply_child_layout, ParentLayout};
 use crate::to_error;
-use crate::widgets::{create, impl_widget, Listener, ValueHandler, Widget};
+use crate::widgets::{create, impl_widget, set_or_clear, Listener, ValueHandler, Widget};
 
 struct ExpanderInner {
-    /// `<details><summary>heading</summary>content</details>`
+    /// `<details><summary><span>heading</span></summary>content</details>`
     element: HtmlDetailsElement,
     summary: HtmlElement,
+    /// The text apart from the triangle, which takes the color of the `<summary>`.
+    text: HtmlElement,
     /// Holds the content's handle, keeping it alive along with its callbacks.
     child: RefCell<Option<Box<dyn Widget>>>,
     /// The expanded state naui knows. Tells whether a `toggle` is a user action.
@@ -41,7 +43,11 @@ impl Expander {
     pub(crate) fn new(doc: &Document, text: &str) -> Result<Self> {
         let element: HtmlDetailsElement = create(doc, "details")?.unchecked_into();
         let summary: HtmlElement = create(doc, "summary")?.unchecked_into();
-        summary.set_text_content(Some(text));
+        let label: HtmlElement = create(doc, "span")?.unchecked_into();
+        label.set_text_content(Some(text));
+        summary
+            .append_child(&label)
+            .map_err(|e| to_error("build the expander", e))?;
         element
             .append_child(&summary)
             .map_err(|e| to_error("build the expander", e))?;
@@ -51,6 +57,7 @@ impl Expander {
         let this = Self(Rc::new(ExpanderInner {
             element,
             summary,
+            text: label,
             child: RefCell::new(None),
             state: Rc::new(Cell::new(false)),
             handler: Rc::new(ValueHandler::default()),
@@ -79,11 +86,19 @@ impl Expander {
 
     /// The heading text.
     pub fn text(&self) -> String {
-        self.0.summary.text_content().unwrap_or_default()
+        self.0.text.text_content().unwrap_or_default()
     }
 
     pub fn set_text(&self, text: &str) {
-        self.0.summary.set_text_content(Some(text));
+        self.0.text.set_text_content(Some(text));
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the triangle. The colors are those of
+    /// [`Label::set_color`](crate::Label::set_color).
+    pub fn set_color(&self, color: TextColor) {
+        set_or_clear(&self.0.text, "color", color.css_color());
     }
 
     /// Whether it is expanded.

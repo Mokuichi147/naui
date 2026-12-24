@@ -1,6 +1,6 @@
 use crate::sys;
 use crate::AsWidget;
-use naui_core::Padding;
+use naui_core::{Padding, TextColor};
 
 /// A thin line that divides controls (`GtkSeparator`).
 ///
@@ -33,6 +33,16 @@ impl Group {
     #[inline]
     pub fn set_text(&self, text: &str) {
         self.0.set_text(text)
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// The colors are those of [`Label::set_color`](crate::Label::set_color). Only the
+    /// heading takes the color, not the content. The default is the platform's own
+    /// color for such a heading, which is dimmed on iOS.
+    #[inline]
+    pub fn set_color(&self, color: TextColor) {
+        self.0.set_color(color)
     }
 
     /// The space between the frame and the content. The default is

@@ -5,19 +5,21 @@
 //! collapsed, GTK4 removes the content from its internal box (keeping a reference),
 //! so no space is left either.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
+use naui_core::TextColor;
 
 use crate::bin::SizeBin;
 use crate::callback::Notifier;
-use crate::widgets::{impl_widget, without_signal, Widget};
+use crate::widgets::{apply_text_color, impl_widget, without_signal, Widget};
 
 struct ExpanderInner {
     native: gtk::Expander,
     bin: SizeBin,
+    color: Cell<TextColor>,
     /// Holds the content's handle, keeping it alive along with its callbacks.
     child: RefCell<Option<Box<dyn Widget>>>,
     on_toggle: Notifier<bool>,
@@ -37,6 +39,7 @@ impl Expander {
         let inner = Rc::new(ExpanderInner {
             native,
             bin,
+            color: Cell::new(TextColor::default()),
             child: RefCell::new(None),
             on_toggle: Notifier::default(),
             handler: RefCell::new(None),
@@ -64,6 +67,22 @@ impl Expander {
 
     pub fn set_text(&self, text: &str) {
         self.0.native.set_label(Some(text));
+        // `set_label` はラベルの部品ごと作り直すので、色も付け直す。
+        self.apply_color();
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the triangle.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        self.apply_color();
+    }
+
+    fn apply_color(&self) {
+        if let Some(label) = self.0.native.label_widget() {
+            apply_text_color(&label, self.0.color.get());
+        }
     }
 
     /// Whether it is expanded.
