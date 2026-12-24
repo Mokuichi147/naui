@@ -25,6 +25,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
 use naui_core::{
@@ -233,6 +234,9 @@ impl ExpandHandler {
     }
 }
 
+/// How long AppKit may take to scroll to a row selected with a key (about 0.2 s).
+const KEY_SCROLL: Duration = Duration::from_millis(500);
+
 /// The mapping between paths and the objects passed to `NSOutlineView`.
 ///
 /// `NSOutlineView` remembers expansion state and selection assuming "the same item
@@ -337,6 +341,9 @@ struct SourceState {
     measured: RefCell<HashMap<Vec<usize>, f64>>,
     /// The rows whose new height AppKit has yet to be told.
     unsettled: RefCell<Vec<Vec<usize>>>,
+    /// The item the user last selected with a key, and when. AppKit is still scrolling to
+    /// it while the heights of the rows on the way are corrected.
+    followed: RefCell<Option<(Vec<usize>, Instant)>>,
     /// The mark on the cells this tree makes for widgets ([`crate::row_cell`]).
     owner: CellOwner,
 }
@@ -535,6 +542,7 @@ define_class!(
             let Ok(outline) = object.downcast::<NSOutlineView>() else {
                 return;
             };
+            self.follow_key(&outline);
             if self.take_native_selection(&outline) {
                 let first = state
                     .selection
@@ -646,7 +654,23 @@ impl TreeSource {
         });
     }
 
+    /// Remembers the item selected with a key, to finish the scroll that correcting
+    /// heights interrupts.
+    fn follow_key(&self, outline: &NSOutlineView) {
+        let state = self.ivars();
+        let event = NSApplication::sharedApplication(MainThreadMarker::from(self)).currentEvent();
+        let by_key = event.is_some_and(|event| event.r#type() == NSEventType::KeyDown);
+        let item = by_key
+            .then(|| outline.itemAtRow(outline.selectedRow()))
+            .flatten();
+        let path = item.and_then(|item| state.nodes.path(Some(&item)));
+        *state.followed.borrow_mut() = path.map(|path| (path, Instant::now()));
+    }
+
     /// Tells AppKit the heights waiting in [`SourceState::unsettled`].
+    ///
+    /// The rows the user sees stay where they are on screen: when a row scrolled in at
+    /// the top turns out taller, it grows upwards.
     fn settle_heights(&self, outline: &NSOutlineView) {
         let state = self.ivars();
         let rows = NSMutableIndexSet::new();
@@ -658,11 +682,54 @@ impl TreeSource {
         if rows.count() == 0 {
             return;
         }
+        // 高さの変わらない行のうち一番上のものを基準にする。全部変わるなら先頭の行。
+        let visible = outline.rowsInRect(outline.visibleRect());
+        let anchor = (visible.location..visible.end())
+            .find(|row| !rows.containsIndex(*row))
+            .or((visible.length > 0).then_some(visible.location));
+        let top = |row: usize| outline.rectOfRow(row as NSInteger).origin.y;
+        let before = anchor.map(top);
         // 見積もりとの差を直すだけなので、動かして見せない。
         NSAnimationContext::beginGrouping();
         NSAnimationContext::currentContext().setDuration(0.0);
         outline.noteHeightOfRowsWithIndexesChanged(&rows);
         NSAnimationContext::endGrouping();
+        let shift = anchor
+            .map(top)
+            .zip(before)
+            .map_or(0.0, |(now, was)| now - was);
+        if let Some(scroll) = outline.enclosingScrollView().filter(|_| shift != 0.0) {
+            let clip = scroll.contentView();
+            let origin = clip.bounds().origin;
+            clip.scrollToPoint(objc2_foundation::NSPoint::new(origin.x, origin.y + shift));
+            scroll.reflectScrolledClipView(&clip);
+        }
+        // 矢印キーのスクロールは AppKit が動かして見せていて、上で止めてしまう。行き先も
+        // 見積もりの高さで決めている。後からホイールで離れたときは引き戻さない。
+        let followed = state.followed.borrow().clone();
+        if let Some((path, _)) = followed.filter(|(_, at)| at.elapsed() < KEY_SCROLL) {
+            if let Some(row) = state.row_of(outline, &path) {
+                outline.scrollRowToVisible(row as NSInteger);
+            }
+        }
+    }
+
+    /// Scrolls until the whole row is visible. The rows around it may be built only
+    /// now, and their heights move it.
+    fn reveal(&self, outline: &NSOutlineView, path: &[usize]) {
+        let state = self.ivars();
+        // 並べるたびに新しい行が見えることがある。ふつうは 2 回で落ち着く。
+        for _ in 0..8 {
+            let Some(row) = state.row_of(outline, path) else {
+                return;
+            };
+            outline.scrollRowToVisible(row as NSInteger);
+            outline.layoutSubtreeIfNeeded();
+            if state.unsettled.borrow().is_empty() {
+                return;
+            }
+            self.settle_heights(outline);
+        }
     }
 
     /// The height of the row of an item made from a widget. `None` for text items.
@@ -1012,6 +1079,7 @@ impl Tree {
                 estimate: Cell::new(heights.single),
                 measured: RefCell::default(),
                 unsettled: RefCell::default(),
+                followed: RefCell::default(),
                 owner,
             },
         );
@@ -1232,9 +1300,7 @@ impl Tree {
         self.without_notifying(|this| {
             this.apply_expanded(&path[..path.len().saturating_sub(1)], true)
         });
-        if let Some(row) = self.0.source.ivars().row_of(&self.0.outline, path) {
-            self.0.outline.scrollRowToVisible(row as NSInteger);
-        }
+        self.0.source.reveal(&self.0.outline, path);
     }
 
     /// Selects one item without notifying.

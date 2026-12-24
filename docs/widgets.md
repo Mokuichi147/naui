@@ -531,7 +531,9 @@ collected in [Known limitations](known-limitations.md).
   them. The outline view asks for children, heights and cells only as it needs them, so
   a row's content is built when it asks for the cell and dropped with it. A row not built
   yet reports an estimated height, corrected with
-  `noteHeightOfRowsWithIndexesChanged:` once its content is known.
+  `noteHeightOfRowsWithIndexesChanged:` once its content is known. AppKit would then
+  push down the rows the user sees when one above them grows, so naui moves the scroll
+  position by the same amount.
 - **`Popover`**: `NSPopover` with `NSPopoverBehaviorTransient` (closes on a click
   outside or Esc). The content is placed with a 12 pt margin in the view of its
   `contentViewController`, and the popover's size follows that view's constraints,

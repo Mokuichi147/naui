@@ -418,6 +418,10 @@ fn main() {
             tree_corrects_the_height_of_a_built_row,
         ),
         (
+            "ツリーの行の高さを直しても、見えている行が動かない",
+            tree_keeps_its_place_while_heights_are_corrected,
+        ),
+        (
             "ツリーの行を組み立てる関数の中からツリーを操作できる",
             tree_builder_can_touch_the_tree,
         ),
@@ -15379,6 +15383,103 @@ fn tree_corrects_the_height_of_a_built_row(ui: &Ui) -> Result<()> {
         height(0)
     );
     assert_eq!(height(1), height(0), "組み立てていない行は見積もりのまま");
+    Ok(())
+}
+
+/// Rows whose height is corrected do not push the rows the user sees: going back up
+/// over rows never shown, each step moves the content by that step. An item scrolled to
+/// or selected with a key ends up wholly visible.
+fn tree_keeps_its_place_while_heights_are_corrected(ui: &Ui) -> Result<()> {
+    const STEP: f64 = 20.0;
+    let mtm = MainThreadMarker::new().expect("メインスレッド");
+    let app = NSApplication::sharedApplication(mtm);
+    let window = ui.window("高さの違う行", 300.0, 300.0)?;
+    let tree = ui.tree()?;
+    tree.set_sizing(Sizing::fill());
+    window.set_child(&tree);
+    // 1 行目は 1 段なので、見積もりはどの行よりも低い。
+    tree.set_row_builder(&TreeItem::list([""; 300]), {
+        let ui = ui.clone();
+        move |path| {
+            let content = ui.stack(Orientation::Vertical)?;
+            for _ in 0..[1, 3, 6, 2][path[0] % 4] {
+                content.append(&ui.label("行")?);
+            }
+            Ok(TreeRow::new(&content))
+        }
+    });
+    window.show();
+    let outline = tree.native_outline_view();
+    let clip = outline
+        .enclosingScrollView()
+        .expect("スクロールビュー")
+        .contentView();
+    let settle = || {
+        outline.layoutSubtreeIfNeeded();
+        pump(0.05);
+    };
+    let place = |row: usize| outline.rectOfRow(row as isize).origin.y - clip.bounds().origin.y;
+    let assert_shown = |row: usize, how: &str| {
+        let (top, height) = (place(row), outline.rectOfRow(row as isize).size.height);
+        let room = clip.bounds().size.height;
+        assert!(
+            top >= -0.5 && top + height <= room + 0.5,
+            "{how}: {row} 行目の全体が見えること ({top} + {height} / {room})"
+        );
+    };
+    settle();
+
+    tree.scroll_to_item(&[200]);
+    assert_shown(200, "scroll_to_item の直後");
+    settle();
+    assert_shown(200, "scroll_to_item が落ち着いたあと");
+
+    for step in 0..40 {
+        let rows = outline.rowsInRect(clip.bounds());
+        let watched = rows.location + rows.length / 2;
+        let before = place(watched);
+        let origin = clip.bounds().origin;
+        clip.scrollToPoint(NSPoint::new(origin.x, origin.y - STEP));
+        settle();
+        let moved = place(watched) - before;
+        assert!(
+            (moved - STEP).abs() < 1.0,
+            "{step} 回目: {STEP} だけ動くこと: {moved}"
+        );
+    }
+
+    // 見えている一番上の行から、矢印キーでまだ見せていない行へ上がる。
+    let mut row = outline.rowsInRect(clip.bounds()).location;
+    let rows = objc2_foundation::NSIndexSet::indexSetWithIndex(row);
+    outline.selectRowIndexes_byExtendingSelection(&rows, false);
+    let text = NSString::from_str("\u{F700}");
+    for _ in 0..8 {
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            NSEventModifierFlags::NumericPad | NSEventModifierFlags::Function,
+            0.0,
+            window.native_window().windowNumber(),
+            None,
+            &text,
+            &text,
+            false,
+            126,
+        )
+        .expect("キーイベント");
+        outline.keyDown(&make_current(&app, &event, NSEventMask::KeyDown));
+        row -= 1;
+        // AppKit は矢印キーのスクロールを動かして見せる。
+        for _ in 0..40 {
+            settle();
+            if place(row) >= -0.5 {
+                break;
+            }
+        }
+        assert_eq!(tree.selected(), Some(vec![row]));
+        assert_shown(row, "矢印キー");
+    }
+    window.close();
     Ok(())
 }
 
