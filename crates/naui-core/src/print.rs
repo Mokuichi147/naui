@@ -343,7 +343,8 @@ impl PrintJob {
     }
 
     /// The paper the dialog starts with. Without it, it is the system's default (on the
-    /// Web, which cannot be asked, the usual paper for the browser's language).
+    /// Web, which cannot be asked, the usual paper for the browser's language). On iOS it
+    /// is used once a printer is chosen; until then the default is shown.
     pub fn set_paper(&self, paper: PaperSize) {
         self.0.options.borrow_mut().paper = Some(paper);
     }

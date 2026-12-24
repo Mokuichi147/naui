@@ -442,8 +442,9 @@ that shape are covered in
   cannot be set or read. There is no way to print without the dialog.
 - One print at a time on Windows, macOS, iOS and the Web: `Window::print` returns
   `Err` while another is in progress.
-- The dialogs have not been checked on real devices or printers yet. Tests check the
-  pages by drawing them to a PDF, to pixels or into the page.
+- The dialogs have not been checked on real devices or printers yet; the iOS one has
+  been tried in the iOS Simulator (iPhone and iPad, iOS 27.2) without a printer. Tests
+  check the pages by drawing them to a PDF, to pixels or into the page.
 
 ### naui-app
 
@@ -900,8 +901,12 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
 - `naui::ios` has no `run_for_test`, which the other backends offer: UIKit makes views
   only while the app is running. Tests use `naui::testing`.
 - `Ui::quit` ends the process (`exit`). Apple asks apps not to offer a way to quit.
-- On iPad the print options are a popover, which UIKit wants to point at something.
-  `Window::print` names no widget, so it opens from the middle of the window.
+- `PrintJob::set_paper` takes effect once a printer is chosen: UIKit asks which paper to
+  use only then. Until that, the print options and their preview show the system's
+  default paper, which the user can change. `set_orientation` applies from the start.
+- On iPad UIKit wants the print options to point at something. `Window::print` names no
+  widget, so naui gives the middle of the window. iPadOS 27 shows them as a sheet, where
+  this makes no difference.
 
 ## Linux
 

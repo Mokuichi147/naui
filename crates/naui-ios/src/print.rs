@@ -183,7 +183,8 @@ fn light_role_color(role: TextColor) -> (Color, f64) {
 }
 
 define_class!(
-    /// Picks the paper the job asks for among those the printer has.
+    /// Picks the paper the job asks for among those the printer has. UIKit asks only once
+    /// a printer is chosen; until then it shows its default paper.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NauiPrintDelegate"]
@@ -269,7 +270,8 @@ pub(crate) fn print(mtm: MainThreadMarker, job: &PrintJob) -> Result<()> {
     );
     let animated = !crate::window::is_testing();
     let pad = UIDevice::currentDevice(mtm).userInterfaceIdiom() == UIUserInterfaceIdiom::Pad;
-    // iPad では吹き出しになり、指す先が要る。押した場所は分からないので画面の中央を指す。
+    // iPad では指す先を渡す (iPadOS 27 はシートで出すが、吹き出しで出す版もある)。
+    // 押した場所は分からないので画面の中央を指す。
     let shown = match crate::window::base_view().filter(|_| pad) {
         Some(view) => {
             let bounds = view.bounds();
