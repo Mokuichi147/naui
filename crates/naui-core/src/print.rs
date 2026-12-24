@@ -102,14 +102,16 @@ pub enum PageOrientation {
 #[non_exhaustive]
 pub enum PrintOutcome {
     /// The pages were handed over: to the printer's queue, or to a file when the user
-    /// chose to save them. Whether paper comes out is not known.
+    /// chose to save them. Whether paper comes out is not known. On Linux, where the
+    /// dialog is the desktop portal's, it also covers a preview from the dialog and a
+    /// file that could not be written, which the portal does not tell apart.
     Sent,
     /// The user closed the dialog without printing.
     Canceled,
     /// It could not be printed.
     Failed(Error),
     /// The dialog was closed, and the platform does not tell which of the others it
-    /// was (the Web).
+    /// was (the Web, and a preview from GTK's own dialog on Linux).
     Unknown,
 }
 

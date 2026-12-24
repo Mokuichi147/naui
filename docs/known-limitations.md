@@ -48,7 +48,7 @@ that shape are covered in
 | The diagonal `CursorShape`s on a `Canvas` | Diagonal arrows | Diagonal arrows (macOS 15 and later; the arrow before) | Diagonal arrows around a dot | Diagonal arrows | Diagonal arrows |
 | Single instance (`Settings::single_instance`) | `AppInstance` | Always for a `.app` (LaunchServices), never for a bare executable | Always (the system) | `GApplication` on the session bus | None |
 | Files and URLs to open (`Ui::on_open`) | Command line, MSIX activations, later launches | `application:openURLs:` (`.app`), command line | `scene:openURLContexts:`, for the types and schemes in `Info.plist` | Later launches, `open` signal (D-Bus activation), command line | Never |
-| What `PrintJob::on_finish` can tell | Sent, canceled or failed | Sent or canceled (a failure is reported as canceled) | Sent, canceled or failed | Sent, canceled or failed | Only that the dialog closed (`Unknown`) |
+| What `PrintJob::on_finish` can tell | Sent, canceled or failed | Sent or canceled (a failure is reported as canceled) | Sent, canceled or failed | Sent or canceled; failed only without a print portal ([details](#linux)) | Only that the dialog closed (`Unknown`) |
 | Paper picked in the print dialog | The pages are laid out again | The pages are laid out again | The pages are laid out again | The pages are laid out again | The app is not told; `set_paper` decides |
 
 ## Common
@@ -442,9 +442,10 @@ that shape are covered in
   cannot be set or read. There is no way to print without the dialog.
 - One print at a time on Windows, macOS, iOS and the Web: `Window::print` returns
   `Err` while another is in progress.
-- The dialogs have not been checked on real devices or printers yet; the iOS one has
-  been tried in the iOS Simulator (iPhone and iPad, iOS 27.2) without a printer. Tests
-  check the pages by drawing them to a PDF, to pixels or into the page.
+- Nothing has been sent to a real printer yet. The dialogs have been tried on Linux
+  (GTK 4.22), in Chrome and Firefox on Linux, and in the iOS Simulator (iPhone and iPad,
+  iOS 27.2). The one of macOS has not. Tests check the pages by drawing them to a PDF,
+  to pixels or into the page.
 
 ### naui-app
 
@@ -996,6 +997,11 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   file dialog does.
 - `on_file_drop` passes only files with a local path. Files offered only as URIs
   (remote locations that GVFS does not mount) are left out.
+- Where the print dialog is the desktop portal's (always in a sandbox, and from GTK 4.18
+  wherever the portal offers one, as on GNOME), GTK learns only that the portal took the
+  pages. `PrintOutcome::Sent` then also arrives after a preview from the dialog and when
+  the file could not be written. GTK's own dialog tells a failure (`Failed`), and naui
+  reports a preview from it as `Unknown`, since the preview window can print too.
 - Color roles print in naui's own fixed light colors, not the theme's: GTK tells only
   the colors of the appearance on the screen, which may be dark. An accent color the
   user chose is not used on paper.

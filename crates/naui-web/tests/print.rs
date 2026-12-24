@@ -1,12 +1,12 @@
 //! 印刷 (`Window::print`) が文書へ置くページを、ブラウザの中で確かめる。
 //!
-//! **印刷ダイアログは開かない** (`window.print()` を呼ばない)。ページを置くところまでを
-//! 同じコードで行い、ダイアログの前後の合図 (`beforeprint` / `afterprint`) はここから
-//! 送る。紙に出る大きさと枚数はここでは見ていない。
+//! **印刷ダイアログは開かない** (`window.print()` は呼ばないか、すり替える)。ページを
+//! 置くところまでを同じコードで行い、ダイアログの前後の合図 (`beforeprint` /
+//! `afterprint`) はここから送る。紙に出る大きさと枚数はここでは見ていない。
 
 #![cfg(target_arch = "wasm32")]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use naui_core::{
@@ -14,7 +14,8 @@ use naui_core::{
     Rect, TextColor, Theme,
 };
 use naui_web::{prepare_print_for_test, run_for_test, Window};
-use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::Closure;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use web_sys::{Document, Element, Event};
 
@@ -259,4 +260,49 @@ fn a_print_ends_once_and_cleans_up() {
         assert_eq!(outcomes.borrow().len(), 3);
         assert_eq!(document().title(), title);
     });
+}
+
+/// Firefox は `afterprint` をダイアログを開いたときに送り、`window.print()` は閉じて
+/// から戻る。閉じる前に終わりを伝えないことを、すり替えた `window.print()` で確かめる。
+#[wasm_bindgen_test]
+async fn a_print_ends_when_the_dialog_closes() {
+    let page = web_sys::window().unwrap();
+    let ended = Rc::new(Cell::new(0));
+    let during = Rc::new(Cell::new(None));
+    let stub = Closure::<dyn FnMut()>::new({
+        let (ended, during) = (ended.clone(), during.clone());
+        move || {
+            fire("beforeprint");
+            fire("afterprint");
+            during.set(Some((ended.get(), document().title())));
+        }
+    });
+    let name = JsValue::from_str("print");
+    let original = js_sys::Reflect::get(&page, &name).unwrap();
+    js_sys::Reflect::set(&page, &name, stub.as_ref()).unwrap();
+
+    let job = PrintJob::new("報告書", |doc| {
+        doc.add_page();
+    });
+    let count = ended.clone();
+    job.on_finish(move |_| count.set(count.get() + 1));
+    let title = document().title();
+    run_for_test(move |ui| {
+        let window = ui.window("印刷", 300.0, 200.0)?;
+        window.print(&job)?;
+        window.native_element().remove();
+        Ok(())
+    })
+    .expect("テスト用の UI");
+    let waited = js_sys::Promise::new(&mut |resolve, _| {
+        page.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 50)
+            .unwrap();
+    });
+    wasm_bindgen_futures::JsFuture::from(waited).await.unwrap();
+    js_sys::Reflect::set(&page, &name, &original).unwrap();
+
+    assert_eq!(during.take(), Some((0, "報告書".to_string())));
+    assert_eq!(ended.get(), 1);
+    assert_eq!(document().title(), title);
+    press_a_key();
 }

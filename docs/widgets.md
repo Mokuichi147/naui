@@ -778,8 +778,10 @@ collected in [Known limitations](known-limitations.md).
   (`adw_toast_set_custom_title`) instead. The overlay always places toasts at the
   bottom center, so the position is ignored.
 - **`Window::print`**: a `GtkPrintOperation` that lays the job out in `begin-print` and
-  replays a page's commands onto its cairo context in `draw-page`. In a sandbox GTK
-  goes through the print portal by itself.
+  replays a page's commands onto its cairo context in `draw-page`. GTK goes through the
+  print portal by itself: in a sandbox, and from GTK 4.18 wherever there is one. After a
+  preview from its own dialog GTK 4.20 and later release the surface twice, which aborts
+  the process, so naui adds the missing reference.
 
 ### Web construction
 
@@ -932,8 +934,10 @@ collected in [Known limitations](known-limitations.md).
   that hides the pages on the screen and everything else on paper (`@media print`),
   and sets the paper with `@page`. A `<canvas>` would be printed as pixels. The
   document's title is the job's while it prints, since browsers print it and offer it
-  as the file name. The pages are removed when the user next presses something, since
-  some browsers fire `afterprint` while still reading them.
+  as the file name. The print is over once `afterprint` was fired and `window.print()`
+  returned, since Firefox fires the event as the dialog opens. The pages are removed when
+  the user next presses something, since some browsers fire `afterprint` while still
+  reading them.
 
 ## Main data types
 

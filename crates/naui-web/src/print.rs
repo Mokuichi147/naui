@@ -13,10 +13,11 @@
 //! edges the printer cannot reach are not known.
 //!
 //! `window.print()` does not say whether anything was printed, only when the dialog is
-//! gone (`afterprint`), so the outcome is always `Unknown`. Some browsers fire
-//! `afterprint` while they are still reading the page (iPhone Safari), so the pages
-//! stay in the document, unseen, until the user does something next: presses the page
-//! or a key, or prints again.
+//! gone, so the outcome is always `Unknown`. That is once `afterprint` was fired and the
+//! call returned: Firefox fires `afterprint` as the dialog opens, and returns when it
+//! closes. Some browsers fire `afterprint` while they are still reading the page (iPhone
+//! Safari), so the pages stay in the document, unseen, until the user does something
+//! next: presses the page or a key, or prints again.
 //!
 //! Color roles are read as a `Canvas` reads them, from an element whose `color-scheme`
 //! is `light`.
@@ -60,6 +61,10 @@ struct Printing {
     called: Cell<bool>,
     /// Whether `beforeprint` came for that call.
     started: Cell<bool>,
+    /// Whether that call returned.
+    returned: Cell<bool>,
+    /// Whether `afterprint` came for it.
+    ended: Cell<bool>,
     finished: Cell<bool>,
     /// The `Blob` URLs of the images.
     urls: Vec<String>,
@@ -83,6 +88,13 @@ impl Printing {
             if self.document.title() == self.job.title() {
                 self.document.set_title(&title);
             }
+        }
+    }
+
+    /// Finishes once both signs that the dialog is gone are there.
+    fn finish_if_gone(&self) {
+        if self.returned.get() && self.ended.get() {
+            self.finish();
         }
     }
 
@@ -140,7 +152,10 @@ fn open_later(printing: &Rc<Printing>) {
         printing.called.set(true);
         if window.print().is_err() {
             clean_up(&weak);
+            return;
         }
+        printing.returned.set(true);
+        printing.finish_if_gone();
     });
 }
 
@@ -163,6 +178,7 @@ pub fn prepare_print_for_test(window: &crate::Window, job: &PrintJob) -> Result<
         .ok_or_else(|| Error::new("print", "there is no document"))?;
     let printing = prepare(&document, job)?;
     printing.called.set(true);
+    printing.returned.set(true);
     Ok(printing.container.clone().into())
 }
 
@@ -218,6 +234,8 @@ fn prepare(document: &Document, job: &PrintJob) -> Result<Rc<Printing>> {
         loading: Cell::new(builder.loads.len()),
         called: Cell::new(false),
         started: Cell::new(false),
+        returned: Cell::new(false),
+        ended: Cell::new(false),
         finished: Cell::new(false),
         urls: builder.images.into_iter().map(|(_, url)| url).collect(),
         listeners: RefCell::default(),
@@ -269,7 +287,8 @@ fn listen(printing: &Rc<Printing>, images: &[Element]) -> Result<()> {
     listeners.push(Listener::attach(&window, "afterprint", move || {
         if let Some(printing) = weak.upgrade() {
             if printing.called.get() {
-                printing.finish();
+                printing.ended.set(true);
+                printing.finish_if_gone();
             }
         }
     })?);
