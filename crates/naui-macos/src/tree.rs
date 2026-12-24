@@ -743,7 +743,7 @@ impl TreeSource {
         };
         let items = self.grabbed(&path);
         let data = self.data_of(&items);
-        crate::drag::write_rest(session, data.as_ref(), items.len());
+        crate::drag::match_files(session, data.as_ref(), items.len());
         state.drag.begin_with(items, data);
     }
 

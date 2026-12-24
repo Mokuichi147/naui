@@ -905,7 +905,7 @@ impl ListSource {
 
     fn begin_drag(&self, session: Option<&NSDraggingSession>, rows: Vec<usize>) {
         let data = self.data_of(&rows);
-        crate::drag::write_rest(session, data.as_ref(), rows.len());
+        crate::drag::match_files(session, data.as_ref(), rows.len());
         self.ivars().dragging.replace(Some(rows));
         self.ivars().row_drag.begin(data);
     }

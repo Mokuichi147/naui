@@ -79,7 +79,7 @@ fn file_url(path: &Path) -> Retained<NSURL> {
 }
 
 /// What the `nth` of the dragged rows puts on the pasteboard: the marker, the text on
-/// the first one, and one file each. [`write_rest`] adds the files left over.
+/// the first one, and one file each. [`match_files`] settles the difference.
 pub(crate) fn writer(
     data: Option<&DragData>,
     nth: usize,
@@ -101,16 +101,28 @@ pub(crate) fn writer(
     ProtocolObject::from_retained(item)
 }
 
-/// Adds the files that found no place on the `rows` dragged rows.
-pub(crate) fn write_rest(
+/// Makes the pasteboard of a drag of `rows` rows carry one item for each file: adds the
+/// files left over, or takes away the rows left over. The Finder refuses all of the
+/// files when one item has none.
+pub(crate) fn match_files(
     session: Option<&NSDraggingSession>,
     data: Option<&DragData>,
     rows: usize,
 ) {
-    let (Some(session), Some(data)) = (session, data) else {
-        return;
-    };
-    write_files(&session.draggingPasteboard(), data.files.get(rows..));
+    if let (Some(session), Some(data)) = (session, data) {
+        match_files_on(&session.draggingPasteboard(), data, rows);
+    }
+}
+
+fn match_files_on(pasteboard: &NSPasteboard, data: &DragData, rows: usize) {
+    let files = data.files.len();
+    if files > rows {
+        write_files(pasteboard, data.files.get(rows..));
+    } else if files > 0 && files < rows {
+        let items: Vec<_> = (0..files).map(|nth| writer(Some(data), nth)).collect();
+        pasteboard.clearContents();
+        pasteboard.writeObjects(&NSArray::from_retained_slice(&items));
+    }
 }
 
 fn write_files(pasteboard: &NSPasteboard, files: Option<&[std::path::PathBuf]>) {
@@ -295,7 +307,7 @@ mod tests {
         pasteboard.clearContents();
         let rows = [writer(Some(&data), 0), writer(Some(&data), 1)];
         assert!(pasteboard.writeObjects(&NSArray::from_retained_slice(&rows)));
-        write_files(&pasteboard, data.files.get(2..));
+        match_files_on(&pasteboard, &data, 2);
 
         let items = pasteboard.pasteboardItems().expect("中身");
         let read = |kind: &NSPasteboardType| -> Vec<String> {
@@ -316,5 +328,35 @@ mod tests {
             .map(|path| path.to_string())
             .collect();
         assert_eq!(paths, ["/tmp/一 つ.txt", "/tmp/二.txt", "/tmp/三.txt"]);
+    }
+    /// The Finder refuses a drag in which any item has no file.
+    #[test]
+    fn rows_without_a_file_leave_no_item() {
+        let items_of = |data: &DragData| -> Vec<(bool, bool)> {
+            let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+            pasteboard.clearContents();
+            let rows: Vec<_> = (0..3).map(|nth| writer(Some(data), nth)).collect();
+            assert!(pasteboard.writeObjects(&NSArray::from_retained_slice(&rows)));
+            match_files_on(&pasteboard, data, 3);
+            let has = |item: &NSPasteboardItem, kind: &NSPasteboardType| {
+                item.stringForType(kind).is_some()
+            };
+            let items = pasteboard.pasteboardItems().expect("中身");
+            items
+                .iter()
+                .map(|item| {
+                    assert!(has(&item, &row_drag_type()), "naui の目印は残る");
+                    let text = has(&item, unsafe { NSPasteboardTypeString });
+                    (text, has(&item, unsafe { NSPasteboardTypeFileURL }))
+                })
+                .collect()
+        };
+        let data = DragData::new().text("行");
+        assert_eq!(
+            items_of(&data),
+            [(true, false), (false, false), (false, false)]
+        );
+        let data = data.files(["/tmp/a.txt", "/tmp/b.txt"]);
+        assert_eq!(items_of(&data), [(true, true), (false, true)]);
     }
 }
