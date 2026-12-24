@@ -26,9 +26,12 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSString, NSURL};
 
-/// The pasteboard type that marks rows dragged from a naui widget.
+/// The pasteboard type that marks rows dragged from a widget of this app.
+///
+/// It names the process: rows from another app built with naui are to this one like a
+/// drag from any other app, whose files go to `on_file_drop`.
 pub(crate) fn row_drag_type() -> Retained<NSPasteboardType> {
-    NSString::from_str("dev.naui.list-rows")
+    NSString::from_str(&format!("dev.naui.list-rows.{}", std::process::id()))
 }
 
 /// The data for the drag about to start.
@@ -140,8 +143,7 @@ pub(crate) fn register(table: &NSTableView, takes_rows: bool) {
     }
 }
 
-/// Whether the drag started in this app. The marker also comes from other processes
-/// built with naui.
+/// Whether the drag started in this app.
 pub(crate) fn is_local(info: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
     info.draggingSource().is_some()
 }

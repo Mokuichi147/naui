@@ -11269,6 +11269,31 @@ fn rows_are_dropped_on_other_widgets(ui: &Ui) -> Result<()> {
     end();
     assert!(asked.get() > 0);
 
+    // naui で作ったほかのアプリの行は、ただのファイルのドロップになる。
+    let files = Rc::new(Cell::new(0));
+    window.on_file_drop({
+        let files = files.clone();
+        move |dropped| files.set(files.get() + dropped.len())
+    });
+    let other = NSPasteboard::pasteboardWithUniqueName();
+    let item = objc2_app_kit::NSPasteboardItem::new();
+    for mark in ["dev.naui.list-rows", "dev.naui.list-rows.1"] {
+        item.setString_forType(&NSString::from_str("0"), &NSString::from_str(mark));
+    }
+    item.setString_forType(&NSString::from_str("file:///tmp/a.txt"), unsafe {
+        NSPasteboardTypeFileURL
+    });
+    let item: Retained<ProtocolObject<dyn objc2_app_kit::NSPasteboardWriting>> =
+        ProtocolObject::from_retained(item);
+    assert!(other.writeObjects(&NSArray::from_retained_slice(&[item])));
+    let foreign = FakeRowDraggingInfo::new(None, &other);
+    foreign.ivars().2.set(info.ivars().2.get());
+    let operation: NSDragOperation = unsafe { msg_send![&*native, draggingEntered: &*foreign] };
+    assert_eq!(operation, NSDragOperation::Copy);
+    let taken: bool = unsafe { msg_send![&*native, performDragOperation: &*foreign] };
+    assert!(taken);
+    assert_eq!(files.get(), 1);
+
     // コードからの入口。
     let data = from.row_drag_data(&[2, 0]).expect("データ");
     assert_eq!(data.get::<Vec<usize>>(), Some(&vec![0]));
