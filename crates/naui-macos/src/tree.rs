@@ -299,6 +299,11 @@ struct SourceState {
     /// The item being expanded or collapsed right now. Used to drop chained
     /// notifications.
     target: RefCell<Option<Vec<usize>>>,
+    /// Whether AppKit is inside one expanding or collapsing operation
+    /// ([`TreeSource::track`]).
+    operating: Cell<bool>,
+    /// Whether that operation covers every branch inside the item too (⌥).
+    whole: Cell<bool>,
     /// The items remembered as expanded.
     ///
     /// AppKit **also remembers the expansion inside collapsed branches and restores it
@@ -543,7 +548,9 @@ define_class!(
 
         // AppKit は枝を開閉すると、その中の枝の開閉も連鎖して通知してくる
         // (閉じるときは中から、開き直すときは元どおりに)。naui が通知するのは
-        // **操作された枝 1 つ**だけなので、最初に来る Will で見分ける。
+        // **操作された枝 1 つ**だけなので、最初に来る Will で見分ける。開くときは
+        // 親の Did が済んでから中の枝の Will が来るので、Did では終わりとせず、
+        // 操作の終わりまで待つ ([`TreeSource::track`])。
         #[unsafe(method(outlineViewItemWillExpand:))]
         fn item_will_expand(&self, notification: &NSNotification) {
             self.remember_target(notification);
@@ -748,23 +755,91 @@ impl TreeSource {
         *state.target.borrow_mut() = notified_path(state, notification);
     }
 
-    /// Passes an expansion notification to the Rust closure.
+    /// Takes in an expansion notification.
     ///
-    /// Which item was expanded (collapsed) comes in `userInfo`. The inner branches that
-    /// arrive as part of a chain do not match the remembered target, so they are
-    /// dropped.
+    /// Which item was expanded (collapsed) comes in `userInfo`. Inner branches that
+    /// expand as part of a chain are only recorded: they reopen as they were, or open for
+    /// the first time with ⌥. Inner branches that collapse with their parent stay
+    /// remembered as expanded, except with ⌥, where AppKit forgets them too.
     fn notify_expansion(&self, notification: &NSNotification, expanded: bool) {
         let state = self.ivars();
         let Some(path) = notified_path(state, notification) else {
             return;
         };
-        if state.target.borrow().as_deref() != Some(path.as_slice()) {
-            return;
+        let is_target = state.target.borrow().as_deref() == Some(path.as_slice());
+        if expanded || is_target || state.whole.get() {
+            state.mark(&path, expanded);
         }
-        *state.target.borrow_mut() = None;
-        state.mark(&path, expanded);
-        if !state.silent.get() {
+        // 操作の区切りが分からない経路で届いたときは、ここで終わりとみなす。
+        if is_target && !state.operating.get() {
+            self.finish_operation(expanded);
+        }
+    }
+
+    /// Runs one operation of AppKit that expands or collapses an item, and notifies once
+    /// when all of its chain is done.
+    fn track(&self, expanded: bool, whole: bool, operate: impl FnOnce()) {
+        let state = self.ivars();
+        if state.operating.replace(true) {
+            return operate();
+        }
+        state.whole.set(whole);
+        operate();
+        state.whole.set(false);
+        state.operating.set(false);
+        self.finish_operation(expanded);
+    }
+
+    /// Passes the item that was operated on, if any, to the Rust closure.
+    fn finish_operation(&self, expanded: bool) {
+        let state = self.ivars();
+        let target = state.target.take();
+        if let Some(path) = target.filter(|_| !state.silent.get()) {
             state.expand.emit(&path, expanded);
+        }
+    }
+}
+
+define_class!(
+    /// The outline view of a [`Tree`]. AppKit expands and collapses items through these
+    /// two methods for the triangles and the arrow keys as well, so they tell where one
+    /// operation of the user begins and ends.
+    #[unsafe(super(NSOutlineView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NauiOutlineView"]
+    struct OutlineView;
+
+    impl OutlineView {
+        #[unsafe(method(expandItem:expandChildren:))]
+        fn expand_item(&self, item: Option<&AnyObject>, whole: bool) {
+            self.track(true, whole, || unsafe {
+                msg_send![super(self), expandItem: item, expandChildren: whole]
+            });
+        }
+
+        #[unsafe(method(collapseItem:collapseChildren:))]
+        fn collapse_item(&self, item: Option<&AnyObject>, whole: bool) {
+            self.track(false, whole, || unsafe {
+                msg_send![super(self), collapseItem: item, collapseChildren: whole]
+            });
+        }
+    }
+);
+
+impl OutlineView {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        unsafe { msg_send![Self::alloc(mtm), init] }
+    }
+
+    /// [`TreeSource::track`] of the tree's delegate.
+    fn track(&self, expanded: bool, whole: bool, operate: impl FnOnce()) {
+        let delegate = unsafe { self.delegate() };
+        let source = delegate
+            .as_deref()
+            .and_then(|delegate| AsRef::<AnyObject>::as_ref(delegate).downcast_ref::<TreeSource>());
+        match source {
+            Some(source) => source.track(expanded, whole, operate),
+            None => operate(),
         }
     }
 }
@@ -884,7 +959,7 @@ crate::widgets::impl_sizing!(Tree);
 
 impl Tree {
     pub(crate) fn new(mtm: MainThreadMarker) -> Self {
-        let outline = NSOutlineView::new(mtm);
+        let outline = OutlineView::new(mtm).into_super();
         outline.setStyle(NSTableViewStyle::Inset);
         outline.setHeaderView(None);
         outline.setAllowsMultipleSelection(false);
@@ -924,6 +999,8 @@ impl Tree {
                 handler: handler.clone(),
                 expand: expand.clone(),
                 target: RefCell::new(None),
+                operating: Cell::new(false),
+                whole: Cell::new(false),
                 expanded: expanded.clone(),
                 silent: silent.clone(),
                 selection: selection.clone(),

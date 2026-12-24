@@ -5,7 +5,8 @@ use std::rc::{Rc, Weak};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
 use naui_core::{
-    CloseHandler, CloseResponse, Rect, Result, StateHandler, Theme, WindowPlacement, WindowState,
+    ActiveHandler, CloseHandler, CloseResponse, Rect, Result, StateHandler, Theme, WindowPlacement,
+    WindowState,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
@@ -53,6 +54,7 @@ struct WindowInner {
     min_size: Cell<Option<(f64, f64)>>,
     /// `NSWindow`'s delegate is a weak reference, so it is kept alive here.
     delegate: RefCell<Option<Retained<WindowDelegate>>>,
+    on_active_change: ActiveHandler,
     on_state_change: StateHandler,
     /// Whether [`Window::show`] has ever been called. `set_state` before showing is
     /// remembered and applied when shown.
@@ -140,6 +142,20 @@ define_class!(
         fn window_did_deminiaturize(&self, _notification: &NSNotification) {
             if let Some(inner) = self.ivars().upgrade() {
                 Window(inner).report_state();
+            }
+        }
+
+        #[unsafe(method(windowDidBecomeMain:))]
+        fn window_did_become_main(&self, _notification: &NSNotification) {
+            if let Some(inner) = self.ivars().upgrade() {
+                Window(inner).report_active_soon();
+            }
+        }
+
+        #[unsafe(method(windowDidResignMain:))]
+        fn window_did_resign_main(&self, _notification: &NSNotification) {
+            if let Some(inner) = self.ivars().upgrade() {
+                Window(inner).report_active_soon();
             }
         }
 
@@ -297,6 +313,7 @@ impl Window {
             on_file_drop: Rc::default(),
             min_size: Cell::new(None),
             delegate: RefCell::new(None),
+            on_active_change: ActiveHandler::default(),
             on_state_change: StateHandler::default(),
             shown: Cell::new(false),
             initial_state: Cell::new(WindowState::Normal),
@@ -913,6 +930,50 @@ impl Window {
         }
     }
 
+    /// Whether this is the window the user is working in: shown, and in front of the
+    /// app's other windows and of other apps.
+    ///
+    /// This is AppKit's main window (`isMainWindow`), not the key window: a sheet, an
+    /// alert, a popover and a menu of the app take the keys but leave the window they
+    /// belong to main. An open or save panel becomes the main window itself.
+    pub fn is_active(&self) -> bool {
+        self.is_visible()
+            && self
+                .0
+                .on_active_change
+                .resolve(|| self.0.native.isMainWindow())
+    }
+
+    /// Notified when the window becomes active (`true`) or inactive (`false`). Receives
+    /// the new [`is_active`](Self::is_active).
+    ///
+    /// It arrives on the event loop's next turn, so the window may be closed from inside
+    /// it. Closing an active window notifies `false` too.
+    pub fn on_active_change(&self, f: impl FnMut(bool) + 'static) {
+        self.0.on_active_change.set(f);
+    }
+
+    /// Makes the window active or inactive whatever the platform says, from now on.
+    /// For tests and automation.
+    pub fn simulate_active(&self, active: bool) {
+        self.0.on_active_change.simulate(active);
+        self.report_active_soon();
+    }
+
+    /// Reports the activity on the run loop's next pass, which also comes round inside
+    /// `runModal`.
+    fn report_active_soon(&self) {
+        if !self.0.on_active_change.schedule() {
+            return;
+        }
+        let weak = self.downgrade();
+        crate::main_thread::on_main_run_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                window.0.on_active_change.report(window.is_active());
+            }
+        });
+    }
+
     /// Whether the user can resize the window by dragging its edges. `true` by default.
     pub fn is_resizable(&self) -> bool {
         self.0.resizable.get()
@@ -1139,6 +1200,7 @@ impl Window {
     /// showing is applied.
     pub fn show(&self) {
         self.0.native.makeKeyAndOrderFront(None);
+        self.report_active_soon();
         if !self.0.shown.replace(true) {
             self.0.on_state_change.reset(WindowState::Normal);
             let state = self.0.initial_state.get();
@@ -1150,6 +1212,7 @@ impl Window {
 
     pub fn close(&self) {
         self.0.native.close();
+        self.report_active_soon();
     }
 
     pub fn is_visible(&self) -> bool {

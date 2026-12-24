@@ -10,6 +10,7 @@
 #![allow(unsafe_code)]
 
 mod adaptive_panes;
+mod app_icon;
 mod calendar;
 mod canvas;
 mod clipboard;
@@ -766,6 +767,13 @@ where
     // ここには何も無く、`application:openURLs:` で届く。
     // 単一インスタンスかどうかは LaunchServices が決めるので、ここでは何もしない。
     ui.0.open_requests.open(settings.launch_targets());
+    let icon = settings.icon;
+    let build = move |ui: &Ui| {
+        if let Some(icon) = icon.filter(|_| !app_icon::bundle_has_icon()) {
+            app_icon::apply(mtm, Some(&icon));
+        }
+        build(ui)
+    };
     let delegate = AppDelegate::alloc(mtm).set_ivars(DelegateState {
         build: RefCell::new(Some(Box::new(build))),
         ui: ui.clone(),
@@ -840,6 +848,13 @@ where
 #[doc(hidden)]
 pub fn install_menu_bar_for_test(mtm: MainThreadMarker, app_name: &str) {
     menu_bar::install(mtm, app_name);
+}
+
+/// Shows `icon` as the app's, as [`run`] does with `Settings::icon`, or takes it back
+/// with `None`. **For automated tests only.**
+#[doc(hidden)]
+pub fn apply_icon_for_test(mtm: MainThreadMarker, icon: Option<&naui_core::AppIcon>) {
+    app_icon::apply(mtm, icon);
 }
 
 fn appearance_for_theme(theme: Theme) -> Option<Retained<NSAppearance>> {

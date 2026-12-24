@@ -83,6 +83,15 @@ impl Checkbox {
         self.0.set_checked(checked)
     }
 
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// The colors are those of [`Label::set_color`]. Only the text takes the color, not
+    /// the box.
+    #[inline]
+    pub fn set_color(&self, color: TextColor) {
+        self.0.set_color(color)
+    }
+
     #[inline]
     pub fn set_enabled(&self, enabled: bool) {
         self.0.set_enabled(enabled)

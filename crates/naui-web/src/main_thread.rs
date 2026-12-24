@@ -17,6 +17,17 @@ use naui_core::{MainThread, Work};
 /// wasm uses `panic = "abort"` by default, so panics cannot be caught here.
 pub(crate) struct Microtask;
 
+/// Runs `f` in a task of its own, after the browser has finished what it is doing
+/// (a microtask runs between the listeners of one event).
+pub(crate) fn next_task(f: impl FnOnce() + 'static) {
+    use wasm_bindgen::JsCast;
+
+    if let Some(window) = web_sys::window() {
+        let callback = wasm_bindgen::closure::Closure::once_into_js(f);
+        let _ = window.set_timeout_with_callback(callback.unchecked_ref());
+    }
+}
+
 impl MainThread for Microtask {
     fn post(&self, work: Work) -> bool {
         js_sys::futures::spawn_local(async move { work() });

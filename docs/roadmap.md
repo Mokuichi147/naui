@@ -257,6 +257,11 @@ platform has.
       `AdwNavigationView` and Windows a `Frame`; macOS and the Web, with no
       such control, put the page in the root's place under a back button, as
       System Settings does.
+- [x] **One app icon for every platform (`Settings::icon`).** From one PNG, for the
+      running app: `applicationIconImage` on macOS, `WM_SETICON` on Windows,
+      `gdk_toplevel_set_icon_list` on Linux and `<link rel="icon">` on the Web.
+      iOS takes the icon only from the bundle. What the packages need is in
+      [The app icon](distribution/app-icon.md).
 - [x] **Building only the `Tree` rows on screen.** `Tree` built every item
       when it was passed, including the widgets of every `TreeRow` and items
       inside collapsed branches, while `List` and `Table` build only the rows
@@ -291,12 +296,20 @@ platform has.
       CSS for `window.print()`). None can print a naui widget tree directly, so
       an app would print what `Canvas` draws or a separate document; which of
       the two naui offers is decided first.
-- [ ] **Telling when a window becomes active or inactive.** For pausing work
-      while the app is in the background and refreshing on return. AppKit's
-      `windowDidBecomeKey:` and `windowDidResignKey:`, `GtkWindow`'s
-      `is-active`, WinUI's `Window.Activated`, and `focus` and `blur` on the
-      Web's `window`. It joins `on_state_change`, which tells minimizing but
-      not being covered or switched away from.
+- [x] **Telling when a window becomes active or inactive.** For pausing work
+      while the app is in the background and refreshing on return. It joins
+      `on_state_change`, which tells minimizing but not being covered or
+      switched away from.
+      Done as `Window::on_active_change` and `Window::is_active`, with
+      `Window::simulate_active` for tests. The app's own dialogs, sheets,
+      popovers and menus leave the window active everywhere, so macOS follows
+      the main window (`windowDidBecomeMain:`) rather than the key window,
+      which a sheet takes. Windows uses `WM_ACTIVATE` through a subclass, since
+      the projection does not include `Window.Activated`; Linux uses
+      `is-active`, iOS the scene's state and which window is on top, and the Web
+      `focus`, `blur` and `visibilitychange` with `document.hasFocus()`, which
+      stays true inside an `<iframe>`. File dialogs are windows of their own on
+      the desktops and make the window inactive.
 - [ ] **Moving focus to the next widget, and the Tab order.** `request_focus`
       names one widget; nothing moves focus forward or back from where it is,
       and the Tab order is the order the widgets were added in. AppKit has

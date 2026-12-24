@@ -8,10 +8,11 @@ use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
+use naui_core::TextColor;
 
 use crate::bin::SizeBin;
 use crate::callback::Notifier;
-use crate::widgets::{impl_widget, without_signal, Widget};
+use crate::widgets::{apply_text_color, impl_widget, without_signal, Widget};
 
 /// The gap between the switch and the label (logical pixels).
 const SPACING: i32 = 8;
@@ -19,6 +20,7 @@ const SPACING: i32 = 8;
 struct ToggleInner {
     native: gtk::Box,
     switch: gtk::Switch,
+    label: gtk::Label,
     bin: SizeBin,
     on_toggle: Notifier<bool>,
     handler: RefCell<Option<glib::SignalHandlerId>>,
@@ -48,6 +50,7 @@ impl Toggle {
         let inner = Rc::new(ToggleInner {
             native,
             switch,
+            label: text,
             bin,
             on_toggle: Notifier::default(),
             handler: RefCell::new(None),
@@ -74,6 +77,13 @@ impl Toggle {
         without_signal(&self.0.switch, &self.0.handler, || {
             self.0.switch.set_active(on);
         });
+    }
+
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the switch.
+    pub fn set_color(&self, color: TextColor) {
+        apply_text_color(&self.0.label, color);
     }
 
     pub fn set_enabled(&self, enabled: bool) {

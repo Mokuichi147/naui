@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use naui_core::{Rect, Result, StateHandler, Theme, WindowPlacement, WindowState};
+use naui_core::{ActiveHandler, Rect, Result, StateHandler, Theme, WindowPlacement, WindowState};
 use naui_winui3::Microsoft::UI::Composition::ICompositionSupportsSystemBackdrop;
 use naui_winui3::Microsoft::UI::Composition::SystemBackdrops::{
     MicaController, SystemBackdropConfiguration, SystemBackdropTheme,
@@ -137,6 +137,9 @@ struct WindowInner {
     /// frame's size and passed to the `OverlappedPresenter`, so it is passed again
     /// whenever the frame or band heights change.
     min_size: Cell<Option<(f64, f64)>>,
+    on_active_change: ActiveHandler,
+    /// Has the activity reported on the dispatcher's next turn.
+    activity: RefCell<Option<naui_core::Sender<()>>>,
     on_state_change: StateHandler,
     /// The state requested before showing. Applied on the first [`Window::show`].
     /// Emptied once shown.
@@ -242,6 +245,8 @@ impl Window {
             on_resize: RefCell::new(None),
             last_size: Cell::new(None),
             min_size: Cell::new(None),
+            on_active_change: ActiveHandler::default(),
+            activity: RefCell::new(None),
             on_state_change: StateHandler::default(),
             initial_state: Cell::new(Some(WindowState::Normal)),
             overlapped: RefCell::new(None),
@@ -251,6 +256,7 @@ impl Window {
             scale_root: RefCell::new(None),
             last_scale: Cell::new(0.0),
         }));
+        this.apply_app_icon();
         this.observe_size();
         this.observe_app_window();
         Ok(this)
@@ -287,7 +293,10 @@ impl Window {
         let handler =
             TypedEventHandler::<AppWindow, AppWindowChangedEventArgs>::new(move |_, _| {
                 if let Some(inner) = state.try_with_mut(|weak| weak.upgrade()).flatten() {
-                    Window(inner).report_state();
+                    let window = Window(inner);
+                    // `WM_ACTIVATE` は、最小化から戻る途中 (まだ最小化中) に来ることがある。
+                    window.report_active_soon();
+                    window.report_state();
                 }
                 Ok(())
             });
@@ -553,7 +562,7 @@ impl Window {
         }
     }
 
-    /// Passes the minimum and the drag region again at the new scale.
+    /// Passes the minimum, the drag region and the icon again at the new scale.
     ///
     /// `XamlRoot.Changed` can arrive before the OS has finished resizing the outer
     /// frame to the new scale with `WM_DPICHANGED`. So that
@@ -571,6 +580,7 @@ impl Window {
                         let window = Window(inner);
                         window.apply_min_size();
                         window.apply_drag_area();
+                        window.apply_app_icon();
                     }
                 });
                 Ok(())
@@ -580,6 +590,14 @@ impl Window {
             // 積めなければ、その場で渡し直す。
             self.apply_min_size();
             self.apply_drag_area();
+            self.apply_app_icon();
+        }
+    }
+
+    /// Gives the window the app's icon (`Settings::icon`) in the sizes for its scale.
+    fn apply_app_icon(&self) {
+        if let (Some(hwnd), Some(dpi)) = (self.hwnd(), self.window_dpi()) {
+            crate::app_icon::apply(hwnd, dpi);
         }
     }
 
@@ -1083,6 +1101,55 @@ impl Window {
     /// on) and for [`set_state`](Self::set_state).
     pub fn on_state_change(&self, f: impl FnMut(WindowState) + 'static) {
         self.0.on_state_change.set(f);
+    }
+
+    /// Whether this is the window the user is working in: shown, and in front of the
+    /// app's other windows and of other apps.
+    ///
+    /// Reads `GetActiveWindow`. A `ContentDialog` (naui's `Dialog` and `Sheet`) is drawn
+    /// inside the window, so it stays active under them, and so it does under a popover or
+    /// a menu. A file dialog is a window of its own and makes it inactive.
+    pub fn is_active(&self) -> bool {
+        self.is_visible()
+            && self
+                .0
+                .on_active_change
+                .resolve(|| self.hwnd().is_some_and(crate::activity::is_active))
+    }
+
+    /// Notified when the window becomes active (`true`) or inactive (`false`). Receives
+    /// the new [`is_active`](Self::is_active).
+    ///
+    /// It arrives on the event loop's next turn, so the window may be closed from inside
+    /// it. Closing an active window notifies `false` too.
+    pub fn on_active_change(&self, f: impl FnMut(bool) + 'static) {
+        self.0.on_active_change.set(f);
+    }
+
+    /// Makes the window active or inactive whatever the platform says, from now on.
+    /// For tests and automation.
+    pub fn simulate_active(&self, active: bool) {
+        self.0.on_active_change.simulate(active);
+        self.report_active_soon();
+    }
+
+    /// Follows the window's activation from its creation on.
+    pub(crate) fn watch_activity(&self, hwnd: windows::Win32::Foundation::HWND) {
+        let weak = self.downgrade();
+        let report = self.0.tasks.channel(move |()| {
+            if let Some(window) = weak.upgrade() {
+                window.0.on_active_change.report(window.is_active());
+            }
+        });
+        *self.0.activity.borrow_mut() = Some(report.clone());
+        crate::activity::watch_window(hwnd, report);
+    }
+
+    /// Reports the activity once the UI thread is free.
+    fn report_active_soon(&self) {
+        if let Some(report) = self.0.activity.borrow().as_ref() {
+            let _ = report.send(());
+        }
     }
 
     /// Calls `on_state_change` if the current state differs from the one last reported.
@@ -1690,6 +1757,7 @@ impl Window {
             *self.0.visible.borrow_mut() = true;
             remember_owner(&self.0.native);
         }
+        self.report_active_soon();
         // 表示する前に取れなかった `OverlappedPresenter` を取り、覚えておいた
         // `set_resizable` を当てる。
         let _ = self.overlapped_presenter();
@@ -1710,6 +1778,7 @@ impl Window {
         }
         if self.0.native.Close().is_ok() {
             *self.0.visible.borrow_mut() = false;
+            self.report_active_soon();
             if let Some(child) = self.0.child.borrow().as_ref() {
                 crate::layout::clear_window_parent(&child.native_element(), &self.0.native);
             }

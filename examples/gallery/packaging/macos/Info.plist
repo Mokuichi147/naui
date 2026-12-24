@@ -8,6 +8,8 @@
 	<string>naui UI gallery</string>
 	<key>CFBundleExecutable</key>
 	<string>gallery</string>
+	<key>CFBundleIconFile</key>
+	<string>icon</string>
 	<key>CFBundleIdentifier</key>
 	<string>org.naui.Gallery</string>
 	<key>CFBundleInfoDictionaryVersion</key>

@@ -11,14 +11,14 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use naui_core::Result;
+use naui_core::{Result, TextColor};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{Control, TextBlock, ToggleSwitch};
 use naui_winui3::Microsoft::UI::Xaml::{RoutedEventHandler, UIElement};
 use windows_core::{IInspectable, Interface, HSTRING};
 
 use crate::to_error;
 use crate::ui_thread::{HandlerCell, UiThreadCell};
-use crate::widgets::{impl_widget, Widget};
+use crate::widgets::{apply_control_text_color, impl_widget, on_enabled_change, Widget};
 
 /// The handler notified when it is switched.
 ///
@@ -52,9 +52,20 @@ impl ToggleHandler {
 
 struct ToggleInner {
     native: ToggleSwitch,
+    /// The label while on and the one while off.
+    labels: [TextBlock; 2],
+    color: Cell<TextColor>,
     handler: ToggleHandler,
     /// Changes made by `set_on` do not call `on_toggle`.
     silent: Cell<bool>,
+}
+
+impl ToggleInner {
+    fn apply_color(&self) {
+        for label in &self.labels {
+            apply_control_text_color(&self.native, label, self.color.get());
+        }
+    }
 }
 
 /// An on/off switch (`ToggleSwitch`).
@@ -70,9 +81,10 @@ impl Toggle {
             .map_err(|e| to_error("initialize the ToggleSwitch", e))?;
         // 入り切りのどちらでも同じ文字を出す。切り替わる文字にすると、
         // ほかの環境と読みが変わってしまうため。
-        for on in [true, false] {
-            let text =
-                TextBlock::new().map_err(|e| to_error("create the ToggleSwitch label", e))?;
+        let new_label =
+            || TextBlock::new().map_err(|e| to_error("create the ToggleSwitch label", e));
+        let labels = [new_label()?, new_label()?];
+        for (text, on) in labels.iter().zip([true, false]) {
             text.SetText(&HSTRING::from(label))
                 .map_err(|e| to_error("set the ToggleSwitch label text", e))?;
             let content: IInspectable =
@@ -87,9 +99,12 @@ impl Toggle {
 
         let this = Self(Rc::new(ToggleInner {
             native,
+            labels,
+            color: Cell::new(TextColor::default()),
             handler: ToggleHandler::new(),
             silent: Cell::new(false),
         }));
+        on_enabled_change(&this.0.native, &this.0, ToggleInner::apply_color)?;
         this.connect()?;
         Ok(this)
     }
@@ -134,6 +149,16 @@ impl Toggle {
         if let Ok(control) = self.0.native.cast::<Control>() {
             let _ = control.SetIsEnabled(enabled);
         }
+        self.0.apply_color();
+    }
+
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the switch. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        self.0.apply_color();
     }
 
     /// Called with the new state every time the user switches it.

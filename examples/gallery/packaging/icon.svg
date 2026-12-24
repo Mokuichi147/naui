@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Gallery のアプリアイコンの元。icon.png は次で作る:
+     rsvg-convert -w 1024 -h 1024 icon.svg -o icon.png
+     rsvg-convert -w 512 -h 512 icon.svg -o icon-512.png   (Linux の .deb 用)
+     macOS の型紙に合わせ、1024 の中の 824 の角丸の四角に描く。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f80ed"/>
+      <stop offset="1" stop-color="#56ccf2"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#back)"/>
+  <!-- スイッチ、スライダー、ボタン -->
+  <rect x="252" y="262" width="250" height="136" rx="68" fill="#ffffff"/>
+  <circle cx="434" cy="330" r="50" fill="#2f80ed"/>
+  <rect x="252" y="494" width="520" height="36" rx="18" fill="#ffffff" fill-opacity="0.55"/>
+  <rect x="252" y="494" width="300" height="36" rx="18" fill="#ffffff"/>
+  <circle cx="552" cy="512" r="62" fill="#ffffff"/>
+  <rect x="252" y="626" width="520" height="136" rx="40" fill="#ffffff"/>
+  <rect x="402" y="678" width="220" height="32" rx="16" fill="#2f80ed"/>
+</svg>

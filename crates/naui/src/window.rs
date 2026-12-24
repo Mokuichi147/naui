@@ -137,6 +137,47 @@ impl Window {
         self.0.on_state_change(f)
     }
 
+    /// Whether this is the window the user is working in: shown, and in front of the
+    /// app's other windows and of other apps.
+    ///
+    /// A [`Dialog`](crate::Dialog), a [`Sheet`](crate::Sheet), a
+    /// [`Popover`](crate::Popover) or a menu opened from the window leaves it active; a
+    /// file dialog (on Linux, also the [`ColorPicker`](crate::ColorPicker)'s dialog)
+    /// makes it inactive. A window the user can see beside another app's is
+    /// inactive while that app is in use. On the Web every shown window is active while
+    /// the page is. See
+    /// [Active and inactive windows](crate::guide#active-and-inactive-windows).
+    #[inline]
+    pub fn is_active(&self) -> bool {
+        self.0.is_active()
+    }
+
+    /// Notified when the window becomes active (`true`) or inactive (`false`): the user
+    /// switched to another window or app and came back, or the window was shown,
+    /// minimized or closed. Receives the new [`is_active`](Self::is_active).
+    ///
+    /// For pausing work nobody is looking at and refreshing on return. A window starts
+    /// out inactive, so `true` arrives when it is shown and comes to the front. It
+    /// arrives on the event loop's next turn and never twice in a row with the same
+    /// value, and the window may be closed from inside it.
+    #[inline]
+    pub fn on_active_change(&self, f: impl FnMut(bool) + 'static) {
+        self.0.on_active_change(f)
+    }
+
+    /// Makes the window active or inactive whatever the platform says, as if the user
+    /// had come back to it or switched away, so that
+    /// [`on_active_change`](Self::on_active_change) is called on the event loop's next
+    /// turn if that changes [`is_active`](Self::is_active). The platform is not listened
+    /// to any more for this window, and nothing moves on screen. A window that is not
+    /// shown stays inactive.
+    ///
+    /// For tests and automation. See [Testing apps](crate::guide#testing-apps).
+    #[inline]
+    pub fn simulate_active(&self, active: bool) {
+        self.0.simulate_active(active)
+    }
+
     /// The size, position and state to save when the app quits, for
     /// [`set_placement`](Self::set_placement) the next time it starts.
     ///

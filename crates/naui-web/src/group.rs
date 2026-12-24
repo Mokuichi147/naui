@@ -9,13 +9,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use naui_core::{Orientation, Padding, Result, Sizing};
+use naui_core::{Orientation, Padding, Result, Sizing, TextColor};
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, HtmlElement};
 
 use crate::layout::{apply_child_layout, mark_parent, ParentLayout};
 use crate::to_error;
-use crate::widgets::{create, impl_widget, Widget};
+use crate::widgets::{create, impl_widget, set_or_clear, Widget};
 
 /// The line drawn by both, the same as `SplitView`'s divider.
 const LINE: &str = "1px solid GrayText";
@@ -141,6 +141,14 @@ impl Group {
             let first = self.0.element.first_child();
             let _ = self.0.element.insert_before(&self.0.legend, first.as_ref());
         }
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the heading takes the color, not the content. The colors are those of
+    /// [`Label::set_color`](crate::Label::set_color).
+    pub fn set_color(&self, color: TextColor) {
+        set_or_clear(&self.0.legend, "color", color.css_color());
     }
 
     /// The space between the frame and the content. The default is

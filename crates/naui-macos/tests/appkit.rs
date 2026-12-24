@@ -202,6 +202,7 @@ fn main() {
         ),
         ("タブを外して空にできる", tabs_remove_and_clear),
         ("ウィンドウを設定して閉じられる", window_lifecycle),
+        ("アプリのアイコンが NSApplication に届く", app_icon_reaches_the_app),
         ("ナビバーの選択がネイティブと往復する", navbar_selection),
         ("ドックが等幅の項目を持つ", dock_items),
         ("タブが中身ごと切り替わる", tabs_selection),
@@ -391,6 +392,10 @@ fn main() {
         (
             "閉じた枝の中の開閉が保たれる",
             tree_remembers_expansion_inside_a_closed_branch,
+        ),
+        (
+            "三角と矢印キーの開閉は、中の枝があっても操作した枝だけを通知する",
+            tree_notifies_only_the_branch_the_user_operated,
         ),
         (
             "ツリーの行が NSOutlineView に描かれる",
@@ -843,6 +848,10 @@ fn main() {
             window_position_round_trips,
         ),
         (
+            "ウィンドウのアクティブが移ると通知される",
+            window_activity_moves_between_windows,
+        ),
+        (
             "ウィンドウの最大化・最小化・全画面が往復し通知される",
             window_state_round_trips,
         ),
@@ -897,6 +906,10 @@ fn main() {
         (
             "折りたたみがクリックで開閉し、変わった後を通知する",
             expander_toggles_and_notifies,
+        ),
+        (
+            "見出しとラベルの文字だけが役割の色になり、無効の間は無効の色になる",
+            text_colors_reach_headings_and_labels,
         ),
         (
             "たたんだ折りたたみの中身がレイアウトから外れる",
@@ -4293,6 +4306,28 @@ fn reopen_reaches_the_closure(ui: &Ui) -> Result<()> {
 
 /// A window goes through creation, configuration and closing (without double
 /// frees).
+/// `Settings::icon` becomes the app's icon image, which the Dock shows, and the icon of
+/// naui's dialogs.
+fn app_icon_reaches_the_app(ui: &Ui) -> Result<()> {
+    let mtm = MainThreadMarker::new().expect("メインスレッド");
+    let dialog = ui.dialog("題")?;
+    let widths = || {
+        let app = NSApplication::sharedApplication(mtm);
+        let app = app.applicationIconImage().expect("アプリのアイコン");
+        let alert = dialog.native_alert().icon().expect("ダイアログのアイコン");
+        [app.size().width, alert.size().width]
+    };
+    let before = widths();
+    let png = naui_core::media::encode_png(48, 48, &[200; 48 * 48 * 4])?;
+    naui_macos::apply_icon_for_test(mtm, Some(&naui_core::AppIcon::from_png(&png)?));
+    let given = widths();
+    naui_macos::apply_icon_for_test(mtm, None);
+    assert!(before.iter().all(|width| *width != 48.0), "{before:?}");
+    assert_eq!(given, [48.0; 2]);
+    assert_eq!(widths(), before, "元のアイコンへ戻る");
+    Ok(())
+}
+
 fn window_lifecycle(ui: &Ui) -> Result<()> {
     let window = ui.window("タイトル", 420.0, 260.0)?;
     assert_eq!(window.title(), "タイトル");
@@ -6931,6 +6966,106 @@ fn expander_toggles_and_notifies(ui: &Ui) -> Result<()> {
         "詳細",
         "見出しのボタンへ文字が届くこと"
     );
+    Ok(())
+}
+
+/// How many reddish pixels a laid out view draws.
+fn reddish_pixels(view: &NSView) -> usize {
+    let bounds = view.bounds();
+    let bitmap = view
+        .bitmapImageRepForCachingDisplayInRect(bounds)
+        .expect("ビットマップを用意できること");
+    view.cacheDisplayInRect_toBitmapImageRep(bounds, &bitmap);
+    let red = |x, y| {
+        bitmap
+            .colorAtX_y(x, y)
+            .and_then(|color| color.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace()))
+            .is_some_and(|color| {
+                color.alphaComponent() > 0.3 && color.redComponent() - color.greenComponent() > 0.3
+            })
+    };
+    (0..bitmap.pixelsHigh())
+        .flat_map(|y| (0..bitmap.pixelsWide()).map(move |x| (x, y)))
+        .filter(|&(x, y)| red(x, y))
+        .count()
+}
+
+/// `set_color` of the headings and labels colors the drawn text and nothing else, stays
+/// through every rewrite of the text, and gives way to the disabled look.
+fn text_colors_reach_headings_and_labels(ui: &Ui) -> Result<()> {
+    let expander = ui.expander("Details")?;
+    let body = ui.label("Body")?;
+    expander.set_child(&body);
+    expander.set_expanded(true);
+    let group = ui.group("Group")?;
+    let inside = ui.label("Inside")?;
+    group.set_child(&inside);
+    let checkbox = ui.checkbox("Check")?;
+    let toggle = ui.toggle("Switch")?;
+    let radio = ui.radio_group()?;
+    radio.set_items(&["One", "Two"]);
+
+    // 窓は出さない。中身を組んで描かせるだけ。
+    let stack = ui.stack(Orientation::Vertical)?;
+    let widgets: [&dyn Widget; 5] = [&expander, &group, &checkbox, &toggle, &radio];
+    for widget in widgets {
+        stack.append(widget);
+    }
+    let window = ui.window("色", 320.0, 400.0)?;
+    window.set_child(&stack);
+    let red = || {
+        stack.native_view().layoutSubtreeIfNeeded();
+        widgets.map(|widget| reddish_pixels(&widget.native_view()) > 0)
+    };
+    let set_color = |color| {
+        expander.set_color(color);
+        group.set_color(color);
+        checkbox.set_color(color);
+        toggle.set_color(color);
+        radio.set_color(color);
+    };
+    let set_enabled = |enabled| {
+        expander.set_enabled(enabled);
+        checkbox.set_enabled(enabled);
+        toggle.set_enabled(enabled);
+        radio.set_enabled(enabled);
+    };
+
+    assert_eq!(red(), [false; 5], "既定では色が付かないこと");
+    set_color(TextColor::Danger);
+    assert_eq!(red(), [true; 5], "どれも文字が染まること");
+    for content in [&body, &inside] {
+        assert_eq!(
+            reddish_pixels(&content.native_view()),
+            0,
+            "中身には色が移らないこと"
+        );
+    }
+    assert!(
+        expander.native_header().contentTintColor().is_none(),
+        "三角は染めないこと"
+    );
+
+    // 文字・項目・開閉を書き直しても色は残る。
+    expander.set_text("Other");
+    expander.set_expanded(false);
+    group.set_text("Other");
+    checkbox.set_checked(true);
+    radio.set_items(&["Three"]);
+    assert_eq!(expander.text(), "Other");
+    assert_eq!(red(), [true; 5], "書き直しても色が残ること");
+
+    // 無効の間は無効の色。`Group` には有効・無効が無い。
+    set_enabled(false);
+    let only_group = [false, true, false, false, false];
+    assert_eq!(red(), only_group, "無効の間は役割の色を出さないこと");
+    set_color(TextColor::Danger);
+    assert_eq!(red(), only_group, "無効の間に指定しても同じこと");
+    set_enabled(true);
+    assert_eq!(red(), [true; 5], "有効へ戻すと役割の色も戻ること");
+
+    set_color(TextColor::Default);
+    assert_eq!(red(), [false; 5], "既定へ戻ること");
     Ok(())
 }
 
@@ -15834,6 +15969,178 @@ fn tree_remembers_expansion_inside_a_closed_branch(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
+/// Makes `event` the app's current event, which is where AppKit reads ⌥ from.
+fn make_current(app: &NSApplication, event: &NSEvent, mask: NSEventMask) -> Retained<NSEvent> {
+    app.postEvent_atStart(event, true);
+    unsafe {
+        app.nextEventMatchingMask_untilDate_inMode_dequeue(
+            mask,
+            Some(&NSDate::distantPast()),
+            NSDefaultRunLoopMode,
+            true,
+        )
+    }
+    .expect("積んだイベント")
+}
+
+/// The triangle and the arrow keys notify only of the branch the user operated, once,
+/// even when AppKit expands the branches inside it as well. With ⌥ AppKit also opens
+/// or forgets the inner branches, and `is_expanded` follows.
+///
+/// The window is never shown: the triangle is pressed with `performClick` and the keys
+/// go straight to the outline view.
+fn tree_notifies_only_the_branch_the_user_operated(ui: &Ui) -> Result<()> {
+    let mtm = MainThreadMarker::new().expect("メインスレッド");
+    let app = NSApplication::sharedApplication(mtm);
+    let window = ui.window("ツリーの開閉", 300.0, 300.0)?;
+    let tree = ui.tree()?;
+    tree.set_sizing(Sizing::fill());
+    window.set_child(&tree);
+    let native = window.native_window();
+    let outline = tree.native_outline_view();
+
+    // docs の中に、開いた ui と閉じた api がある。
+    let reset = || {
+        tree.set_items(&[
+            TreeItem::new("src"),
+            TreeItem::new("docs").expanded(true).children([
+                TreeItem::new("ui")
+                    .expanded(true)
+                    .child(TreeItem::new("button.md")),
+                TreeItem::new("api").child(TreeItem::new("tree.md")),
+            ]),
+        ]);
+        native
+            .contentView()
+            .expect("contentView")
+            .layoutSubtreeIfNeeded();
+        assert_eq!(outline.numberOfRows(), 5);
+    };
+    let click = |row: isize, _open: bool, flags: NSEventModifierFlags| {
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::LeftMouseUp,
+            NSPoint::new(0.0, 0.0),
+            flags,
+            0.0,
+            native.windowNumber(),
+            None,
+            0,
+            1,
+            0.0,
+        )
+        .expect("マウスイベント");
+        make_current(&app, &event, NSEventMask::LeftMouseUp);
+        let row_view = outline
+            .rowViewAtRow_makeIfNecessary(row, true)
+            .expect("行のビュー");
+        let triangle = row_view
+            .subviews()
+            .iter()
+            .find_map(|view| view.downcast::<NSButton>().ok())
+            .expect("開閉の三角");
+        unsafe { triangle.performClick(None) };
+    };
+    let press = |row: isize, open: bool, flags: NSEventModifierFlags| {
+        let rows = objc2_foundation::NSIndexSet::indexSetWithIndex(row as usize);
+        outline.selectRowIndexes_byExtendingSelection(&rows, false);
+        let (characters, key_code) = match open {
+            true => ("\u{F703}", 124),
+            false => ("\u{F702}", 123),
+        };
+        let text = NSString::from_str(characters);
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            flags | NSEventModifierFlags::NumericPad | NSEventModifierFlags::Function,
+            0.0,
+            native.windowNumber(),
+            None,
+            &text,
+            &text,
+            false,
+            key_code,
+        )
+        .expect("キーイベント");
+        outline.keyDown(&make_current(&app, &event, NSEventMask::KeyDown));
+    };
+
+    // 通知と、その時点の (ui, api) の開閉。
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    tree.on_expand({
+        let seen = seen.clone();
+        let tree = tree.clone();
+        move |path, expanded| {
+            let inner = (tree.is_expanded(&[1, 0]), tree.is_expanded(&[1, 1]));
+            seen.borrow_mut().push((path.to_vec(), expanded, inner));
+        }
+    });
+
+    let plain = NSEventModifierFlags::empty();
+    let option = NSEventModifierFlags::Option;
+    type Operate<'a> = &'a dyn Fn(isize, bool, NSEventModifierFlags);
+    let ways: [(&str, Operate<'_>); 2] = [("三角", &click), ("矢印キー", &press)];
+    for (way, operate) in ways {
+        reset();
+        operate(1, false, plain);
+        assert_eq!(outline.numberOfRows(), 2, "{way}: 閉じること");
+        operate(1, true, plain);
+        assert_eq!(outline.numberOfRows(), 5, "{way}: ui も開いて戻ること");
+        assert_eq!(
+            seen.take(),
+            [
+                (vec![1], false, (true, false)),
+                (vec![1], true, (true, false))
+            ],
+            "{way}: docs の分だけが 1 回ずつ届くこと"
+        );
+
+        // ⌥ で閉じると、AppKit は中の枝も閉じたことにする。
+        operate(1, false, option);
+        operate(1, true, plain);
+        assert_eq!(outline.numberOfRows(), 4, "{way}: ui は閉じたまま");
+        assert_eq!(
+            seen.take(),
+            [
+                (vec![1], false, (false, false)),
+                (vec![1], true, (false, false))
+            ],
+            "{way}: ⌥ で閉じても docs の分だけが届き、ui は閉じた扱いになること"
+        );
+        // その ui を開くのは利用者の操作なので届く。
+        operate(2, true, plain);
+        assert_eq!(seen.take(), [(vec![1, 0], true, (true, false))], "{way}");
+
+        // ⌥ で開くと、まだ開いたことのない api も開く。
+        operate(1, false, plain);
+        seen.take();
+        operate(1, true, option);
+        assert_eq!(outline.numberOfRows(), 6, "{way}: 中の枝もすべて開くこと");
+        assert_eq!(
+            seen.take(),
+            [(vec![1], true, (true, true))],
+            "{way}: ⌥ で開いても docs の分だけが届き、api は開いた扱いになること"
+        );
+    }
+
+    // 閉じてある枝の中は、親を ⌥ で閉じても AppKit が覚えている。
+    tree.set_items(&[TreeItem::new("a").expanded(true).child(
+        TreeItem::new("b")
+            .expanded(true)
+            .child(TreeItem::new("c").expanded(true).child(TreeItem::new("d"))),
+    )]);
+    click(1, false, plain);
+    click(0, false, option);
+    assert!(
+        tree.is_expanded(&[0, 0, 0]),
+        "閉じた b の中の c は覚えたまま"
+    );
+    click(0, true, plain);
+    click(1, true, plain);
+    assert_eq!(outline.numberOfRows(), 4, "AppKit も c を開いて戻すこと");
+    window.close();
+    Ok(())
+}
+
 // ------------------------------------------------------------ 日付ピッカー
 
 /// Imitates editing on the native side.
@@ -20973,5 +21280,66 @@ fn sidebar_width_set_while_collapsed_applies_on_reopen(ui: &Ui) -> Result<()> {
     );
     window.clear_sidebar();
     window.close();
+    Ok(())
+}
+
+/// Showing another window takes the activity from the first one, and closing it gives
+/// it back. A sheet takes the keys (`isKeyWindow`)
+/// but the window stays active.
+fn window_activity_moves_between_windows(ui: &Ui) -> Result<()> {
+    let first = ui.window("一つめ", 320.0, 200.0)?;
+    first.set_child(&ui.label("中身")?);
+    let (seen, sink) = recorder();
+    first.on_active_change(sink);
+    assert!(!first.is_active(), "表示する前");
+    // アクティブでないアプリのウィンドウは main になれない。テストの間だけ
+    // アクセサリにして、終わったら元へ戻す。
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().expect("main thread"));
+    let policy = app.activationPolicy();
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    first.show();
+    for _ in 0..60 {
+        if app.isActive() && !seen.borrow().is_empty() {
+            break;
+        }
+        pump(0.05);
+        deliver_events(&app);
+    }
+    if !first.is_active() {
+        skip("テストのアプリが前面に出られない環境");
+        first.close();
+        app.setActivationPolicy(policy);
+        return Ok(());
+    }
+    pump(0.2);
+    assert_eq!(*seen.borrow(), [true]);
+
+    let second = ui.window("二つめ", 320.0, 200.0)?;
+    second.set_child(&ui.label("中身")?);
+    second.show();
+    pump_until(2.0, || seen.borrow().len() == 2 && second.is_active());
+    assert!(second.is_active() && !first.is_active());
+    assert_eq!(*seen.borrow(), [true, false]);
+    second.close();
+    first.show();
+    pump_until(2.0, || seen.borrow().len() == 3);
+    assert_eq!(*seen.borrow(), [true, false, true]);
+
+    let sheet = ui.sheet("シート")?;
+    sheet.set_child(&ui.text_input("")?);
+    sheet.open();
+    pump_until(2.0, || sheet.native_window().isKeyWindow());
+    pump(0.2);
+    assert!(!first.native_window().isKeyWindow(), "キーはシートへ移る");
+    assert!(first.is_active(), "親の窓はアクティブのまま");
+    assert_eq!(seen.borrow().len(), 3);
+    sheet.close();
+    pump(0.5);
+    first.close();
+    pump_until(2.0, || seen.borrow().len() == 4);
+    assert_eq!(seen.borrow().last(), Some(&false), "閉じると非アクティブ");
+    app.setActivationPolicy(policy);
     Ok(())
 }

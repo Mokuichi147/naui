@@ -2089,6 +2089,58 @@ fn stack_padding_insets_its_children() {
     });
 }
 
+/// `Settings::icon` becomes the page's `<link rel="icon">`, unless the page has one.
+#[wasm_bindgen_test]
+fn app_icon_becomes_the_page_icon() {
+    let document = web_sys::window()
+        .and_then(|w| w.document())
+        .expect("document");
+    let icons = || {
+        document
+            .query_selector_all("link[rel~='icon']")
+            .expect("link")
+    };
+    let icon = |value: u8| {
+        let png = naui_core::media::encode_png(2, 2, &[value; 2 * 2 * 4]).expect("PNG");
+        naui_core::AppIcon::from_png(&png).expect("アイコン")
+    };
+    assert_eq!(icons().length(), 0, "テストのページはアイコンを持たない");
+
+    // ページのアイコンには触れない。rel は大文字でも書ける。
+    let own = document.create_element("link").expect("link");
+    own.set_attribute("rel", "Shortcut Icon").expect("rel");
+    own.set_attribute("href", "data:,own").expect("href");
+    document
+        .head()
+        .expect("head")
+        .append_child(&own)
+        .expect("置く");
+    naui_web::apply_icon(&icon(1));
+    let kept = own.get_attribute("href");
+    let added = document
+        .query_selector("link[data-naui-app-icon]")
+        .expect("link");
+    own.remove();
+    assert_eq!(kept.as_deref(), Some("data:,own"));
+    assert!(added.is_none());
+
+    naui_web::apply_icon(&icon(200));
+    let link = document
+        .query_selector("link[rel~='icon']")
+        .expect("link")
+        .expect("アイコンが付く");
+    let href = link.get_attribute("href").expect("href");
+    // もう一度渡すと、増やさずに差し替える。
+    naui_web::apply_icon(&icon(100));
+    let (count, replaced) = (icons().length(), link.get_attribute("href"));
+    link.remove();
+    assert_eq!(link.get_attribute("type").as_deref(), Some("image/png"));
+    // PNG の先頭 6 バイトの base64。
+    assert!(href.starts_with("data:image/png;base64,iVBORw0K"), "{href}");
+    assert_eq!(count, 1);
+    assert_ne!(replaced, Some(href));
+}
+
 /// The app's language becomes `lang` on `<html>`, which decides the glyphs and the
 /// screen reader's voice for the whole page.
 #[wasm_bindgen_test]
@@ -2620,6 +2672,81 @@ fn label_style_and_color_change_the_rendered_text() {
             "",
             "既定へ戻すと色の指定が消えること"
         );
+        Ok(())
+    });
+}
+
+/// `set_color` of the headings and labels colors the text alone, and it stays when the
+/// text is written again.
+#[wasm_bindgen_test]
+fn text_colors_reach_headings_and_labels() {
+    with_ui(|ui| {
+        let expander = ui.expander("Details")?;
+        let body = ui.label("Body")?;
+        expander.set_child(&body);
+        let group = ui.group("Group")?;
+        let inside = ui.label("Inside")?;
+        group.set_child(&inside);
+        let checkbox = ui.checkbox("Check")?;
+        let toggle = ui.toggle("Switch")?;
+        let radio = ui.radio_group()?;
+        radio.set_items(&["One", "Two"]);
+        let stack = ui.stack(Orientation::Vertical)?;
+        let widgets: [&dyn Widget; 5] = [&expander, &group, &checkbox, &toggle, &radio];
+        for widget in widgets {
+            stack.append(widget);
+        }
+        let _mounted = Mounted::new(&stack);
+        let root = stack.native_element();
+        let plain = computed(&root, "color");
+        // 既定と違う色で描かれる要素の文字。入れ物が染まれば中身の文字も混ざる。
+        let colored = || {
+            let all = root.query_selector_all("*").expect("要素の一覧");
+            (0..all.length())
+                .filter_map(|index| all.item(index)?.dyn_into::<Element>().ok())
+                .filter(|element| element.tag_name() != "INPUT")
+                .filter(|element| computed(element, "color") != plain)
+                .map(|element| element.text_content().unwrap_or_default())
+                .collect::<Vec<_>>()
+        };
+        let set_color = |color| {
+            expander.set_color(color);
+            group.set_color(color);
+            checkbox.set_color(color);
+            toggle.set_color(color);
+            radio.set_color(color);
+        };
+
+        assert!(colored().is_empty(), "既定では色が付かないこと");
+        set_color(TextColor::Danger);
+        assert_eq!(
+            colored(),
+            ["Details", "Group", "Check", "Switch", "One", "Two"],
+            "文字だけが染まること"
+        );
+        let summary = root
+            .query_selector("summary")
+            .expect("検索")
+            .expect("summary");
+        assert_eq!(computed(&summary, "color"), plain, "三角は染めないこと");
+
+        expander.set_text("Other");
+        assert_eq!(expander.text(), "Other");
+        assert_eq!(summary.text_content().as_deref(), Some("Other"));
+        group.set_text("Named");
+        radio.set_items(&["Three"]);
+        for enabled in [false, true] {
+            expander.set_enabled(enabled);
+            checkbox.set_enabled(enabled);
+        }
+        assert_eq!(
+            colored(),
+            ["Other", "Named", "Check", "Switch", "Three"],
+            "書き直しても残ること"
+        );
+
+        set_color(TextColor::Default);
+        assert!(colored().is_empty(), "既定へ戻ること");
         Ok(())
     });
 }
@@ -14377,4 +14504,102 @@ async fn desktop_notifications_go_through_the_notification_api() {
     restore
         .call0(&wasm_bindgen::JsValue::NULL)
         .expect("元に戻す");
+}
+
+/// `is_active` follows the browser's own answer, `on_active_change` comes in a task of
+/// its own and only for changes, and closing the window ends the activity.
+#[wasm_bindgen_test]
+async fn window_activity_follows_the_page() {
+    let mut kept = None;
+    with_ui(|ui| {
+        kept = Some(ui.window("アクティブ", 400.0, 300.0)?);
+        Ok(())
+    });
+    let window = kept.expect("window");
+    let page = web_sys::window().expect("window");
+    let document = page.document().expect("document");
+    let focused = document.has_focus().unwrap_or(false) && !document.hidden();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    window.on_active_change({
+        let seen = seen.clone();
+        move |active| seen.borrow_mut().push(active)
+    });
+    assert_eq!(window.is_active(), focused);
+    frames_until(|| !seen.borrow().is_empty() || !focused).await;
+    assert_eq!(seen.borrow().len(), usize::from(focused));
+
+    // 状態の変わらない合図では知らせない。
+    for event in ["blur", "focus"] {
+        let event = web_sys::Event::new(event).expect("Event");
+        page.dispatch_event(&event).expect("dispatch");
+    }
+    next_frames().await;
+    assert_eq!(seen.borrow().len(), usize::from(focused));
+
+    window.simulate_active(true);
+    frames_until(|| seen.borrow().last() == Some(&true)).await;
+    window.close();
+    assert!(!window.is_active());
+    frames_until(|| seen.borrow().last() == Some(&false)).await;
+    window.show();
+    frames_until(|| seen.borrow().last() == Some(&true)).await;
+    assert_eq!(*seen.borrow(), [true, false, true]);
+    window.close();
+}
+
+/// Moving the focus into an `<iframe>` raises `blur` on the page's window, but the
+/// window stays active. Checked where the browser gives the page the focus.
+#[wasm_bindgen_test]
+async fn window_stays_active_while_an_iframe_has_the_focus() {
+    let mut kept = None;
+    with_ui(|ui| {
+        kept = Some(ui.window("iframe", 400.0, 300.0)?);
+        Ok(())
+    });
+    let window = kept.expect("window");
+    let page = web_sys::window().expect("window");
+    let document = page.document().expect("document");
+    if !document.has_focus().unwrap_or(false) || document.hidden() {
+        window.close();
+        return;
+    }
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    window.on_active_change({
+        let seen = seen.clone();
+        move |active| seen.borrow_mut().push(active)
+    });
+    // 作ったときの通知は、混んだブラウザでは数フレーム遅れる。届いてから始める。
+    frames_until(|| !seen.borrow().is_empty()).await;
+    assert_eq!(*seen.borrow(), [true]);
+    seen.borrow_mut().clear();
+    let blurred = Rc::new(Cell::new(false));
+    let on_blur = wasm_bindgen::closure::Closure::<dyn FnMut()>::new({
+        let blurred = blurred.clone();
+        move || blurred.set(true)
+    });
+    page.add_event_listener_with_callback("blur", on_blur.as_ref().unchecked_ref())
+        .expect("addEventListener");
+
+    let frame: HtmlElement = document
+        .create_element("iframe")
+        .expect("iframe")
+        .unchecked_into();
+    frame.set_attribute("srcdoc", "<input>").expect("srcdoc");
+    document
+        .body()
+        .expect("body")
+        .append_child(&frame)
+        .expect("append");
+    next_frames().await;
+    frame.focus().expect("focus");
+    frames_until(|| blurred.get()).await;
+    next_frames().await;
+    // `blur` を出さないブラウザでも、アクティブのままなのは同じ。
+    assert!(window.is_active());
+    assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+
+    page.remove_event_listener_with_callback("blur", on_blur.as_ref().unchecked_ref())
+        .expect("removeEventListener");
+    frame.remove();
+    window.close();
 }

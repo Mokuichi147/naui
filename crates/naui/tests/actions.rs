@@ -1,6 +1,6 @@
 //! The testing actions (typing, answering dialogs, a toast's buttons, the close
 //! button, pointer events, choosing and dropping files, a calendar's day, pressing
-//! shortcuts), run with `naui::testing` on every platform's real event loop.
+//! shortcuts, switching away from a window), run with `naui::testing` on every platform's real event loop.
 //!
 //! ```sh
 //! cargo test -p naui --test actions                                   # macOS, Linux, Windows
@@ -36,6 +36,9 @@ naui::test_cases!(
     desktop_notifications_are_kept_instead_of_sent,
     shortcuts_go_from_the_focus_outward,
     a_page_goes_over_the_root_and_back,
+    switching_away_from_a_window_is_reported,
+    a_window_may_close_when_it_becomes_active,
+    a_sheet_leaves_its_window_active,
 );
 
 /// Records every value a notification passes.
@@ -794,6 +797,88 @@ async fn a_page_goes_over_the_root_and_back(ui: Ui) -> Result<()> {
     assert_eq!((pages.len(), backs.get()), (0, 1));
     pages.go_back();
     assert_eq!(backs.get(), 1, "nothing to go back from");
+    window.close();
+    Ok(())
+}
+
+/// `simulate_active` reaches `on_active_change` once per change, on the event loop's
+/// next turn, and a window that is not shown is inactive.
+async fn switching_away_from_a_window_is_reported(ui: Ui) -> Result<()> {
+    let window = ui.window("activity", 320.0, 200.0)?;
+    window.simulate_active(true);
+    // On the Web a window is shown from the start.
+    assert!(!window.is_active() || cfg!(target_arch = "wasm32"));
+    window.show();
+    testing::wait_until(&ui, || window.is_active()).await?;
+    testing::settle(&ui).await;
+
+    let (seen, sink) = recorder::<bool>();
+    window.on_active_change(sink);
+    window.simulate_active(true);
+    testing::settle(&ui).await;
+    assert!(seen.borrow().is_empty(), "already active");
+
+    window.simulate_active(false);
+    assert!(!window.is_active());
+    assert!(seen.borrow().is_empty(), "not from inside the call");
+    testing::wait_until(&ui, || !seen.borrow().is_empty()).await?;
+    window.simulate_active(false);
+    window.simulate_active(true);
+    window.simulate_active(false);
+    testing::settle(&ui).await;
+    assert_eq!(*seen.borrow(), [false], "there and back is not a change");
+
+    window.simulate_active(true);
+    testing::wait_until(&ui, || seen.borrow().len() == 2).await?;
+    window.close();
+    assert!(!window.is_active());
+    testing::wait_until(&ui, || seen.borrow().len() == 3).await?;
+    assert_eq!(*seen.borrow(), [false, true, false]);
+    Ok(())
+}
+
+/// Closing the window from inside `on_active_change` is safe, and is reported once the
+/// closure has returned.
+async fn a_window_may_close_when_it_becomes_active(ui: Ui) -> Result<()> {
+    let window = shown_window(&ui, "closes itself")?;
+    window.simulate_active(false);
+    testing::settle(&ui).await;
+    let (seen, mut sink) = recorder::<bool>();
+    window.on_active_change({
+        let window = window.downgrade();
+        move |active| {
+            sink(active);
+            if let Some(window) = window.upgrade().filter(|_| active) {
+                window.close();
+            }
+        }
+    });
+    window.simulate_active(true);
+    testing::wait_until(&ui, || seen.borrow().len() == 2).await?;
+    testing::settle(&ui).await;
+    assert_eq!(*seen.borrow(), [true, false]);
+    assert!(!window.is_visible());
+    Ok(())
+}
+
+/// Opening a sheet on a window does not make it inactive. Where the test's window is not
+/// in front to begin with, it stays inactive.
+async fn a_sheet_leaves_its_window_active(ui: Ui) -> Result<()> {
+    let window = shown_window(&ui, "under a sheet")?;
+    window.set_child(&ui.label("content")?);
+    testing::settle(&ui).await;
+    let before = window.is_active();
+    let (seen, sink) = recorder::<bool>();
+    window.on_active_change(sink);
+    let sheet = ui.sheet("a sheet")?;
+    sheet.set_child(&ui.text_input("")?);
+    sheet.set_buttons(DialogButtons::new().primary("Done"));
+    sheet.open();
+    testing::settle(&ui).await;
+    assert_eq!(window.is_active(), before);
+    assert!(seen.borrow().is_empty());
+    sheet.close();
+    testing::settle(&ui).await;
     window.close();
     Ok(())
 }

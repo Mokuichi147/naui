@@ -29,13 +29,15 @@ mod ios {
     use naui_core::{
         Align, Breakpoint, EventResponse, GridCell, Key, KeyEvent, Length, MenuItem, MenuSpec,
         Modifiers, Orientation, Padding, Result, Shortcut, SidebarItem, SidebarSection, Sizing,
-        ToolbarIcon, ToolbarItem, Track, TreeItem,
+        TextColor, ToolbarIcon, ToolbarItem, Track, TreeItem,
     };
     use naui_ios::{TreeRow, Ui, Widget, Window};
     use objc2::{msg_send, rc::Retained, runtime::AnyObject};
     use objc2_core_foundation::CGPoint;
     use objc2_foundation::NSIndexPath;
-    use objc2_ui_kit::{NSIndexPathUIKitAdditions as _, UIButton, UIControlEvents};
+    use objc2_ui_kit::{
+        NSIndexPathUIKitAdditions as _, UIButton, UIColor, UIControlEvents, UILabel, UIView,
+    };
 
     type Case = (
         &'static str,
@@ -63,6 +65,7 @@ mod ios {
         scroll_is_as_tall_as_its_content,
         size_and_resize_are_reported,
         windows_stack_and_close,
+        only_the_front_window_is_active,
         toolbar_goes_to_a_bar,
         menu_bar_checks_and_shortcuts,
         sidebar_selects_and_collapses,
@@ -78,6 +81,7 @@ mod ios {
         a_tree_builds_the_rows_on_screen,
         a_tree_builder_can_touch_the_tree,
         a_page_goes_onto_the_navigation_controller,
+        text_colors_reach_headings_and_labels,
     ];
 
     pub fn main() {
@@ -111,6 +115,15 @@ mod ios {
                     .await;
                     println!("{}", if outcome { "ok" } else { "FAILED" });
                     failed += usize::from(!outcome);
+                    let shown = SHOWN.with(|shown| shown.take());
+                    if !outcome {
+                        // 落ちたテストは窓を残す。次の窓はその上に重なって出るので、
+                        // 閉じないと関係のないテストまで落ちる。
+                        for window in shown.iter().rev() {
+                            window.close();
+                        }
+                        settle(&ui).await;
+                    }
                 }
                 println!(
                     "\ntest result: {}. {} passed; {failed} failed; 0 ignored; 0 measured; {} filtered out\n",
@@ -164,11 +177,17 @@ mod ios {
         );
     }
 
+    thread_local! {
+        /// The windows [`show`] opened in the case running now.
+        static SHOWN: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
+    }
+
     /// Shows `root` in a 300 x 400 window, and waits for its layout.
     async fn show(ui: &Ui, root: &dyn Widget) -> Window {
         let window = ui.window("test", 300.0, 400.0).expect("窓");
         window.set_child(root);
         window.show();
+        SHOWN.with(|shown| shown.borrow_mut().push(window.clone()));
         settle(ui).await;
         window
     }
@@ -177,6 +196,92 @@ mod ios {
         let count = Rc::new(Cell::new(0));
         let inner = count.clone();
         (count, move || inner.set(inner.get() + 1))
+    }
+
+    /// The colors of the texts `view` shows, by its `UILabel`s.
+    fn text_colors(view: &UIView) -> Vec<(String, Retained<UIColor>)> {
+        let mut found = Vec::new();
+        if let Some(label) = view.downcast_ref::<UILabel>() {
+            let text = label.text().map(|text| text.to_string());
+            let color = label.textColor().expect("文字の色");
+            found.push((text.unwrap_or_default(), color));
+        }
+        for child in view.subviews() {
+            found.extend(text_colors(&child));
+        }
+        found
+    }
+
+    /// `set_color` of the headings and labels colors the text alone, stays when the text
+    /// is written again, and gives way to the disabled look.
+    async fn text_colors_reach_headings_and_labels(ui: Ui) -> Result<()> {
+        let expander = ui.expander("Details")?;
+        expander.set_child(&ui.label("Body")?);
+        expander.set_expanded(true);
+        let group = ui.group("Group")?;
+        group.set_child(&ui.label("Inside")?);
+        let checkbox = ui.checkbox("Check")?;
+        let toggle = ui.toggle("Switch")?;
+        let radio = ui.radio_group()?;
+        radio.set_items(&["One", "Two"]);
+        let root = ui.stack(Orientation::Vertical)?;
+        let widgets: [&dyn Widget; 5] = [&expander, &group, &checkbox, &toggle, &radio];
+        for widget in widgets {
+            root.append(widget);
+        }
+        let window = show(&ui, &root).await;
+        let red = || {
+            let all = text_colors(&root.native_view());
+            all.into_iter()
+                .filter(|(_, color)| **color == *UIColor::systemRedColor())
+                .map(|(text, _)| text)
+                .collect::<Vec<_>>()
+        };
+        let group_color = || {
+            let all = text_colors(&group.native_view());
+            let heading = all.into_iter().find(|(text, _)| text == "Group");
+            heading.expect("見出し").1
+        };
+        let set_color = |color| {
+            expander.set_color(color);
+            group.set_color(color);
+            checkbox.set_color(color);
+            toggle.set_color(color);
+            radio.set_color(color);
+        };
+        let set_enabled = |enabled| {
+            expander.set_enabled(enabled);
+            checkbox.set_enabled(enabled);
+            toggle.set_enabled(enabled);
+            radio.set_enabled(enabled);
+        };
+
+        assert!(red().is_empty(), "{:?}", red());
+        let heading = group_color();
+        set_color(TextColor::Danger);
+        settle(&ui).await;
+        assert_eq!(red(), ["Details", "Group", "Check", "Switch", "One", "Two"]);
+
+        expander.set_text("Other");
+        checkbox.set_checked(true);
+        radio.set_items(&["Three"]);
+        settle(&ui).await;
+        assert_eq!(red(), ["Other", "Group", "Check", "Switch", "Three"]);
+
+        // `Group` には有効・無効が無い。
+        set_enabled(false);
+        settle(&ui).await;
+        assert_eq!(red(), ["Group"], "無効の間は役割の色を出さない");
+        set_enabled(true);
+        settle(&ui).await;
+        assert_eq!(red(), ["Other", "Group", "Check", "Switch", "Three"]);
+
+        set_color(TextColor::Default);
+        settle(&ui).await;
+        assert!(red().is_empty(), "{:?}", red());
+        assert_eq!(group_color(), heading, "見出しは元の淡い色へ戻る");
+        window.close();
+        Ok(())
     }
 
     // ------------------------------------------------------------- 並べ方
@@ -490,6 +595,28 @@ mod ios {
         })
         .await;
         second.close();
+        Ok(())
+    }
+
+    async fn only_the_front_window_is_active(ui: Ui) -> Result<()> {
+        let first = show(&ui, &ui.label("first")?).await;
+        wait(&ui, "シーンがアクティブになる", || {
+            first.is_active()
+        })
+        .await;
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        first.on_active_change({
+            let seen = seen.clone();
+            move |active| seen.borrow_mut().push(active)
+        });
+        let second = show(&ui, &ui.label("second")?).await;
+        assert!(second.is_active() && !first.is_active());
+        wait(&ui, "覆われた", || *seen.borrow() == [false]).await;
+        second.close();
+        wait(&ui, "手前へ戻る", || *seen.borrow() == [false, true]).await;
+        assert!(!second.is_active());
+        first.close();
+        wait(&ui, "閉じた", || *seen.borrow() == [false, true, false]).await;
         Ok(())
     }
 
@@ -884,9 +1011,10 @@ mod ios {
         let web = inside.objectAtIndex(0);
         // WebKit は初めてのページで自分のプロセスを立ち上げる。起動した直後のシミュレータ
         // では、手元の Mac でも 2 秒ほどかかり、CI では普段の 3 秒の待ちを超えることがある。
-        // naui-webview のテストと同じく 30 秒まで待つ。
+        // CI では普段 3〜10 秒だが、混んだランナーで 37 秒待っても終わらなかったことが
+        // ある。終わればすぐ進むので、2 分まで待つ。
         // SAFETY: `WKWebView` の `isLoading` は引数の無い BOOL。
-        wait_tries(&ui, "SVG のページ", 3000, || !unsafe {
+        wait_tries(&ui, "SVG のページ", 12_000, || !unsafe {
             objc2::msg_send![&web, isLoading]
         })
         .await;

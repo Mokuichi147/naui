@@ -21,6 +21,7 @@ that shape are covered in
 | Restoring a saved window (`set_placement`) | Size, position and state | Size, position and state | Fullscreen only (the system decides the size) | Size and state | Size only (fullscreen needs a user action) |
 | Maximizing and minimizing | Possible | Possible | Not possible | Possible (minimizing cannot be detected on Wayland) | Not possible |
 | Full screen | Possible | Possible | Possible (hides the bars) | Possible | Only from within a user action |
+| What makes a window inactive (`on_active_change`) | Another window or app, a file dialog | Another window or app, a file dialog | Another window on top, leaving the app, a system alert | Another window or app, a file dialog, the `ColorPicker`'s dialog | Another tab or app (all windows of the page together) |
 | `Sender::send` from `std::thread::spawn` | Possible | Possible | Possible | Possible | Not possible (no threads) |
 | Where dragged `List` rows will land | The rows open a gap | A line between the rows | The rows open a gap | A line in the accent color | A line in the `Highlight` system color |
 | Scrolling while dragging `List` rows near the edge | No | Yes | Yes | No | As the browser does |
@@ -354,6 +355,13 @@ that shape are covered in
   position for when the window returns to the normal state. A requested position
   takes effect when it returns to the normal state. `set_size` does the same with
   the size on Windows, macOS and Linux.
+- `on_active_change` tells which window the user is working in, not whether it can be
+  seen: a window beside another app's is inactive while that app is in use, and no
+  platform is asked whether a window is covered. A file dialog makes the window
+  inactive on Windows, macOS and Linux, where it is a window of its own (macOS's
+  `NSOpenPanel` becomes the main window; on Linux it may belong to another process,
+  the portal, so naui cannot tell it from another app). When the last window closes,
+  the app may end before `false` arrives.
 - `placement` / `set_placement` restore only the size and state on Linux, and only
   the size on the Web (the size requested with `set_size`, not the browser's;
   fullscreen is refused outside a user action). naui does not store the placement
@@ -389,6 +397,21 @@ that shape are covered in
 - Keys pressed in a `Dialog` or `Sheet` do not reach the window's `on_key_down` or
   shortcuts. Keys pressed while an IME is composing reach no shortcut.
 
+### App icon
+
+- `Settings::icon` is the icon of the running app. What shows an app that is not
+  running (the Finder, Explorer, the Start menu, app launchers) reads the icon from
+  the package, which has to carry it as well
+  ([The app icon](distribution/app-icon.md)).
+- On macOS, Activity Monitor and Mission Control show the icon of the `.app`, so an app
+  started as a bare executable has a generic one there. A Cargo runner that wraps it is
+  described in [The app icon](distribution/app-icon.md#cargo-run-in-an-app).
+- It has no effect on iOS, nor in GNOME, which takes the icon only from the `.desktop`
+  file named after the app ID, for X11 windows too. Other Wayland compositors need
+  `xdg-toplevel-icon` and GTK 4.20.
+- It is set once at startup and cannot be changed while the app runs, and all windows
+  share it.
+
 ### Desktop notifications
 
 - Whether a desktop notification appears depends on how the app is installed;
@@ -407,7 +430,8 @@ that shape are covered in
   buttons and no schedule.
 - A click after the app has exited reaches nothing on Linux and the Web. macOS
   and Windows start the app and hand the click to `on_activate`.
-- On Windows, naui has no setting for the icon of an app that is not packaged.
+- On Windows, the notifications of an app that is not packaged show a generic icon:
+  `Settings::icon` is not passed on to them, since Windows reads it from a file.
   The registration Windows App SDK writes for such an app (an AppUserModelID and
   a COM activator under `HKEY_CURRENT_USER\Software\Classes`), and the entries
   Windows itself keeps for the app's notifications, stay after the app exits; an
@@ -482,6 +506,9 @@ that shape are covered in
 - `Canvas::send_pointer` and `send_wheel` make no native event: the event goes to
   `on_pointer` or `on_wheel` as given, so an outer scroll view does not scroll on
   `Continue`, and a right-click opens no context menu.
+- `Window::simulate_active` moves nothing on screen: it replaces the platform's
+  answer for that window from then on, so it does not check that the platform tells
+  about the switch.
 - `Window::request_close` does nothing on the Web, where `on_close_request` is
   never called. On macOS it goes through `performClose:`, as ⌘W does, so AppKit
   plays the alert sound when `on_close_request` keeps the window open. On Windows
@@ -673,6 +700,9 @@ that shape are covered in
   screen whose scale differs from the primary one, it differs from `position`.
   Restoring across screens with different DPI has not been checked on a real
   device.
+- `Window::is_active` follows `WM_ACTIVATE`. WinUI draws menus and the drop-downs of
+  `ComboBox` and the pickers in a window of their own, but does not activate it, so
+  the window they were opened from stays active.
 - `on_file_drop` is called a moment after the drop, once
   `GetStorageItemsAsync` has read the files. Files without a path (such as the
   inside of a zip shown by Explorer) are left out. Drops onto the title bar go to
@@ -774,6 +804,8 @@ that shape are covered in
   (`Fullscreen`). `isZoomed` is decided by whether the frame matches the screen's
   work area, so it may return `Maximized` even when the user has manually enlarged
   the window to fill the screen.
+- `Window::is_active` follows AppKit's main window. Switching to another app makes it
+  inactive, and coming back makes it active again.
 - Entering and leaving full screen completes after an animation, so `state` right
   after `set_state` is still the previous state. A state requested during the
   transition is applied after the animation ends.
@@ -855,6 +887,9 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
 - A `Sidebar` sits beside the content on iPad. On an iPhone, and where the window is
   narrower than about 640, UIKit shows the list and the content one at a time or hides
   the list, whatever `set_auto_collapse` says. Before iOS 26 it hides the list earlier.
+- `Window::is_active` is `true` only for the window on top while the scene is active.
+  UIKit also makes the scene inactive for what covers the app for a moment, such as a
+  system alert, so `on_active_change` may arrive while the app stays on screen.
 - `run` does not return: `UIApplicationMain` ends only with the process. Put what must
   happen at the end in the app's own callbacks.
 - `naui::ios` has no `run_for_test`, which the other backends offer: UIKit makes views
@@ -942,6 +977,11 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   window manager (Xvfb and so on), nobody responds to requests made after showing,
   and the state does not change (maximizing and full screen requested before
   showing do take effect when the window appears).
+- `Window::is_active` follows the focus the compositor or window manager gives, so
+  without a window manager (Xvfb and so on) a window may never become active. An open
+  popover, menu or drop-down keeps it active on both Wayland and X11. The dialog of
+  `ColorPicker` (`GtkColorDialog`) is a window of its own and makes it inactive, as a
+  file dialog does.
 - `on_file_drop` passes only files with a local path. Files offered only as URIs
   (remote locations that GVFS does not mount) are left out.
 
@@ -1008,8 +1048,13 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   may be read as a single item and the controls inside may not appear.
 - `Tree`'s `TreeItem::detail` fits on one line in the form `label — detail` to keep
   row heights uniform.
-- For success, warning and danger in `Label::set_color`, browsers have no
-  corresponding system colors, so naui decides the colors with `light-dark()`.
+- Browsers do not dim the label of a disabled `<input>`, so the text of a disabled
+  `Checkbox`, `Toggle` or `RadioGroup` keeps the color given with `set_color` (only
+  the box, switch or circles look disabled). A disabled `Expander`'s heading fades,
+  color and all.
+- For success, warning and danger in `Label::set_color` and the `set_color` of
+  headings and other labels, browsers have no corresponding system colors, so naui
+  decides the colors with `light-dark()`.
   Also, **Chromium-based browsers return gray for `AccentColor` instead of the OS
   accent color**, so `TextColor::Accent` becomes the OS color only in Firefox and
   Safari.
@@ -1052,6 +1097,12 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   full screen from within a user action (a click or key press), so
   `set_state(WindowState::Fullscreen)` at startup or from a timer is refused, and
   the state does not change. Safari on iPhone has no Fullscreen API.
+- `Window::is_active` is `document.hasFocus()` of a visible page, so all the windows of
+  a page are active or inactive together. It stays `true` while the focus is in an
+  `<iframe>` (such as a naui-webview), although `window` gets `blur` then. From there
+  the browser does not tell the page that the user switched to another app:
+  `on_active_change` passes `false` only once the page is hidden (another tab, or the
+  browser minimized), while `is_active` already answers `false`.
 - `on_file_drop` receives contents, not paths. Each file's `source` is a `blob:`
   URL that stays valid until the next drop onto the same widget or window, or
   until that widget or window is dropped. A dropped folder comes with only its

@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use naui_core::Result;
+use naui_core::{Result, TextColor};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     Control, Expander as XamlExpander, ExpanderCollapsedEventArgs, ExpanderExpandingEventArgs,
     TextBlock,
@@ -21,7 +21,7 @@ use windows_core::{Interface, HSTRING};
 
 use crate::to_error;
 use crate::ui_thread::{HandlerCell, UiThreadCell};
-use crate::widgets::{impl_widget, Widget};
+use crate::widgets::{apply_control_text_color, impl_widget, on_enabled_change, Widget};
 
 /// The handler notified when expansion changes.
 ///
@@ -56,11 +56,18 @@ impl ToggleHandler {
 struct ExpanderInner {
     native: XamlExpander,
     label: TextBlock,
+    color: Cell<TextColor>,
     /// Holds the content's handle, keeping it alive along with its callbacks.
     child: RefCell<Option<Box<dyn Widget>>>,
     handler: ToggleHandler,
     /// Changes made by `set_expanded` do not call `on_toggle`.
     silent: Cell<bool>,
+}
+
+impl ExpanderInner {
+    fn apply_color(&self) {
+        apply_control_text_color(&self.native, &self.label, self.color.get());
+    }
 }
 
 /// A container whose contents are shown and hidden by clicking its heading.
@@ -86,11 +93,13 @@ impl Expander {
         let this = Self(Rc::new(ExpanderInner {
             native,
             label,
+            color: Cell::new(TextColor::default()),
             child: RefCell::new(None),
             handler: ToggleHandler::new(),
             silent: Cell::new(false),
         }));
         this.connect()?;
+        on_enabled_change(&this.0.native, &this.0, ExpanderInner::apply_color)?;
         Ok(this)
     }
 
@@ -161,6 +170,16 @@ impl Expander {
         if let Ok(control) = self.0.native.cast::<Control>() {
             let _ = control.SetIsEnabled(enabled);
         }
+        self.0.apply_color();
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the chevron. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        self.0.apply_color();
     }
 
     /// The contents to collapse. Each call replaces them.
