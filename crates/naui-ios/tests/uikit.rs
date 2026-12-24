@@ -28,8 +28,9 @@ mod ios {
 
     use naui_core::{
         Align, Breakpoint, DragData, EventResponse, GridCell, Key, KeyEvent, Length, ListItem,
-        MenuItem, MenuSpec, Modifiers, Orientation, Padding, Result, SelectionMode, Shortcut,
-        SidebarItem, SidebarSection, Sizing, TextColor, ToolbarIcon, ToolbarItem, Track, TreeItem,
+        MenuItem, MenuSpec, Modifiers, Orientation, Padding, Result, RowMove, SelectionMode,
+        Shortcut, SidebarItem, SidebarSection, Sizing, TextColor, ToolbarIcon, ToolbarItem, Track,
+        TreeItem,
         TreeMove, TreePosition,
     };
     use naui_ios::{TreeRow, Ui, Widget, Window};
@@ -90,6 +91,7 @@ mod ios {
         a_page_goes_onto_the_navigation_controller,
         text_colors_reach_headings_and_labels,
         rows_are_dropped_on_other_widgets,
+        selected_rows_are_dragged_once,
         tree_items_move_with_their_state,
         tree_items_are_dragged_with_the_table,
     ];
@@ -1512,8 +1514,13 @@ mod ios {
         });
         let target = to.native_table();
         assert!(!session.can_drop(&target), "始まるまでは受けない");
+        let held = table.rectForRowAtIndexPath(&index_path(1));
+        session
+            .ivars()
+            .0
+            .set(CGPoint::new(10.0, held.origin.y + 5.0));
         let items = session.begin(&table, 1);
-        assert_eq!(items.len(), 2, "選択ごと動く");
+        assert_eq!(items.len(), 1);
         let text = NSString::from_str("public.utf8-plain-text");
         assert!(items
             .objectAtIndex(0)
@@ -1547,6 +1554,89 @@ mod ios {
         assert!(label.drop_data(&data));
         assert_eq!(outside.borrow().len(), 2);
         assert!(!label.drop_data(&DragData::new()), "断られたら false");
+        window.close();
+        Ok(())
+    }
+
+    /// UIKit asks for the items of every selected row in turn. The data goes along once,
+    /// and the destination is counted without the rows that were lifted.
+    async fn selected_rows_are_dragged_once(ui: Ui) -> Result<()> {
+        let window = ui.window("選んだ行を運ぶ", 400.0, 400.0)?;
+        let list = ui.list()?;
+        list.set_sizing(Sizing::fill());
+        list.set_items(&ListItem::list(["a", "b", "c", "d", "e"]));
+        list.set_selection_mode(SelectionMode::Multiple);
+        window.set_child(&list);
+        window.show();
+        settle(&ui).await;
+        let table = list.native_table();
+        let moves: Rc<RefCell<Vec<RowMove>>> = Rc::default();
+        list.on_reorder({
+            let moves = moves.clone();
+            move |moved| moves.borrow_mut().push(moved.clone())
+        });
+        list.set_reorderable(true);
+
+        // アプリの中だけのドラッグでは、行がそろって持ち上がる。
+        list.set_selection(&[0, 2]);
+        let session = FakeSession::new();
+        for row in [2, 0] {
+            assert_eq!(session.begin(&table, row).len(), 1);
+        }
+        // 残りは b, d, e。d の前へ。
+        session.ivars().1.set(Some(1));
+        assert_eq!(session.update(&table), UIDropOperation::Move);
+        session.perform_drop(&table);
+        session.end(&table);
+        assert_eq!(moves.borrow()[0], RowMove::new([0, 2], 3));
+
+        // ファイルは、選んだ行の数だけ重ねて渡さない。
+        let folder = std::env::temp_dir().join(format!("naui-drag-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("フォルダー");
+        let files = ["一.txt", "二.txt"].map(|name| folder.join(name));
+        for file in &files {
+            std::fs::write(file, "中身").expect("書ける");
+        }
+        let asked = Rc::new(Cell::new(0));
+        list.set_row_drag({
+            let (asked, files) = (asked.clone(), files.clone());
+            move |_| {
+                asked.set(asked.get() + 1);
+                Some(DragData::new().text("行").files(files.clone()))
+            }
+        });
+        list.set_selection(&[0, 1, 3]);
+        let session = FakeSession::new();
+        // 指があるのは 1 番の行。先に聞かれた行ではなく、つかんだ行が運ぶ。
+        let held = table.rectForRowAtIndexPath(&index_path(1));
+        session
+            .ivars()
+            .0
+            .set(CGPoint::new(10.0, held.origin.y + 5.0));
+        assert_eq!(session.begin(&table, 0).len(), 0);
+        let items = session.begin(&table, 1);
+        let names: Vec<_> = items
+            .iter()
+            .map(|item| {
+                item.itemProvider()
+                    .suggestedName()
+                    .map(|name| name.to_string())
+            })
+            .collect();
+        assert_eq!(names, [Some("一.txt".into()), Some("二.txt".into())]);
+        assert_eq!(session.begin(&table, 3).len(), 0, "二度は渡さない");
+        assert_eq!(asked.get(), 1, "アプリに聞くのは一度だけ");
+        // 持ち上がったのは 1 番の行だけなので、残りは 0, 2, 3, 4 番。
+        session.ivars().1.set(Some(3));
+        assert_eq!(session.update(&table), UIDropOperation::Move);
+        session.perform_drop(&table);
+        session.end(&table);
+        assert_eq!(moves.borrow()[1], RowMove::new([0, 1, 3], 4));
+
+        // 次のドラッグでは、また聞く。
+        assert_eq!(FakeSession::new().begin(&table, 4).len(), 2);
+        assert_eq!(asked.get(), 2);
+        std::fs::remove_dir_all(&folder).expect("片付け");
         window.close();
         Ok(())
     }

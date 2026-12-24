@@ -26,22 +26,27 @@ use crate::view_data;
 /// The closures of `on_drop`.
 pub(crate) type DataDrop = DropSlot<()>;
 
-/// The items of a drag of `rows` rows. The first one carries the text, and each file has
-/// an item of its own.
+/// The items of a drag with `data`: one for each file, or a single one without files. The
+/// first one carries the text.
 pub(crate) fn items(
     mtm: MainThreadMarker,
     data: Option<&DragData>,
-    rows: usize,
 ) -> Retained<NSArray<UIDragItem>> {
     let files = data.map_or(&[][..], |data| &data.files[..]);
-    let items: Vec<_> = (0..rows.max(files.len()))
+    let items: Vec<_> = (0..files.len().max(1))
         .map(|nth| {
             let provider = files.get(nth).and_then(|path| {
                 let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
                 // SAFETY: URL を渡している。読めないファイルでは nil。
-                unsafe {
+                let provider = unsafe {
                     NSItemProvider::initWithContentsOfURL(NSItemProvider::alloc(), Some(&url))
+                }?;
+                // 付けないと、受け取った側では「テキスト.txt」のような種類の名前になる。
+                if let Some(name) = path.file_name() {
+                    let name = NSString::from_str(&name.to_string_lossy());
+                    provider.setSuggestedName(Some(&name));
                 }
+                Some(provider)
             });
             let provider = provider.unwrap_or_else(NSItemProvider::new);
             let text = data.and_then(|data| data.text.as_ref());
