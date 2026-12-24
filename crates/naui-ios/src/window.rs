@@ -1038,9 +1038,8 @@ impl Window {
         Ok(())
     }
 
-    /// Shows the print options for `job` (`UIPrintInteractionController`): a sheet on
-    /// iPhone, a popover on iPad. Returns at once; the job's `on_finish` is called when
-    /// the print is over.
+    /// Shows the print options for `job` (`UIPrintInteractionController`). Returns
+    /// at once; the job's `on_finish` is called when the print is over.
     ///
     /// `Err` where the device cannot print, or while another print is in progress.
     pub fn print(&self, job: &PrintJob) -> Result<()> {
