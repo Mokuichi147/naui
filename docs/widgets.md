@@ -629,7 +629,9 @@ collected in [Known limitations](known-limitations.md).
   Rows are dragged with the table's `dragDelegate` and `dropDelegate`. A table offers
   only gaps, without a depth, so for a `Tree` naui draws the indented line itself; the
   row that takes the items is marked by UIKit. Drops onto other widgets come to a
-  `UIDropInteraction` on the window.
+  `UIDropInteraction` on the window. With several rows selected, only the one under the
+  finger is lifted and stands for all of them: a table does not reorder more than one
+  lifted row.
 - **`Checkbox` / `RadioGroup`**: `UIButton`s with the symbols `checkmark.square.fill`,
   `circle` and so on, reported to VoiceOver with their state.
 - **`PopupMenu`**: attached to a widget it is a `UIContextMenuInteraction`. Opened from
