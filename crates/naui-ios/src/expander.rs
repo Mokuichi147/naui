@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use block2::RcBlock;
-use naui_core::Padding;
+use naui_core::{Padding, TextColor};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObjectProtocol as _};
 use objc2::{MainThreadMarker, MainThreadOnly as _, Message as _};
@@ -21,7 +21,7 @@ use objc2_ui_kit::{
     UIControlEvents, UIImage, UIImageView, UIView, UIViewAnimationOptions,
 };
 
-use crate::button::{bare_configuration, configure, configured_button, press};
+use crate::button::{bare_configuration, configure, configured_button, press, set_text_color};
 use crate::layout::{self, Arrange, Available, Container, Host, RetainView as _, Size};
 use crate::trampoline::{ActionTarget, ValueHandler};
 use crate::widgets::{impl_widget, Widget};
@@ -174,6 +174,14 @@ impl Expander {
         configure(&self.0.header, |configuration| {
             configuration.setTitle(Some(&NSString::from_str(text)));
         });
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the chevron. While disabled, the text has the
+    /// disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        set_text_color(&self.0.header, color);
     }
 
     /// Whether it is expanded.

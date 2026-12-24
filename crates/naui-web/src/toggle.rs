@@ -11,17 +11,18 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use naui_core::Result;
+use naui_core::{Result, TextColor};
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, HtmlElement, HtmlInputElement};
 
 use crate::to_error;
-use crate::widgets::{create, impl_widget, Listener, Widget};
+use crate::widgets::{create, impl_widget, set_or_clear, Listener, Widget};
 
 struct ToggleInner {
-    /// `<label><input type="checkbox" switch>text</label>`
+    /// `<label><input type="checkbox" switch><span>text</span></label>`
     element: HtmlElement,
     input: HtmlInputElement,
+    text: HtmlElement,
     listener: RefCell<Option<Listener>>,
     /// `on_file_drop`.
     file_drop: crate::file_drop::FileDrop,
@@ -42,7 +43,7 @@ impl Toggle {
         // 分かるように添える。
         let _ = input.set_attribute("switch", "");
         let _ = input.set_attribute("role", "switch");
-        let text = create(doc, "span")?;
+        let text: HtmlElement = create(doc, "span")?.unchecked_into();
         text.set_text_content(Some(label));
         element
             .append_child(&input)
@@ -59,6 +60,7 @@ impl Toggle {
         Ok(Self(Rc::new(ToggleInner {
             element,
             input,
+            text,
             listener: RefCell::new(None),
             file_drop: Default::default(),
         })))
@@ -73,6 +75,14 @@ impl Toggle {
     /// when `checked` is written).
     pub fn set_on(&self, on: bool) {
         self.0.input.set_checked(on);
+    }
+
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the switch. The colors are those of
+    /// [`Label::set_color`](crate::Label::set_color).
+    pub fn set_color(&self, color: TextColor) {
+        set_or_clear(&self.0.text, "color", color.css_color());
     }
 
     pub fn set_enabled(&self, enabled: bool) {

@@ -202,6 +202,7 @@ fn main() {
         ),
         ("タブを外して空にできる", tabs_remove_and_clear),
         ("ウィンドウを設定して閉じられる", window_lifecycle),
+        ("アプリのアイコンが NSApplication に届く", app_icon_reaches_the_app),
         ("ナビバーの選択がネイティブと往復する", navbar_selection),
         ("ドックが等幅の項目を持つ", dock_items),
         ("タブが中身ごと切り替わる", tabs_selection),
@@ -889,6 +890,10 @@ fn main() {
         (
             "折りたたみがクリックで開閉し、変わった後を通知する",
             expander_toggles_and_notifies,
+        ),
+        (
+            "見出しとラベルの文字だけが役割の色になり、無効の間は無効の色になる",
+            text_colors_reach_headings_and_labels,
         ),
         (
             "たたんだ折りたたみの中身がレイアウトから外れる",
@@ -4285,6 +4290,28 @@ fn reopen_reaches_the_closure(ui: &Ui) -> Result<()> {
 
 /// A window goes through creation, configuration and closing (without double
 /// frees).
+/// `Settings::icon` becomes the app's icon image, which the Dock shows, and the icon of
+/// naui's dialogs.
+fn app_icon_reaches_the_app(ui: &Ui) -> Result<()> {
+    let mtm = MainThreadMarker::new().expect("メインスレッド");
+    let dialog = ui.dialog("題")?;
+    let widths = || {
+        let app = NSApplication::sharedApplication(mtm);
+        let app = app.applicationIconImage().expect("アプリのアイコン");
+        let alert = dialog.native_alert().icon().expect("ダイアログのアイコン");
+        [app.size().width, alert.size().width]
+    };
+    let before = widths();
+    let png = naui_core::media::encode_png(48, 48, &[200; 48 * 48 * 4])?;
+    naui_macos::apply_icon_for_test(mtm, Some(&naui_core::AppIcon::from_png(&png)?));
+    let given = widths();
+    naui_macos::apply_icon_for_test(mtm, None);
+    assert!(before.iter().all(|width| *width != 48.0), "{before:?}");
+    assert_eq!(given, [48.0; 2]);
+    assert_eq!(widths(), before, "元のアイコンへ戻る");
+    Ok(())
+}
+
 fn window_lifecycle(ui: &Ui) -> Result<()> {
     let window = ui.window("タイトル", 420.0, 260.0)?;
     assert_eq!(window.title(), "タイトル");
@@ -6923,6 +6950,106 @@ fn expander_toggles_and_notifies(ui: &Ui) -> Result<()> {
         "詳細",
         "見出しのボタンへ文字が届くこと"
     );
+    Ok(())
+}
+
+/// How many reddish pixels a laid out view draws.
+fn reddish_pixels(view: &NSView) -> usize {
+    let bounds = view.bounds();
+    let bitmap = view
+        .bitmapImageRepForCachingDisplayInRect(bounds)
+        .expect("ビットマップを用意できること");
+    view.cacheDisplayInRect_toBitmapImageRep(bounds, &bitmap);
+    let red = |x, y| {
+        bitmap
+            .colorAtX_y(x, y)
+            .and_then(|color| color.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace()))
+            .is_some_and(|color| {
+                color.alphaComponent() > 0.3 && color.redComponent() - color.greenComponent() > 0.3
+            })
+    };
+    (0..bitmap.pixelsHigh())
+        .flat_map(|y| (0..bitmap.pixelsWide()).map(move |x| (x, y)))
+        .filter(|&(x, y)| red(x, y))
+        .count()
+}
+
+/// `set_color` of the headings and labels colors the drawn text and nothing else, stays
+/// through every rewrite of the text, and gives way to the disabled look.
+fn text_colors_reach_headings_and_labels(ui: &Ui) -> Result<()> {
+    let expander = ui.expander("Details")?;
+    let body = ui.label("Body")?;
+    expander.set_child(&body);
+    expander.set_expanded(true);
+    let group = ui.group("Group")?;
+    let inside = ui.label("Inside")?;
+    group.set_child(&inside);
+    let checkbox = ui.checkbox("Check")?;
+    let toggle = ui.toggle("Switch")?;
+    let radio = ui.radio_group()?;
+    radio.set_items(&["One", "Two"]);
+
+    // 窓は出さない。中身を組んで描かせるだけ。
+    let stack = ui.stack(Orientation::Vertical)?;
+    let widgets: [&dyn Widget; 5] = [&expander, &group, &checkbox, &toggle, &radio];
+    for widget in widgets {
+        stack.append(widget);
+    }
+    let window = ui.window("色", 320.0, 400.0)?;
+    window.set_child(&stack);
+    let red = || {
+        stack.native_view().layoutSubtreeIfNeeded();
+        widgets.map(|widget| reddish_pixels(&widget.native_view()) > 0)
+    };
+    let set_color = |color| {
+        expander.set_color(color);
+        group.set_color(color);
+        checkbox.set_color(color);
+        toggle.set_color(color);
+        radio.set_color(color);
+    };
+    let set_enabled = |enabled| {
+        expander.set_enabled(enabled);
+        checkbox.set_enabled(enabled);
+        toggle.set_enabled(enabled);
+        radio.set_enabled(enabled);
+    };
+
+    assert_eq!(red(), [false; 5], "既定では色が付かないこと");
+    set_color(TextColor::Danger);
+    assert_eq!(red(), [true; 5], "どれも文字が染まること");
+    for content in [&body, &inside] {
+        assert_eq!(
+            reddish_pixels(&content.native_view()),
+            0,
+            "中身には色が移らないこと"
+        );
+    }
+    assert!(
+        expander.native_header().contentTintColor().is_none(),
+        "三角は染めないこと"
+    );
+
+    // 文字・項目・開閉を書き直しても色は残る。
+    expander.set_text("Other");
+    expander.set_expanded(false);
+    group.set_text("Other");
+    checkbox.set_checked(true);
+    radio.set_items(&["Three"]);
+    assert_eq!(expander.text(), "Other");
+    assert_eq!(red(), [true; 5], "書き直しても色が残ること");
+
+    // 無効の間は無効の色。`Group` には有効・無効が無い。
+    set_enabled(false);
+    let only_group = [false, true, false, false, false];
+    assert_eq!(red(), only_group, "無効の間は役割の色を出さないこと");
+    set_color(TextColor::Danger);
+    assert_eq!(red(), only_group, "無効の間に指定しても同じこと");
+    set_enabled(true);
+    assert_eq!(red(), [true; 5], "有効へ戻すと役割の色も戻ること");
+
+    set_color(TextColor::Default);
+    assert_eq!(red(), [false; 5], "既定へ戻ること");
     Ok(())
 }
 

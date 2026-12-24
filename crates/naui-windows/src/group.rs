@@ -147,9 +147,6 @@ impl Group {
             .map_err(|e| to_error("create the Group", e))?;
 
         let heading = TextBlock::new().map_err(|e| to_error("create the Group heading", e))?;
-        if let Some(style) = crate::widgets::label_style(TextStyle::Heading, TextColor::Default) {
-            let _ = heading.SetStyle(&style);
-        }
         let _ = heading.SetTextWrapping(TextWrapping::NoWrap);
         let _ = heading.SetTextTrimming(TextTrimming::CharacterEllipsis);
         let _ = heading.SetMargin(Thickness {
@@ -184,6 +181,7 @@ impl Group {
             card,
             child: RefCell::new(None),
         }));
+        this.set_color(TextColor::Default);
         this.set_text(text);
         Ok(this)
     }
@@ -205,6 +203,15 @@ impl Group {
         } else {
             Visibility::Visible
         });
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the heading takes the color, not the content.
+    pub fn set_color(&self, color: TextColor) {
+        if let Some(style) = crate::widgets::label_style(TextStyle::Heading, color) {
+            let _ = self.0.heading.SetStyle(&style);
+        }
     }
 
     /// The space between the card's edge and the content. The default is

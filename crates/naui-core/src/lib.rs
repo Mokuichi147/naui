@@ -17,6 +17,7 @@
 /// are preserved.
 pub(crate) type Slot<F> = Option<Box<F>>;
 
+mod app_icon;
 mod bitmap;
 mod button;
 mod canvas;
@@ -61,6 +62,9 @@ mod ui_text;
 mod weak;
 mod window;
 
+#[doc(hidden)]
+pub use app_icon::scale_icon;
+pub use app_icon::AppIcon;
 pub use bitmap::{Bitmap, BitmapData};
 pub use button::ButtonRole;
 #[doc(hidden)]
@@ -349,6 +353,9 @@ pub struct Settings {
     /// The files and URLs to open at launch. `None` (the default) reads them from
     /// the command line. See [`Settings::open_targets`].
     pub open_targets: Option<Vec<OpenTarget>>,
+    /// The app's icon. `None` (the default) leaves the platform's own. See
+    /// [`Settings::icon`].
+    pub icon: Option<AppIcon>,
 }
 
 impl Settings {
@@ -368,6 +375,7 @@ impl Settings {
             layout_direction: LayoutDirection::Auto,
             single_instance: true,
             open_targets: None,
+            icon: None,
         }
     }
 
@@ -482,6 +490,36 @@ impl Settings {
     /// is handed over to it ([`Settings::single_instance`]).
     pub fn open_targets(mut self, targets: impl IntoIterator<Item = OpenTarget>) -> Self {
         self.open_targets = Some(targets.into_iter().collect());
+        self
+    }
+
+    /// Sets the app's icon: one square PNG for every platform.
+    ///
+    /// ```
+    /// # fn main() -> naui_core::Result<()> {
+    /// # use naui_core::{AppIcon, Settings};
+    /// # let png = naui_core::media::encode_png(1, 1, &[0; 4])?;
+    /// // In an app: `include_bytes!("../assets/icon.png")`.
+    /// let settings = Settings::new("viewer").icon(AppIcon::from_png(&png)?);
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// It is what the running app shows, so `cargo run` has it too:
+    ///
+    /// | Windows | macOS | iOS | Linux | Web |
+    /// | --- | --- | --- | --- | --- |
+    /// | `WM_SETICON` on each window: the taskbar, Alt+Tab | `NSApplication.applicationIconImage`: the Dock, and `NSAlert.icon`: dialogs | Not used: the icon comes from the app bundle | `gdk_toplevel_set_icon_list` on each window: X11, and Wayland compositors with `xdg-toplevel-icon` (GTK 4.20). Not in GNOME | `<link rel="icon">`: the browser's tab |
+    ///
+    /// Where the app is installed (the Finder, the Start menu, an app launcher), the
+    /// OS shows the icon of the package without starting the app, so the package
+    /// needs the icon as well. When it has one, naui leaves it in place on macOS (an
+    /// icon declared in the bundle's `Info.plist`), on Linux (an icon named after
+    /// [`Settings::app_id`] in the icon theme) and on the Web (a `<link rel="icon">`
+    /// in the page), since it may be made for that platform. What each way of
+    /// distributing an app needs is in `docs/distribution/app-icon.md`.
+    pub fn icon(mut self, icon: AppIcon) -> Self {
+        self.icon = Some(icon);
         self
     }
 

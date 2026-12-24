@@ -28,6 +28,10 @@ sed -e "s/@VERSION@/${version%%-*}/g" "$here/Info.plist" >"$app/Contents/Info.pl
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 printf 'APPL????' >"$app/Contents/PkgInfo"
 cp -R "$gallery/assets" "$app/Contents/Resources/assets"
+
+# アプリのアイコン。Info.plist の CFBundleIconFile が指す。
+"$root/tools/macos-icns.sh" "$here/../icon.png" "$app/Contents/Resources/icon.icns"
+
 cp "$root/LICENSE-MIT" "$root/LICENSE-APACHE" "$app/Contents/Resources/"
 ln -s /Applications "$stage/Applications"
 

@@ -57,6 +57,10 @@ impl Separator {
 /// The space between the heading and the frame.
 const HEADING_SPACING: f64 = 6.0;
 
+/// The heading's color unless the app sets a role: dimmed, like a grouped list's
+/// section headers.
+const HEADING_COLOR: TextColor = TextColor::Secondary;
+
 /// How far the heading is inset from the frame's edge.
 const HEADING_INSET: f64 = 12.0;
 
@@ -133,7 +137,7 @@ impl Group {
     pub(crate) fn new(mtm: MainThreadMarker, text: &str) -> Self {
         let heading = Label::new(mtm, "");
         heading.set_style(TextStyle::Caption);
-        heading.set_color(TextColor::Secondary);
+        heading.set_color(HEADING_COLOR);
         heading.set_wrap(true);
         let frame = Host::new(mtm, DEFAULT_GROUP_PADDING, true);
         // 透ける塗りなので、入れ子にしても枠の違いが見える。
@@ -170,6 +174,16 @@ impl Group {
         self.0.heading.set_text(text);
         self.0.heading.native_view().setHidden(text.is_empty());
         layout::invalidate(&self.0.native);
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// The default is the dimmed color of a grouped list's section headers.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.heading.set_color(match color {
+            TextColor::Default => HEADING_COLOR,
+            role => role,
+        });
     }
 
     /// The space between the frame and the content. The default is

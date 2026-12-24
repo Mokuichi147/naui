@@ -23,9 +23,11 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSString};
 
+use naui_core::TextColor;
+
 use crate::layout::TailOwners;
 use crate::trampoline::{ActionTarget, ValueHandler};
-use crate::widgets::Widget;
+use crate::widgets::{set_button_title, Widget};
 
 /// The gap between the heading and the content.
 const SPACING: f64 = 6.0;
@@ -38,6 +40,7 @@ const SYMBOL_COLLAPSED: &str = "chevron.forward";
 struct ExpanderInner {
     native: Retained<NSStackView>,
     header: Retained<NSButton>,
+    color: Cell<TextColor>,
     /// The content's handle. Held to keep it alive along with its trampolines.
     child: RefCell<Option<Box<dyn Widget>>>,
     /// The constraints tying the content to the expander's width. Recreated when it is
@@ -100,6 +103,7 @@ impl Expander {
         let this = Self(Rc::new(ExpanderInner {
             native,
             header,
+            color: Cell::new(TextColor::default()),
             child: RefCell::new(None),
             fill_constraints: RefCell::new(Vec::new()),
             expanded: Cell::new(false),
@@ -147,7 +151,16 @@ impl Expander {
     }
 
     pub fn set_text(&self, text: &str) {
-        self.0.header.setTitle(&NSString::from_str(text));
+        set_button_title(&self.0.header, text, self.0.color.get());
+    }
+
+    /// The heading's color role. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the triangle. While disabled, the text has
+    /// the disabled look.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        self.set_text(&self.text());
     }
 
     /// Whether it is expanded.

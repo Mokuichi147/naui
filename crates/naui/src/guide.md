@@ -257,6 +257,27 @@ fn main() -> naui::Result<()> {
 }
 ```
 
+## App icon
+
+[`Settings::icon`] gives the app its icon from one square PNG (1024 × 1024 pixels
+suits every platform): the Dock on macOS, the taskbar and Alt+Tab on Windows, the
+windows on Linux, and the browser's tab on the Web.
+
+```ignore
+use naui::{AppIcon, Settings};
+
+fn main() -> naui::Result<()> {
+    let icon = AppIcon::from_png(include_bytes!("../assets/icon.png"))?;
+    naui::run(Settings::new("viewer").icon(icon), build)
+}
+```
+
+It is the icon of the running app. The Finder, Explorer, app launchers, iOS, and GNOME
+read the icon from the package instead. When a macOS bundle, the Linux icon
+theme or a web page has its own, naui leaves that one in place. What to put in each
+package is in
+[The app icon](https://github.com/mokuichi147/naui/blob/main/docs/distribution/app-icon.md).
+
 ## Opening files and URLs
 
 [`Ui::on_open`] receives the files and URLs the app is asked to open: those on
@@ -1529,6 +1550,30 @@ but there are no system colors for success, warning and danger, so naui decides
 just those values with `light-dark()`. Also, **Chromium-based browsers return
 gray for `AccentColor` instead of the OS accent color** (Firefox and Safari return
 the OS color).
+
+The text of other widgets takes the same roles through their own `set_color`:
+
+| Widget | What takes the color |
+| --- | --- |
+| [`Expander`](Expander::set_color), [`Group`](Group::set_color) | The heading |
+| [`Checkbox`](Checkbox::set_color), [`Toggle`](Toggle::set_color) | The label |
+| [`RadioGroup`](RadioGroup::set_color) | The text of every option |
+
+```no_run
+# use naui::{Result, TextColor, Ui};
+# fn build(ui: &Ui) -> Result<()> {
+let danger = ui.expander("Danger zone")?;
+danger.set_color(TextColor::Danger);
+# Ok(())
+# }
+```
+
+Only the text changes: the triangle, the check mark, the switch and the content keep
+their own colors. A disabled widget keeps the platform's disabled look: macOS, iOS
+and Windows show the disabled color until it is enabled again, and Linux fades the
+text (on the Web, see
+[Known limitations](https://github.com/mokuichi147/naui/blob/main/docs/known-limitations.md)).
+A [`Button`] has no `set_color`; its meaning is given by a role, below.
 
 ## Button roles
 

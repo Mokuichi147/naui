@@ -70,6 +70,10 @@ const CASES: &[Case] = &[
         label_style_and_color_map_to_the_type_ramp,
     ),
     (
+        "見出しとラベルの文字が役割の色になり、無効の間は外れる",
+        text_colors_reach_headings_and_labels,
+    ),
+    (
         "選べない行の本文は無効の色になり、選べる行は違う色のまま",
         label_disabled_is_dimmed,
     ),
@@ -893,6 +897,10 @@ const CASES: &[Case] = &[
     (
         "右から左ではツリーの閉じた枝の山形が左を向き、開いた枝は下向きのまま",
         tree_chevrons_point_along_a_right_to_left_layout,
+    ),
+    (
+        "アプリのアイコンが、大小それぞれ窓に付く (WM_GETICON)",
+        app_icon_goes_to_the_windows,
     ),
 ];
 
@@ -2335,6 +2343,132 @@ fn label_style_and_color_map_to_the_type_ramp(ui: &Ui) -> Result<()> {
         );
         seen.push(current);
     }
+    Ok(())
+}
+
+/// `set_color` of the headings and labels puts the theme's color on the text, keeps its
+/// font, stays when the text is written again, and is taken off while disabled so that
+/// the control's own disabled color shows.
+fn text_colors_reach_headings_and_labels(ui: &Ui) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{
+        CheckBox, Expander as XamlExpander, ToggleSwitch,
+    };
+
+    let expander = ui.expander("Details")?;
+    let group = ui.group("Group")?;
+    let checkbox = ui.checkbox("Check")?;
+    let toggle = ui.toggle("Switch")?;
+    let radio = ui.radio_group()?;
+    radio.set_items(&["One", "Two"]);
+    let label = ui.label("Label")?;
+    label.set_color(TextColor::Danger);
+
+    let color = |text: &TextBlock| {
+        text.Foreground()
+            .expect("Foreground")
+            .cast::<SolidColorBrush>()
+            .expect("SolidColorBrush")
+            .Color()
+            .expect("ブラシの色")
+    };
+    let danger = color(&native::<TextBlock>(&label));
+    let texts = || {
+        let switch = native::<ToggleSwitch>(&toggle);
+        let mut contents = vec![
+            native::<XamlExpander>(&expander).Header().expect("Header"),
+            native::<CheckBox>(&checkbox).Content().expect("Content"),
+            switch.OnContent().expect("OnContent"),
+            switch.OffContent().expect("OffContent"),
+        ];
+        contents.extend(
+            radio
+                .native_buttons()
+                .iter()
+                .map(|button| button.Content().expect("Content")),
+        );
+        contents
+            .iter()
+            .map(|content| content.cast::<TextBlock>().expect("TextBlock"))
+            .collect::<Vec<_>>()
+    };
+    let set_color = |color| {
+        expander.set_color(color);
+        group.set_color(color);
+        checkbox.set_color(color);
+        toggle.set_color(color);
+        radio.set_color(color);
+    };
+    let set_enabled = |enabled| {
+        expander.set_enabled(enabled);
+        checkbox.set_enabled(enabled);
+        toggle.set_enabled(enabled);
+        radio.set_enabled(enabled);
+    };
+    let all_danger = || texts().iter().all(|text| color(text) == danger);
+    let no_style = || texts().iter().all(|text| text.Style().is_err());
+
+    let sizes = || {
+        texts()
+            .iter()
+            .map(|text| text.FontSize().expect("FontSize"))
+            .collect::<Vec<_>>()
+    };
+    let before = sizes();
+    let heading_size = group.native_heading().FontSize().expect("FontSize");
+    assert!(no_style(), "既定では Style を付けないこと");
+
+    set_color(TextColor::Danger);
+    assert!(all_danger(), "Label と同じ色になること");
+    assert_eq!(sizes(), before, "文字の大きさは変わらないこと");
+    assert_eq!(color(&group.native_heading()), danger);
+    assert_eq!(
+        group.native_heading().FontSize().expect("FontSize"),
+        heading_size
+    );
+
+    expander.set_text("Other");
+    radio.set_items(&["Three"]);
+    assert!(all_danger(), "書き直しても残ること");
+
+    set_enabled(false);
+    assert!(no_style(), "無効の間は部品の無効の色に任せること");
+    set_color(TextColor::Danger);
+    assert!(no_style(), "無効の間に指定しても同じこと");
+    set_enabled(true);
+    assert!(all_danger(), "有効へ戻すと色も戻ること");
+
+    // 部品そのものは有効のまま、外側の Expander だけを無効にする。
+    let outer = ui.expander("Outer")?;
+    let inside = ui.stack(Orientation::Vertical)?;
+    inside.append(&expander);
+    inside.append(&checkbox);
+    inside.append(&toggle);
+    inside.append(&radio);
+    outer.set_child(&inside);
+    outer.set_expanded(true);
+    let window = ui.window("text colors", 400.0, 400.0)?;
+    window.set_child(&outer);
+    window.show();
+    pump_until(POPOVER_TIMEOUT, || {
+        native::<CheckBox>(&checkbox).IsLoaded().unwrap_or(false)
+    });
+    assert!(all_danger(), "有効な入れ物の中では色が付くこと");
+    outer.set_enabled(false);
+    pump_until(POPOVER_TIMEOUT, no_style);
+    assert!(no_style(), "入れ物が無効の間も無効の色に任せること");
+    radio.set_items(&["Four"]);
+    set_enabled(true);
+    set_color(TextColor::Danger);
+    pump_until(POPOVER_TIMEOUT, no_style);
+    assert!(no_style(), "入れ物が無効の間に指定しても同じこと");
+    outer.set_enabled(true);
+    pump_until(POPOVER_TIMEOUT, all_danger);
+    assert!(all_danger(), "入れ物を有効へ戻すと色も戻ること");
+    window.close();
+
+    set_color(TextColor::Default);
+    assert!(no_style(), "既定へ戻ること");
+    assert_ne!(color(&group.native_heading()), danger);
     Ok(())
 }
 
@@ -5605,6 +5739,49 @@ fn windows_are_per_monitor_v2_dpi_aware(ui: &Ui) -> Result<()> {
     if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);
     }
+    Ok(())
+}
+
+/// `Settings::icon` is given to windows made after it, in the small and large sizes of
+/// the window's scale. Windows without an app icon are sent none.
+fn app_icon_goes_to_the_windows(ui: &Ui) -> Result<()> {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, ICON_BIG, ICON_SMALL, WM_GETICON};
+
+    let icons = |title: &str| -> Result<[isize; 2]> {
+        let window = ui.window(title, 320.0, 240.0)?;
+        let native = window
+            .native_window()
+            .cast::<naui_winui3::IWindowNative>()
+            .expect("IWindowNative");
+        // SAFETY: HWND は window が閉じるまで有効で、UI スレッドから尋ねるだけ。
+        let icons = unsafe {
+            let hwnd = native.WindowHandle().expect("HWND");
+            [ICON_SMALL, ICON_BIG].map(|kind| {
+                SendMessageW(
+                    hwnd,
+                    WM_GETICON,
+                    Some(WPARAM(kind as usize)),
+                    Some(LPARAM(0)),
+                )
+                .0
+            })
+        };
+        window.close();
+        Ok(icons)
+    };
+
+    let before = icons("アイコンなし")?;
+    let png = naui_core::media::encode_png(64, 64, &[200; 64 * 64 * 4])?;
+    naui_windows::apply_icon_for_test(Some(naui_core::AppIcon::from_png(&png)?));
+    let given = icons("アイコンあり")?;
+    let again = icons("2 つ目の窓")?;
+    naui_windows::apply_icon_for_test(None);
+
+    assert!(given.iter().all(|icon| *icon != 0), "{given:?}");
+    assert_ne!(given[0], given[1], "大きさごとに別のアイコン");
+    assert_ne!(given, before, "既定のアイコンではない");
+    assert_eq!(given, again, "どの窓も同じアイコンを使い回す");
     Ok(())
 }
 

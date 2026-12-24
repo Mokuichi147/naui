@@ -187,6 +187,7 @@ impl Window {
         crate::keys::install(&native);
         // `on_focus_change` の見張り。
         crate::focus::install(&native);
+        crate::app_icon::install(&native);
 
         let this = Self(Rc::new(WindowInner {
             native,

@@ -5,16 +5,16 @@
 //! `gtk_check_button_set_group`. Laying the grouped buttons out in a `GtkBox` keeps
 //! them from mixing with other radio groups.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
-use naui_core::Orientation;
+use naui_core::{Orientation, TextColor};
 
 use crate::bin::SizeBin;
 use crate::callback::Notifier;
-use crate::widgets::{impl_widget, Widget};
+use crate::widgets::{apply_check_color, impl_widget, Widget};
 
 struct RadioGroupInner {
     native: gtk::Box,
@@ -24,6 +24,9 @@ struct RadioGroupInner {
     /// changes from code.
     handlers: RefCell<Vec<glib::SignalHandlerId>>,
     on_select: Notifier<usize>,
+    /// The setting from [`set_color`](RadioGroup::set_color). Remembered so the
+    /// buttons recreated by `set_items` get it too.
+    color: Cell<TextColor>,
 }
 
 /// A radio group that lays out options and lets the user choose exactly one.
@@ -44,6 +47,7 @@ impl RadioGroup {
             buttons: RefCell::new(Vec::new()),
             handlers: RefCell::new(Vec::new()),
             on_select: Notifier::default(),
+            color: Cell::new(TextColor::default()),
         }))
     }
 
@@ -61,6 +65,7 @@ impl RadioGroup {
         for item in items {
             let button = gtk::CheckButton::with_label(item.as_ref());
             crate::indicator::watch(&button);
+            apply_check_color(&button, self.0.color.get());
             if let Some(first) = buttons.first() {
                 button.set_group(Some(first));
             }
@@ -140,6 +145,16 @@ impl RadioGroup {
         } else {
             gtk::Orientation::Horizontal
         });
+    }
+
+    /// The color role of the options' text. The default is [`TextColor::Default`].
+    ///
+    /// Only the text takes the color, not the circles.
+    pub fn set_color(&self, color: TextColor) {
+        self.0.color.set(color);
+        for button in self.0.buttons.borrow().iter() {
+            apply_check_color(button, color);
+        }
     }
 
     pub fn set_enabled(&self, enabled: bool) {

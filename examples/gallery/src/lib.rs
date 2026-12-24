@@ -21,7 +21,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use naui::{
-    GridCell, NavItem, Padding, Result, Scroll, ScrollPolicy, Settings, SidebarItem,
+    AppIcon, GridCell, NavItem, Padding, Result, Scroll, ScrollPolicy, Settings, SidebarItem,
     SidebarSection, Sizing, ToolbarIcon, Track, Ui, Widget,
 };
 
@@ -225,6 +225,8 @@ fn scrollable(ui: &Ui, pane: &dyn Widget) -> Result<Scroll> {
 // ID は配布物 (packaging/ の .desktop と Info.plist) と揃える。違うと GNOME の
 // Dock がウィンドウと .desktop を結び付けられず、汎用アイコンと ID 名で出る。
 naui::entry!(
-    Settings::new("naui UI gallery").app_id("org.naui.Gallery"),
+    Settings::new("naui UI gallery")
+        .app_id("org.naui.Gallery")
+        .icon(AppIcon::from_png(include_bytes!("../packaging/icon.png"))?),
     build
 );

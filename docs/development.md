@@ -57,6 +57,8 @@ examples/
   opener         Files and URLs opened with a single-instance app, with a .app and a .desktop file
 tools/
   ios-sim-runner.sh  Cargo runner that starts executables in the iOS Simulator
+  macos-app-runner.sh  Cargo runner behind `cargo app`, which wraps an app with an icon in an `.app` on macOS
+  macos-icns.sh  Makes an `.icns` file from a PNG
   winui3-bindgen Tool that regenerates naui-winui3's projection from .winmd files
 ```
 

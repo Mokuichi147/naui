@@ -1,4 +1,5 @@
 use crate::sys;
+use naui_core::TextColor;
 
 /// An on/off switch (`GtkSwitch`).
 #[derive(Clone)]
@@ -17,6 +18,15 @@ impl Toggle {
     #[inline]
     pub fn set_on(&self, on: bool) {
         self.0.set_on(on)
+    }
+
+    /// The label's color role. The default is [`TextColor::Default`].
+    ///
+    /// The colors are those of [`Label::set_color`](crate::Label::set_color). Only the
+    /// text takes the color, not the switch.
+    #[inline]
+    pub fn set_color(&self, color: TextColor) {
+        self.0.set_color(color)
     }
 
     #[inline]
