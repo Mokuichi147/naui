@@ -1577,14 +1577,14 @@ mod ios {
         });
         list.set_reorderable(true);
 
-        // アプリの中だけのドラッグでは、行がそろって持ち上がる。
+        // UITableView は 2 行以上を持ち上げた並べ替えを受けない。つかんだ行だけを
+        // 持ち上げ、行の数は項目の数で伝える。
         list.set_selection(&[0, 2]);
         let session = FakeSession::new();
-        for row in [2, 0] {
-            assert_eq!(session.begin(&table, row).len(), 1);
-        }
-        // 残りは b, d, e。d の前へ。
-        session.ivars().1.set(Some(1));
+        assert_eq!(session.begin(&table, 0).len(), 2);
+        assert_eq!(session.begin(&table, 2).len(), 0);
+        // 残りは b, c, d, e。d の前へ。
+        session.ivars().1.set(Some(2));
         assert_eq!(session.update(&table), UIDropOperation::Move);
         session.perform_drop(&table);
         session.end(&table);

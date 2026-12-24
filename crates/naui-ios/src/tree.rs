@@ -571,10 +571,11 @@ impl RowModel for TreeInner {
         }
     }
 
-    fn begin_drag(&self, index: usize) -> Option<Option<DragData>> {
+    fn begin_drag(&self, index: usize) -> Option<(usize, Option<DragData>)> {
         let path = self.path_at(index).filter(|_| self.drag.can_drag())?;
         let items = TreeDragging::grabbed(&self.items.borrow(), &self.selection.borrow(), &path);
-        self.drag.begin(items)
+        let count = items.len();
+        Some((count, self.drag.begin(items)?))
     }
 
     fn end_drag(&self) {

@@ -642,9 +642,9 @@ pub(crate) trait RowModel {
     fn activated(&self, _index: usize) {}
     /// The user asked for the menu of a row, at a point measured from the top left shown.
     fn menu_asked(&self, _index: usize, _point: Point) {}
-    /// The user starts a drag on this row: the data of the rows that go along, if they
-    /// carry any. `None` refuses.
-    fn begin_drag(&self, _index: usize) -> Option<Option<DragData>> {
+    /// The user starts a drag on this row: how many rows go along and their data.
+    /// `None` refuses.
+    fn begin_drag(&self, _index: usize) -> Option<(usize, Option<DragData>)> {
         None
     }
     fn end_drag(&self) {}
@@ -665,12 +665,13 @@ pub(crate) trait RowModel {
 }
 
 /// Where a drag is in a table.
+#[derive(Clone, Copy)]
 pub(crate) struct DragPlace {
-    /// The row UIKit would insert at, counted without the rows it moves away
-    /// (`lifted`). `None` below the last one.
+    /// The row UIKit would insert at, counted without the one it moves away (`lifted`).
+    /// `None` below the last one.
     pub(crate) row: Option<usize>,
-    /// The rows UIKit has lifted from the table the drag started in, ascending.
-    pub(crate) lifted: Vec<usize>,
+    /// The row UIKit has lifted, if the drag started in this table.
+    pub(crate) lifted: Option<usize>,
     /// The finger, in the table's coordinates.
     pub(crate) point: CGPoint,
 }
@@ -686,10 +687,8 @@ pub(crate) struct DelegateState {
     /// The session of the drag that started last. UIKit asks for the items of every
     /// selected row in turn, in one session.
     session: RefCell<objc2::rc::Weak<ProtocolObject<dyn UIDragSession>>>,
-    /// The row whose items carry the data in that session, and those items.
-    carrier: RefCell<Option<(usize, Retained<NSArray<UIDragItem>>)>>,
-    /// The rows items were given for in that session, ascending.
-    lifted: RefCell<Vec<usize>>,
+    /// The row lifted in that session, and its items.
+    lifted: RefCell<Option<(usize, Retained<NSArray<UIDragItem>>)>>,
 }
 
 define_class!(
@@ -802,7 +801,6 @@ define_class!(
         #[unsafe(method(tableView:dragSessionDidEnd:))]
         fn drag_ended(&self, _table: &UITableView, _session: &ProtocolObject<dyn UIDragSession>) {
             self.ivars().session.take();
-            self.ivars().carrier.take();
             self.ivars().lifted.take();
             if let Some(model) = self.model() {
                 model.end_drag();
@@ -892,8 +890,9 @@ impl RowsDelegate {
         None
     }
 
-    /// The items of `row` in the drag that is starting. One row brings the data of all of
-    /// them, so the others must not bring it again.
+    /// The items of `row` in the drag that is starting. Only the row under the finger has
+    /// any, and stands for all of them: `UITableView` does not reorder more than one
+    /// lifted row, and the data must not go along more than once.
     fn begin_drag(
         &self,
         table: &UITableView,
@@ -904,28 +903,23 @@ impl RowsDelegate {
         let known = state.session.borrow().load();
         if !known.is_some_and(|known| std::ptr::eq(&*known, session)) {
             let begun = self.model().and_then(|model| model.begin_drag(row));
-            let Some(data) = begun else {
+            let Some((rows, data)) = begun else {
                 return NSArray::new();
             };
             let for_others = data.as_ref().is_some_and(DragData::is_for_other_apps);
             state.stays_inside.set(!for_others);
             *state.session.borrow_mut() = objc2::rc::Weak::from_retained(&session.retain());
-            state.lifted.take();
-            let items = crate::drag::items(self.mtm(), data.as_ref());
-            *state.carrier.borrow_mut() = Some((held_row(table, session, row), items));
+            let items = crate::drag::items(self.mtm(), data.as_ref(), rows);
+            *state.lifted.borrow_mut() = Some((held_row(table, session, row), items));
         }
-        let items = match &*state.carrier.borrow() {
-            Some((carrier, items)) if *carrier == row => items.clone(),
-            // 中身の無い項目が混ざると、ほかのアプリはドラッグごと断ることがある。
-            // アプリの中だけのドラッグなら、行がそろって持ち上がるように渡す。
-            _ if state.stays_inside.get() => crate::drag::items(self.mtm(), None),
-            _ => return NSArray::new(),
-        };
-        let mut lifted = state.lifted.borrow_mut();
-        if let Err(place) = lifted.binary_search(&row) {
-            lifted.insert(place, row);
+        match &*state.lifted.borrow() {
+            Some((lifted, items)) if *lifted == row => items.clone(),
+            _ => NSArray::new(),
         }
-        items
+    }
+
+    fn lifted_row(&self) -> Option<usize> {
+        self.ivars().lifted.borrow().as_ref().map(|(row, _)| *row)
     }
 
     fn answer(
@@ -936,7 +930,7 @@ impl RowsDelegate {
     ) -> DropAnswer {
         let at = DragPlace {
             row: path.map(|path| path.row() as usize),
-            lifted: self.ivars().lifted.borrow().clone(),
+            lifted: self.lifted_row(),
             point: session.locationInView(table),
         };
         let answer = self.model().and_then(|model| model.drag_moved(at));
@@ -959,7 +953,7 @@ impl RowsDelegate {
             row: coordinator
                 .destinationIndexPath()
                 .map(|path| path.row() as usize),
-            lifted: self.ivars().lifted.borrow().clone(),
+            lifted: self.lifted_row(),
             point: coordinator.session().locationInView(table),
         };
         if !self.model().is_some_and(|model| model.drag_dropped(at)) {
@@ -985,17 +979,6 @@ fn held_row(
         .map(|path| path.row() as usize)
         .filter(|&row| is_selected(row) && is_selected(asked))
         .unwrap_or(asked)
-}
-
-/// The gap, counted among all rows, that `rest` of the rows not in `rows` come before.
-fn gap_before_removal(rows: &[usize], rest: usize) -> usize {
-    let mut gap = rest;
-    for &row in rows {
-        if row <= gap {
-            gap += 1;
-        }
-    }
-    gap
 }
 
 /// The `UITableView` of a row widget.
@@ -1457,7 +1440,7 @@ impl RowModel for ListInner {
         }
     }
 
-    fn begin_drag(&self, index: usize) -> Option<Option<DragData>> {
+    fn begin_drag(&self, index: usize) -> Option<(usize, Option<DragData>)> {
         let can_drag = self.reorderable.get() || self.row_drag.has_source();
         if !can_drag || !self.rows.is_selectable(index) {
             return None;
@@ -1471,9 +1454,10 @@ impl RowModel for ListInner {
         if data.is_none() && !self.reorderable.get() {
             return None;
         }
+        let count = rows.len();
         self.dragging.replace(Some(rows));
         self.row_drag.begin(data.clone());
-        Some(data)
+        Some((count, data))
     }
 
     fn end_drag(&self) {
@@ -1535,7 +1519,7 @@ impl ListInner {
             None => count,
             // UIKit の行き先は、持ち上げた行を抜いたあとの番号。naui は抜く前のすき間で
             // 数える。
-            Some(row) if moves => gap_before_removal(&at.lifted, row),
+            Some(row) if moves && at.lifted.is_some_and(|lifted| lifted <= row) => row + 1,
             Some(row) => row,
         };
         let gap = gap.min(count);
@@ -2061,18 +2045,5 @@ fn tap_gesture(mtm: MainThreadMarker) -> Retained<UITapGestureRecognizer> {
             None,
             None,
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::gap_before_removal;
-
-    #[test]
-    fn counts_the_gap_among_all_rows() {
-        // 5 行の 1 番目をつかんで、残り 4 行の 3 番目の前へ。
-        assert_eq!(gap_before_removal(&[1], 3), 4);
-        assert_eq!(gap_before_removal(&[3], 1), 1);
-        assert_eq!(gap_before_removal(&[0, 1], 0), 2);
     }
 }

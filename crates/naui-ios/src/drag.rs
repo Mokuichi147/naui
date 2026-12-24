@@ -26,14 +26,21 @@ use crate::view_data;
 /// The closures of `on_drop`.
 pub(crate) type DataDrop = DropSlot<()>;
 
-/// The items of a drag with `data`: one for each file, or a single one without files. The
-/// first one carries the text.
+/// The items of a drag of `rows` rows with `data`: one for each file, or a single one
+/// without files. The first one carries the text. A drag with nothing for other
+/// applications has an item for each row, which UIKit counts for the user; an item with
+/// nothing in it would make other applications refuse the rest.
 pub(crate) fn items(
     mtm: MainThreadMarker,
     data: Option<&DragData>,
+    rows: usize,
 ) -> Retained<NSArray<UIDragItem>> {
     let files = data.map_or(&[][..], |data| &data.files[..]);
-    let items: Vec<_> = (0..files.len().max(1))
+    let count = match data {
+        Some(data) if data.is_for_other_apps() => files.len().max(1),
+        _ => rows,
+    };
+    let items: Vec<_> = (0..count)
         .map(|nth| {
             let provider = files.get(nth).and_then(|path| {
                 let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
