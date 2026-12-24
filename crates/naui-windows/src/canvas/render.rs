@@ -33,8 +33,8 @@ use windows::Win32::Graphics::Direct2D::Common::{
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Bitmap1, ID2D1Brush, ID2D1CommandList, ID2D1Device, ID2D1DeviceContext,
-    ID2D1Factory1, ID2D1Geometry, ID2D1GeometrySink, ID2D1PathGeometry1, ID2D1RenderTarget,
-    ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_ALIASED,
+    ID2D1Factory1, ID2D1Geometry, ID2D1GeometrySink, ID2D1Multithread, ID2D1PathGeometry1,
+    ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_ALIASED,
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
     D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_OPTIONS_TARGET,
     D2D1_BITMAP_PROPERTIES1, D2D1_CAP_STYLE_FLAT, D2D1_DASH_STYLE_CUSTOM, D2D1_DASH_STYLE_SOLID,
@@ -874,17 +874,22 @@ impl Renderer {
         }
     }
 
-    /// Draws a page for the preview, on white: a surface as large as fits in
-    /// `room` pixels with the proportions of the `paper` (in points), and the pixels it
-    /// has per point.
+    /// Draws a page for the preview, on white: a surface with the proportions of the
+    /// `paper` (in points) that fills `room` (in DIPs) on a display of `display_scale`
+    /// pixels per DIP, and the DPI at which the surface has that size.
     pub(crate) fn preview_page(
         &mut self,
         paper: (f64, f64),
         room: (f64, f64),
+        display_scale: f64,
         commands: &[DrawCommand],
-    ) -> windows_core::Result<(IDXGISurface, f64)> {
+    ) -> windows_core::Result<(IDXGISurface, f32)> {
         let largest = f64::from(self.max_surface_pixels());
-        let scale = (room.0.min(largest) / paper.0).min(room.1.min(largest) / paper.1);
+        let shown = (room.0 / paper.0).min(room.1 / paper.1);
+        let scale = (shown * display_scale)
+            .min(largest / paper.0)
+            .min(largest / paper.1);
+        let dpi = (96.0 * scale / shown) as f32;
         let pixels = |points: f64| ((points * scale).round() as u32).max(1);
         let description = D3D11_TEXTURE2D_DESC {
             Width: pixels(paper.0),
@@ -941,8 +946,33 @@ impl Renderer {
             context.EndDraw(None, None)?;
             drawn?;
             context.SetTarget(None);
-            Ok((surface, scale))
+            Ok((surface, dpi))
         }
+    }
+}
+
+/// Direct2D's lock on what its devices share, held until dropped.
+///
+/// Direct2D takes it by itself. It is for code that uses the Direct3D device underneath
+/// directly, on a thread other than the UI thread: without it, that work mixes with what
+/// Direct2D is sending to the GPU.
+pub(crate) struct DeviceLock(ID2D1Multithread);
+
+impl DeviceLock {
+    pub(crate) fn new(device: &ID2D1Device) -> windows_core::Result<Self> {
+        // SAFETY: 生きている装置のファクトリーをロックする。`Drop` で必ず外す。
+        unsafe {
+            let lock: ID2D1Multithread = device.GetFactory()?.cast()?;
+            lock.Enter();
+            Ok(Self(lock))
+        }
+    }
+}
+
+impl Drop for DeviceLock {
+    fn drop(&mut self) {
+        // SAFETY: `new` で取ったロックを、同じスレッドで 1 度だけ外す。
+        unsafe { self.0.Leave() }
     }
 }
 

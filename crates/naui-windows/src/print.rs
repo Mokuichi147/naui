@@ -52,6 +52,7 @@ use windows::Win32::System::WinRT::Printing::{
     IPrintDocumentPageSource, IPrintDocumentPageSource_Impl, IPrintManagerInterop,
     IPrintPreviewPageCollection, IPrintPreviewPageCollection_Impl,
 };
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows_core::{
     implement, AgileReference, IInspectable, IUnknownImpl as _, Interface, Ref, HSTRING,
@@ -71,6 +72,8 @@ const POINTS_PER_DIP: f64 = 72.0 / 96.0;
 /// The print under way, on the UI thread.
 struct Session {
     id: u64,
+    /// The window the dialog is shown over.
+    hwnd: HWND,
     job: PrintJob,
     manager: PrintManager,
     /// The subscription to `PrintTaskRequested`. `None` until it is made.
@@ -135,6 +138,7 @@ fn show(id: u64, hwnd: HWND, job: &PrintJob) -> windows_core::Result<()> {
     SESSION.with(|session| {
         session.borrow_mut().0 = Some(Session {
             id,
+            hwnd,
             job: job.clone(),
             manager: manager.clone(),
             token: None,
@@ -338,7 +342,8 @@ fn on_ui<R: Send + 'static>(
 /// A COM object handed between the UI thread and the print system's.
 ///
 /// Used only for objects of the renderer's Direct2D and Direct3D devices: the factory is
-/// multithreaded, and the Direct3D device is protected before it is shared.
+/// multithreaded, and the Direct3D device is protected before it is shared. Work on the
+/// Direct3D device itself also needs a [`DeviceLock`](canvas::render::DeviceLock).
 struct Handed<T>(T);
 
 // SAFETY: 上のとおり、どのスレッドからも使えるものだけを入れる。
@@ -423,6 +428,15 @@ fn laid_out_pages(id: u64) -> windows_core::Result<Rc<PrintedPages>> {
         session.laid_out.as_ref().map(|(_, pages)| pages.clone())
     })?
     .ok_or_else(|| E_FAIL.into())
+}
+
+/// The pixels per DIP of the display `hwnd` is on.
+fn display_scale(hwnd: HWND) -> f64 {
+    // SAFETY: HWND を渡すだけ。もう無い窓なら 0 が返る。
+    match unsafe { GetDpiForWindow(hwnd) } {
+        0 => 1.0,
+        dpi => f64::from(dpi) / 96.0,
+    }
 }
 
 /// The pages to print, as command lists.
@@ -555,19 +569,25 @@ impl IPrintPreviewPageCollection_Impl for Source_Impl {
         let room = (f64::from(width), f64::from(height));
         let drawn = on_ui(&self.queue, move || {
             let pages = laid_out_pages(id)?;
+            let display_scale = display_scale(with_session(id, |session| session.hwnd)?);
             let commands = (page as usize)
                 .checked_sub(1)
                 .and_then(|index| pages.pages().get(index))
                 .ok_or_else(|| windows_core::Error::from(E_FAIL))?;
             let paper = (pages.width(), pages.height());
-            canvas::render::with_renderer(|renderer| renderer.preview_page(paper, room, commands))
-                .unwrap_or_else(|| Err(E_FAIL.into()))
-                .map(Handed)
+            canvas::render::with_renderer(|renderer| {
+                let (surface, dpi) = renderer.preview_page(paper, room, display_scale, commands)?;
+                Ok(Handed((renderer.d2d_device(), surface, dpi)))
+            })
+            .unwrap_or_else(|| Err(E_FAIL.into()))
         })?;
-        let (surface, scale): &(IDXGISurface, f64) = &drawn.0;
-        let dpi = (scale * 72.0) as f32;
+        let (device, surface, dpi): &(ID2D1Device, IDXGISurface, f32) = &drawn.0;
+        let preview = self.preview()?;
+        // `DrawPage` は面を持つ Direct3D の装置を、このスレッドから直接使う。UI スレッドの
+        // 描画と混ざると、プレビューが白紙や崩れた絵になり、GPU が止まることもある。
+        let _lock = canvas::render::DeviceLock::new(device)?;
         // SAFETY: 描き終えた面を渡すだけ。
-        unsafe { self.preview()?.DrawPage(page, surface, dpi, dpi) }
+        unsafe { preview.DrawPage(page, surface, *dpi, *dpi) }
     }
 }
 
@@ -601,6 +621,8 @@ fn light_role_color(role: TextColor) -> (Color, f64) {
 pub struct DrawnPage {
     /// The size of the surface made for the preview, in pixels.
     pub preview: (u32, u32),
+    /// The DPI the preview is told the surface has.
+    pub preview_dpi: f32,
     /// The size of `pixels`: one pixel per point.
     pub width: u32,
     pub height: u32,
@@ -609,7 +631,8 @@ pub struct DrawnPage {
 }
 
 /// Lays `job` out on `paper` and draws every page the three ways: recorded for the
-/// printer, on a surface for a preview of `room` pixels, and into pixels to look at.
+/// printer, on a surface for a preview of `room` DIPs on a display of `display_scale`
+/// pixels per DIP, and into pixels to look at.
 /// Nothing is shown and no printer is involved. **For automated tests only.**
 ///
 /// `None` where the drawing devices cannot be made.
@@ -618,19 +641,22 @@ pub fn draw_print_for_test(
     job: &PrintJob,
     paper: &Paper,
     room: (f64, f64),
+    display_scale: f64,
 ) -> Option<Result<Vec<DrawnPage>>> {
     let pages = job.lay_out(paper, painter);
     let (width, height) = (pages.width(), pages.height());
     canvas::render::with_renderer(|renderer| {
         let mut draw = |commands: &[naui_core::DrawCommand]| -> windows_core::Result<DrawnPage> {
             renderer.record_page(commands)?;
-            let (surface, _) = renderer.preview_page((width, height), room, commands)?;
+            let (surface, preview_dpi) =
+                renderer.preview_page((width, height), room, display_scale, commands)?;
             // SAFETY: 作ったばかりの面の寸法を読むだけ。
             let description = unsafe { surface.GetDesc()? };
             let (pixel_width, pixel_height, pixels) =
                 renderer.pixels(width, height, 1.0, commands)?;
             Ok(DrawnPage {
                 preview: (description.Width, description.Height),
+                preview_dpi,
                 width: pixel_width,
                 height: pixel_height,
                 pixels,

@@ -15,7 +15,16 @@ use naui_core::{
 use naui_windows::{draw_print_for_test, DrawnPage};
 
 fn draw(job: &PrintJob, paper: &Paper, room: (f64, f64)) -> Vec<DrawnPage> {
-    draw_print_for_test(job, paper, room)
+    draw_scaled(job, paper, room, 1.0)
+}
+
+fn draw_scaled(
+    job: &PrintJob,
+    paper: &Paper,
+    room: (f64, f64),
+    display_scale: f64,
+) -> Vec<DrawnPage> {
+    draw_print_for_test(job, paper, room, display_scale)
         .expect("描画の装置を作れること (WARP でもよい)")
         .expect("描けること")
 }
@@ -64,6 +73,34 @@ fn pages_are_drawn_on_the_paper() {
             assert!((ratio - paper.width / paper.height).abs() < 0.01);
         }
     }
+}
+
+/// プレビューの面は画面の画素の数で作り、DPI は紙の大きさによらず画面の倍率だけで決まる。
+/// 紙に対する縮尺を渡すと、大きい用紙のプレビューが出ない。
+#[test]
+fn the_preview_has_the_pixels_of_the_display() {
+    let job = PrintJob::new("naui preview", |doc| {
+        doc.add_page();
+    });
+    let e_size = Paper::with_size(34.0 * 72.0, 44.0 * 72.0);
+    for paper in [
+        Paper::new(PaperSize::A5, PageOrientation::Portrait),
+        Paper::new(PaperSize::A3, PageOrientation::Landscape),
+        e_size,
+    ] {
+        for scale in [1.0, 1.5, 2.0] {
+            let page = &draw_scaled(&job, &paper, (400.0, 400.0), scale)[0];
+            let (width, height) = page.preview;
+            assert_eq!(width.max(height), (400.0 * scale) as u32);
+            assert!((f64::from(page.preview_dpi) - 96.0 * scale).abs() < 0.01);
+        }
+    }
+    // 面の大きさの上限に当たっても、表示される大きさは枠のまま。
+    let page = &draw_scaled(&job, &e_size, (400.0, 400.0), 100.0)[0];
+    let pixels = f64::from(page.preview.0.max(page.preview.1));
+    assert!(pixels < 40_000.0, "上限に収まること: {pixels}");
+    let shown = pixels / f64::from(page.preview_dpi) * 96.0;
+    assert!((shown - 400.0).abs() < 0.5, "表示される大きさ: {shown}");
 }
 
 #[test]
