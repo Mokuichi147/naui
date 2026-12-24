@@ -782,6 +782,9 @@ that shape are covered in
 
 ### Widgets
 
+- Pressing a text field inside a `Tree` row also selects the row while the items can
+  be dragged (`set_reorderable` or `set_item_drag`). `NSOutlineView` does so once its
+  data source can start a drag.
 - **A `Label` holding links is selectable**, whatever `set_selectable` says (and
   `is_selectable` still answers what was asked), because AppKit reacts to links only
   in a selectable field. Clicking a link gives the label the keyboard focus, and the
