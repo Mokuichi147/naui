@@ -10,8 +10,8 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use naui_core::{
-    CloseHandler, CloseResponse, EventResponse, KeyEvent, KeyHandler, KeyTarget, Padding, Result,
-    ShortcutHandlers, StateHandler, Theme, WindowPlacement, WindowState,
+    ActiveHandler, CloseHandler, CloseResponse, EventResponse, KeyEvent, KeyHandler, KeyTarget,
+    Padding, Result, ShortcutHandlers, StateHandler, Theme, WindowPlacement, WindowState,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
@@ -42,6 +42,8 @@ thread_local! {
     /// The windows being shown, in the order they were shown. The first is the
     /// scene's root.
     static SHOWN: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
+    /// The scene is in the foreground and receives events.
+    static SCENE_ACTIVE: Cell<bool> = const { Cell::new(false) };
     /// Running under `naui::testing`: windows honor the size asked for, and closing the
     /// last one does not end the app.
     static TESTING: Cell<bool> = const { Cell::new(false) };
@@ -57,6 +59,19 @@ pub(crate) fn is_testing() -> bool {
 
 /// Under `naui::testing`, the width below which a window has the narrow size class.
 const COMPACT_WIDTH: f64 = 500.0;
+
+/// The scene became active, or is about to stop being so.
+pub(crate) fn set_scene_active(active: bool) {
+    SCENE_ACTIVE.with(|slot| slot.set(active));
+    report_shown_active();
+}
+
+/// Has every shown window look at whether it is active: another one may have come to
+/// the front.
+fn report_shown_active() {
+    let shown = SHOWN.with(|shown| shown.borrow().clone());
+    shown.iter().for_each(Window::report_active_soon);
+}
 
 // ------------------------------------------------------------- シーンのウィンドウ
 
@@ -400,6 +415,7 @@ struct WindowInner {
     on_close_request: CloseHandler,
     on_resize: ValueHandler<(f64, f64)>,
     on_file_drop: Rc<FileDropHandler>,
+    on_active_change: ActiveHandler,
     on_state_change: StateHandler,
     state: Cell<WindowState>,
     resizable: Cell<bool>,
@@ -504,6 +520,7 @@ impl Window {
             on_close_request: CloseHandler::default(),
             on_resize: ValueHandler::default(),
             on_file_drop,
+            on_active_change: ActiveHandler::default(),
             on_state_change: StateHandler::default(),
             state: Cell::new(WindowState::Normal),
             resizable: Cell::new(true),
@@ -754,6 +771,51 @@ impl Window {
         self.0.on_state_change.set(f);
     }
 
+    /// Whether this is the window the user is working in: shown, and in front of the
+    /// app's other windows and of other apps.
+    ///
+    /// The scene is active (`sceneDidBecomeActive:`) and this window is the one shown
+    /// last, on top of the others. A dialog, a sheet or a popover of the app leaves it
+    /// active.
+    pub fn is_active(&self) -> bool {
+        self.is_visible()
+            && self.0.on_active_change.resolve(|| {
+                SCENE_ACTIVE.with(Cell::get) && active().is_some_and(|front| front.is_same(self))
+            })
+    }
+
+    /// Notified when the window becomes active (`true`) or inactive (`false`). Receives
+    /// the new [`is_active`](Self::is_active).
+    ///
+    /// It arrives on the event loop's next turn, so the window may be closed from inside
+    /// it. Closing an active window notifies `false` too.
+    ///
+    /// `sceneWillResignActive:` also comes for what covers the app for a moment, such as
+    /// a system alert.
+    pub fn on_active_change(&self, f: impl FnMut(bool) + 'static) {
+        self.0.on_active_change.set(f);
+    }
+
+    /// Makes the window active or inactive whatever the platform says, from now on.
+    /// For tests and automation.
+    pub fn simulate_active(&self, active: bool) {
+        self.0.on_active_change.simulate(active);
+        self.report_active_soon();
+    }
+
+    /// Reports the activity on the main queue's next turn.
+    fn report_active_soon(&self) {
+        if !self.0.on_active_change.schedule() {
+            return;
+        }
+        let weak = self.downgrade();
+        crate::main_thread::defer(self.0.mtm, move || {
+            if let Some(window) = weak.upgrade() {
+                window.0.on_active_change.report(window.is_active());
+            }
+        });
+    }
+
     pub fn is_resizable(&self) -> bool {
         self.0.resizable.get()
     }
@@ -919,6 +981,7 @@ impl Window {
         if !self.is_shown() {
             SHOWN.with(|shown| shown.borrow_mut().push(self.clone()));
             self.0.on_state_change.reset(self.state());
+            report_shown_active();
             reconcile(self.0.mtm);
         }
     }
@@ -935,6 +998,8 @@ impl Window {
         }
         let first = self.is_first();
         SHOWN.with(|shown| shown.borrow_mut().retain(|window| !window.is_same(self)));
+        self.report_active_soon();
+        report_shown_active();
         self.0.size.set(None);
         if first {
             // 上に重なっている窓は、ひとつが土台へ降りてから載せ直す。
@@ -955,6 +1020,8 @@ impl Window {
     /// The user closed it; UIKit has already taken it down.
     fn forget(&self) {
         SHOWN.with(|shown| shown.borrow_mut().retain(|window| !window.is_same(self)));
+        self.report_active_soon();
+        report_shown_active();
         self.0.size.set(None);
         crate::menu_bar::rebuild_system_menu(self.0.mtm);
         quit_if_empty(self.0.mtm);

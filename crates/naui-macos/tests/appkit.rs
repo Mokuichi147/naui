@@ -832,6 +832,10 @@ fn main() {
             window_position_round_trips,
         ),
         (
+            "ウィンドウのアクティブが移ると通知される",
+            window_activity_moves_between_windows,
+        ),
+        (
             "ウィンドウの最大化・最小化・全画面が往復し通知される",
             window_state_round_trips,
         ),
@@ -20947,5 +20951,66 @@ fn sidebar_width_set_while_collapsed_applies_on_reopen(ui: &Ui) -> Result<()> {
     );
     window.clear_sidebar();
     window.close();
+    Ok(())
+}
+
+/// Showing another window takes the activity from the first one, and closing it gives
+/// it back. A sheet takes the keys (`isKeyWindow`)
+/// but the window stays active.
+fn window_activity_moves_between_windows(ui: &Ui) -> Result<()> {
+    let first = ui.window("一つめ", 320.0, 200.0)?;
+    first.set_child(&ui.label("中身")?);
+    let (seen, sink) = recorder();
+    first.on_active_change(sink);
+    assert!(!first.is_active(), "表示する前");
+    // アクティブでないアプリのウィンドウは main になれない。テストの間だけ
+    // アクセサリにして、終わったら元へ戻す。
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().expect("main thread"));
+    let policy = app.activationPolicy();
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    first.show();
+    for _ in 0..60 {
+        if app.isActive() && !seen.borrow().is_empty() {
+            break;
+        }
+        pump(0.05);
+        deliver_events(&app);
+    }
+    if !first.is_active() {
+        skip("テストのアプリが前面に出られない環境");
+        first.close();
+        app.setActivationPolicy(policy);
+        return Ok(());
+    }
+    pump(0.2);
+    assert_eq!(*seen.borrow(), [true]);
+
+    let second = ui.window("二つめ", 320.0, 200.0)?;
+    second.set_child(&ui.label("中身")?);
+    second.show();
+    pump_until(2.0, || seen.borrow().len() == 2 && second.is_active());
+    assert!(second.is_active() && !first.is_active());
+    assert_eq!(*seen.borrow(), [true, false]);
+    second.close();
+    first.show();
+    pump_until(2.0, || seen.borrow().len() == 3);
+    assert_eq!(*seen.borrow(), [true, false, true]);
+
+    let sheet = ui.sheet("シート")?;
+    sheet.set_child(&ui.text_input("")?);
+    sheet.open();
+    pump_until(2.0, || sheet.native_window().isKeyWindow());
+    pump(0.2);
+    assert!(!first.native_window().isKeyWindow(), "キーはシートへ移る");
+    assert!(first.is_active(), "親の窓はアクティブのまま");
+    assert_eq!(seen.borrow().len(), 3);
+    sheet.close();
+    pump(0.5);
+    first.close();
+    pump_until(2.0, || seen.borrow().len() == 4);
+    assert_eq!(seen.borrow().last(), Some(&false), "閉じると非アクティブ");
+    app.setActivationPolicy(policy);
     Ok(())
 }

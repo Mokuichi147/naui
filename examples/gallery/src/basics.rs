@@ -342,7 +342,7 @@ fn system(ui: &Ui, pane: &naui::Stack, notice: &Notice) -> Result<()> {
     Ok(())
 }
 
-/// ウィンドウの最大化・最小化・全画面・位置・大きさを変えられるかどうか、
+/// ウィンドウの最大化・最小化・全画面・アクティブかどうか・位置・大きさを変えられるかどうか、
 /// 大きさ・位置・状態の保存と復元。
 ///
 /// タイトルバーのボタンや Esc で変えたときも、右端の状態が追いかける。
@@ -382,6 +382,24 @@ fn window_controls(
     // 状態はボタンの並びの続きに置く。値の列へ置くと、ボタンから離れた右端へ行く。
     states.append(&state);
     form.row(ui, "State", &states)?;
+
+    // ほかの窓やアプリへ切り替えて戻ると変わる。離れた回数も数えて、戻ってから見えるようにする。
+    let activity_text = |active: bool, left: u32| {
+        let now = if active { "Active" } else { "Inactive" };
+        format!("{now}, left {left} times")
+    };
+    let activity = parts::readout(ui, &activity_text(window.is_active(), 0))?;
+    window.on_active_change({
+        let activity = activity.clone();
+        let mut left = 0;
+        move |active| {
+            if !active {
+                left += 1;
+            }
+            activity.set_text(&activity_text(active, left));
+        }
+    });
+    form.row(ui, "Activity", &activity)?;
 
     let places = parts::row(ui)?;
     let read = ui.button("Read")?;

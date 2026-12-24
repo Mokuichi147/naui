@@ -1176,6 +1176,53 @@ Even a window that cannot be resized can still be resized with
 (macOS cannot zoom, Linux removes the button, and Windows also turns off
 `IsMaximizable`).
 
+## Active and inactive windows
+
+[`Window::on_active_change`] tells when the user switches away from the window (to
+another window or another app) and comes back, and [`Window::is_active`] reads it.
+Use it to stop work nobody is looking at and to refresh on return.
+[`Window::on_state_change`] tells minimizing, but not being covered or switched
+away from.
+
+```no_run
+# use naui::{Result, Ui};
+# fn build(ui: &Ui) -> Result<()> {
+let window = ui.window("Dashboard", 800.0, 600.0)?;
+let status = ui.label("")?;
+window.set_child(&status);
+window.on_active_change(move |active| {
+    status.set_text(if active { "Updating" } else { "Paused" });
+});
+window.show();
+# Ok(())
+# }
+```
+
+A window starts out inactive, so `true` arrives when it is shown and comes to the
+front, and `false` when it is minimized or closed too (unless the app ends with it).
+The notification arrives on the event loop's next turn with the value that holds
+then, never twice in a row with the same one, so the window may be closed from
+inside it.
+
+A [`Dialog`], a [`Sheet`], a [`Popover`] or a menu of the app leaves the window it was
+opened from active. The file dialogs ([`FilePicker`], [`FileSaver`]) are windows of
+their own on Windows, macOS and Linux and make it inactive while they are open. So is
+the dialog of a [`ColorPicker`] on Linux.
+
+**Inactive does not mean out of sight.** A window beside another app's is inactive
+while that app is in use, though the user may still be watching it. Keep what is
+worth watching (playback, a progress bar) going.
+
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| Reading it | `GetActiveWindow` | `isMainWindow` | The scene's state, and which window is on top | `gtk_window_is_active` | `document.hasFocus()` |
+| Changes | `WM_ACTIVATE` | `windowDidBecomeMain:` / `windowDidResignMain:` | `sceneDidBecomeActive:` / `sceneWillResignActive:`, and windows shown and closed | `notify::is-active` | `focus` and `blur` of `window`, `visibilitychange` |
+
+On the Web the browser's window and tab decide, so every window shown on the page is
+active or inactive together. See
+[Known limitations](https://github.com/mokuichi147/naui/blob/main/docs/known-limitations.md)
+for what else differs.
+
 ## Saving and restoring the window
 
 [`Window::placement`] returns the window's size, position and state as a
@@ -3950,7 +3997,7 @@ that notify **like the user's own action**, and checks what the app did:
 | [`Canvas`] | `send_pointer`, `send_wheel` | |
 | [`FilePicker`], [`FileSaver`] | `choose` | |
 | Every widget | `drop_files` | |
-| [`Window`] | `request_close`, `drop_files`, `send_key`, [`testing::resize`] | `close` |
+| [`Window`] | `request_close`, `drop_files`, `send_key`, `simulate_active`, [`testing::resize`] | `close` |
 
 `click` goes through each platform's own path for a click (`performClick` on
 macOS, the `clicked` / `activate` signals on Linux, UI Automation's Invoke and

@@ -14129,3 +14129,101 @@ async fn desktop_notifications_go_through_the_notification_api() {
         .call0(&wasm_bindgen::JsValue::NULL)
         .expect("元に戻す");
 }
+
+/// `is_active` follows the browser's own answer, `on_active_change` comes in a task of
+/// its own and only for changes, and closing the window ends the activity.
+#[wasm_bindgen_test]
+async fn window_activity_follows_the_page() {
+    let mut kept = None;
+    with_ui(|ui| {
+        kept = Some(ui.window("アクティブ", 400.0, 300.0)?);
+        Ok(())
+    });
+    let window = kept.expect("window");
+    let page = web_sys::window().expect("window");
+    let document = page.document().expect("document");
+    let focused = document.has_focus().unwrap_or(false) && !document.hidden();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    window.on_active_change({
+        let seen = seen.clone();
+        move |active| seen.borrow_mut().push(active)
+    });
+    assert_eq!(window.is_active(), focused);
+    frames_until(|| !seen.borrow().is_empty() || !focused).await;
+    assert_eq!(seen.borrow().len(), usize::from(focused));
+
+    // 状態の変わらない合図では知らせない。
+    for event in ["blur", "focus"] {
+        let event = web_sys::Event::new(event).expect("Event");
+        page.dispatch_event(&event).expect("dispatch");
+    }
+    next_frames().await;
+    assert_eq!(seen.borrow().len(), usize::from(focused));
+
+    window.simulate_active(true);
+    frames_until(|| seen.borrow().last() == Some(&true)).await;
+    window.close();
+    assert!(!window.is_active());
+    frames_until(|| seen.borrow().last() == Some(&false)).await;
+    window.show();
+    frames_until(|| seen.borrow().last() == Some(&true)).await;
+    assert_eq!(*seen.borrow(), [true, false, true]);
+    window.close();
+}
+
+/// Moving the focus into an `<iframe>` raises `blur` on the page's window, but the
+/// window stays active. Checked where the browser gives the page the focus.
+#[wasm_bindgen_test]
+async fn window_stays_active_while_an_iframe_has_the_focus() {
+    let mut kept = None;
+    with_ui(|ui| {
+        kept = Some(ui.window("iframe", 400.0, 300.0)?);
+        Ok(())
+    });
+    let window = kept.expect("window");
+    let page = web_sys::window().expect("window");
+    let document = page.document().expect("document");
+    if !document.has_focus().unwrap_or(false) || document.hidden() {
+        window.close();
+        return;
+    }
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    window.on_active_change({
+        let seen = seen.clone();
+        move |active| seen.borrow_mut().push(active)
+    });
+    // 作ったときの通知は、混んだブラウザでは数フレーム遅れる。届いてから始める。
+    frames_until(|| !seen.borrow().is_empty()).await;
+    assert_eq!(*seen.borrow(), [true]);
+    seen.borrow_mut().clear();
+    let blurred = Rc::new(Cell::new(false));
+    let on_blur = wasm_bindgen::closure::Closure::<dyn FnMut()>::new({
+        let blurred = blurred.clone();
+        move || blurred.set(true)
+    });
+    page.add_event_listener_with_callback("blur", on_blur.as_ref().unchecked_ref())
+        .expect("addEventListener");
+
+    let frame: HtmlElement = document
+        .create_element("iframe")
+        .expect("iframe")
+        .unchecked_into();
+    frame.set_attribute("srcdoc", "<input>").expect("srcdoc");
+    document
+        .body()
+        .expect("body")
+        .append_child(&frame)
+        .expect("append");
+    next_frames().await;
+    frame.focus().expect("focus");
+    frames_until(|| blurred.get()).await;
+    next_frames().await;
+    // `blur` を出さないブラウザでも、アクティブのままなのは同じ。
+    assert!(window.is_active());
+    assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+
+    page.remove_event_listener_with_callback("blur", on_blur.as_ref().unchecked_ref())
+        .expect("removeEventListener");
+    frame.remove();
+    window.close();
+}

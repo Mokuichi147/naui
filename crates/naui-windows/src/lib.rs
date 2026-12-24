@@ -35,6 +35,7 @@
 #![cfg(target_os = "windows")]
 
 mod activation;
+mod activity;
 mod adaptive_panes;
 mod app;
 mod app_icon;
@@ -226,6 +227,7 @@ impl Ui {
         w.install_closing_handler(self.0.shutdown);
         if let Some(hwnd) = w.hwnd() {
             languages::watch_window(hwnd);
+            w.watch_activity(hwnd);
         }
         self.0.windows.borrow_mut().push(w.clone());
         Ok(w)

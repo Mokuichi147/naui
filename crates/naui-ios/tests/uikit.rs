@@ -63,6 +63,7 @@ mod ios {
         scroll_is_as_tall_as_its_content,
         size_and_resize_are_reported,
         windows_stack_and_close,
+        only_the_front_window_is_active,
         toolbar_goes_to_a_bar,
         menu_bar_checks_and_shortcuts,
         sidebar_selects_and_collapses,
@@ -590,6 +591,28 @@ mod ios {
         })
         .await;
         second.close();
+        Ok(())
+    }
+
+    async fn only_the_front_window_is_active(ui: Ui) -> Result<()> {
+        let first = show(&ui, &ui.label("first")?).await;
+        wait(&ui, "シーンがアクティブになる", || {
+            first.is_active()
+        })
+        .await;
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        first.on_active_change({
+            let seen = seen.clone();
+            move |active| seen.borrow_mut().push(active)
+        });
+        let second = show(&ui, &ui.label("second")?).await;
+        assert!(second.is_active() && !first.is_active());
+        wait(&ui, "覆われた", || *seen.borrow() == [false]).await;
+        second.close();
+        wait(&ui, "手前へ戻る", || *seen.borrow() == [false, true]).await;
+        assert!(!second.is_active());
+        first.close();
+        wait(&ui, "閉じた", || *seen.borrow() == [false, true, false]).await;
         Ok(())
     }
 

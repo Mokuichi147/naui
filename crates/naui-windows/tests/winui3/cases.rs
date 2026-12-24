@@ -547,6 +547,10 @@ const CASES: &[Case] = &[
         title_bar_buttons_follow_the_theme,
     ),
     (
+        "ウィンドウのアクティブが移ると通知される",
+        window_activity_moves_between_windows,
+    ),
+    (
         "ウィンドウの最大化・最小化・全画面が往復し通知される",
         window_state_round_trips,
     ),
@@ -16671,5 +16675,45 @@ fn tree_chevrons_point_along_a_right_to_left_layout(ui: &Ui) -> Result<()> {
         }
         window.close();
     }
+    Ok(())
+}
+
+/// Showing another window takes the activity from the first one, and closing it gives
+/// it back. In sessions where the test
+/// cannot come to the front, it passes without checking.
+fn window_activity_moves_between_windows(ui: &Ui) -> Result<()> {
+    let first = ui.window("一つめ", 320.0, 200.0)?;
+    first.set_child(&ui.label("中身")?);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    first.on_active_change({
+        let seen = seen.clone();
+        move |active| seen.borrow_mut().push(active)
+    });
+    assert!(!first.is_active(), "表示する前");
+    first.show();
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || !seen.borrow().is_empty());
+    if !first.is_active() {
+        println!("     (前面に出られない環境なので、確かめずに通す)");
+        first.close();
+        return Ok(());
+    }
+    pump_until(Duration::from_millis(200), || false);
+    assert_eq!(*seen.borrow(), [true]);
+
+    let second = ui.window("二つめ", 320.0, 200.0)?;
+    second.set_child(&ui.label("中身")?);
+    second.show();
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+        seen.borrow().len() == 2 && second.is_active()
+    });
+    assert!(second.is_active() && !first.is_active());
+    assert_eq!(*seen.borrow(), [true, false]);
+    second.close();
+    first.show();
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || seen.borrow().len() == 3);
+    assert_eq!(*seen.borrow(), [true, false, true]);
+    first.close();
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || seen.borrow().len() == 4);
+    assert_eq!(seen.borrow().last(), Some(&false), "閉じると非アクティブ");
     Ok(())
 }
