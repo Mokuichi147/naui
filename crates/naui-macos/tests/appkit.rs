@@ -394,6 +394,10 @@ fn main() {
             tree_remembers_expansion_inside_a_closed_branch,
         ),
         (
+            "三角と矢印キーの開閉は、中の枝があっても操作した枝だけを通知する",
+            tree_notifies_only_the_branch_the_user_operated,
+        ),
+        (
             "ツリーの行が NSOutlineView に描かれる",
             tree_rows_are_native_views,
         ),
@@ -15809,6 +15813,178 @@ fn tree_remembers_expansion_inside_a_closed_branch(ui: &Ui) -> Result<()> {
         vec![(vec![1], false), (vec![1], true)],
         "通知は操作した枝の分だけ"
     );
+    Ok(())
+}
+
+/// Makes `event` the app's current event, which is where AppKit reads ⌥ from.
+fn make_current(app: &NSApplication, event: &NSEvent, mask: NSEventMask) -> Retained<NSEvent> {
+    app.postEvent_atStart(event, true);
+    unsafe {
+        app.nextEventMatchingMask_untilDate_inMode_dequeue(
+            mask,
+            Some(&NSDate::distantPast()),
+            NSDefaultRunLoopMode,
+            true,
+        )
+    }
+    .expect("積んだイベント")
+}
+
+/// The triangle and the arrow keys notify only of the branch the user operated, once,
+/// even when AppKit expands the branches inside it as well. With ⌥ AppKit also opens
+/// or forgets the inner branches, and `is_expanded` follows.
+///
+/// The window is never shown: the triangle is pressed with `performClick` and the keys
+/// go straight to the outline view.
+fn tree_notifies_only_the_branch_the_user_operated(ui: &Ui) -> Result<()> {
+    let mtm = MainThreadMarker::new().expect("メインスレッド");
+    let app = NSApplication::sharedApplication(mtm);
+    let window = ui.window("ツリーの開閉", 300.0, 300.0)?;
+    let tree = ui.tree()?;
+    tree.set_sizing(Sizing::fill());
+    window.set_child(&tree);
+    let native = window.native_window();
+    let outline = tree.native_outline_view();
+
+    // docs の中に、開いた ui と閉じた api がある。
+    let reset = || {
+        tree.set_items(&[
+            TreeItem::new("src"),
+            TreeItem::new("docs").expanded(true).children([
+                TreeItem::new("ui")
+                    .expanded(true)
+                    .child(TreeItem::new("button.md")),
+                TreeItem::new("api").child(TreeItem::new("tree.md")),
+            ]),
+        ]);
+        native
+            .contentView()
+            .expect("contentView")
+            .layoutSubtreeIfNeeded();
+        assert_eq!(outline.numberOfRows(), 5);
+    };
+    let click = |row: isize, _open: bool, flags: NSEventModifierFlags| {
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::LeftMouseUp,
+            NSPoint::new(0.0, 0.0),
+            flags,
+            0.0,
+            native.windowNumber(),
+            None,
+            0,
+            1,
+            0.0,
+        )
+        .expect("マウスイベント");
+        make_current(&app, &event, NSEventMask::LeftMouseUp);
+        let row_view = outline
+            .rowViewAtRow_makeIfNecessary(row, true)
+            .expect("行のビュー");
+        let triangle = row_view
+            .subviews()
+            .iter()
+            .find_map(|view| view.downcast::<NSButton>().ok())
+            .expect("開閉の三角");
+        unsafe { triangle.performClick(None) };
+    };
+    let press = |row: isize, open: bool, flags: NSEventModifierFlags| {
+        let rows = objc2_foundation::NSIndexSet::indexSetWithIndex(row as usize);
+        outline.selectRowIndexes_byExtendingSelection(&rows, false);
+        let (characters, key_code) = match open {
+            true => ("\u{F703}", 124),
+            false => ("\u{F702}", 123),
+        };
+        let text = NSString::from_str(characters);
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            flags | NSEventModifierFlags::NumericPad | NSEventModifierFlags::Function,
+            0.0,
+            native.windowNumber(),
+            None,
+            &text,
+            &text,
+            false,
+            key_code,
+        )
+        .expect("キーイベント");
+        outline.keyDown(&make_current(&app, &event, NSEventMask::KeyDown));
+    };
+
+    // 通知と、その時点の (ui, api) の開閉。
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    tree.on_expand({
+        let seen = seen.clone();
+        let tree = tree.clone();
+        move |path, expanded| {
+            let inner = (tree.is_expanded(&[1, 0]), tree.is_expanded(&[1, 1]));
+            seen.borrow_mut().push((path.to_vec(), expanded, inner));
+        }
+    });
+
+    let plain = NSEventModifierFlags::empty();
+    let option = NSEventModifierFlags::Option;
+    type Operate<'a> = &'a dyn Fn(isize, bool, NSEventModifierFlags);
+    let ways: [(&str, Operate<'_>); 2] = [("三角", &click), ("矢印キー", &press)];
+    for (way, operate) in ways {
+        reset();
+        operate(1, false, plain);
+        assert_eq!(outline.numberOfRows(), 2, "{way}: 閉じること");
+        operate(1, true, plain);
+        assert_eq!(outline.numberOfRows(), 5, "{way}: ui も開いて戻ること");
+        assert_eq!(
+            seen.take(),
+            [
+                (vec![1], false, (true, false)),
+                (vec![1], true, (true, false))
+            ],
+            "{way}: docs の分だけが 1 回ずつ届くこと"
+        );
+
+        // ⌥ で閉じると、AppKit は中の枝も閉じたことにする。
+        operate(1, false, option);
+        operate(1, true, plain);
+        assert_eq!(outline.numberOfRows(), 4, "{way}: ui は閉じたまま");
+        assert_eq!(
+            seen.take(),
+            [
+                (vec![1], false, (false, false)),
+                (vec![1], true, (false, false))
+            ],
+            "{way}: ⌥ で閉じても docs の分だけが届き、ui は閉じた扱いになること"
+        );
+        // その ui を開くのは利用者の操作なので届く。
+        operate(2, true, plain);
+        assert_eq!(seen.take(), [(vec![1, 0], true, (true, false))], "{way}");
+
+        // ⌥ で開くと、まだ開いたことのない api も開く。
+        operate(1, false, plain);
+        seen.take();
+        operate(1, true, option);
+        assert_eq!(outline.numberOfRows(), 6, "{way}: 中の枝もすべて開くこと");
+        assert_eq!(
+            seen.take(),
+            [(vec![1], true, (true, true))],
+            "{way}: ⌥ で開いても docs の分だけが届き、api は開いた扱いになること"
+        );
+    }
+
+    // 閉じてある枝の中は、親を ⌥ で閉じても AppKit が覚えている。
+    tree.set_items(&[TreeItem::new("a").expanded(true).child(
+        TreeItem::new("b")
+            .expanded(true)
+            .child(TreeItem::new("c").expanded(true).child(TreeItem::new("d"))),
+    )]);
+    click(1, false, plain);
+    click(0, false, option);
+    assert!(
+        tree.is_expanded(&[0, 0, 0]),
+        "閉じた b の中の c は覚えたまま"
+    );
+    click(0, true, plain);
+    click(1, true, plain);
+    assert_eq!(outline.numberOfRows(), 4, "AppKit も c を開いて戻すこと");
+    window.close();
     Ok(())
 }
 
