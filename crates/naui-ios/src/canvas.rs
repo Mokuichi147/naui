@@ -677,7 +677,7 @@ fn button_of(mask: UIEventButtonMask) -> PointerButton {
 ///
 /// The whole replay sits inside one saved graphics state, so a transform or clip does
 /// not outlast `drawRect:`.
-fn replay(commands: &[DrawCommand]) {
+pub(crate) fn replay(commands: &[DrawCommand]) {
     let Some(context) = UIGraphicsGetCurrentContext() else {
         return;
     };
@@ -936,7 +936,7 @@ fn text_attributes(
 }
 
 /// The width of one line of text as [`draw_text`] draws it.
-fn text_width(text: &str, size: f64) -> f64 {
+pub(crate) fn text_width(text: &str, size: f64) -> f64 {
     width_of(&NSString::from_str(text), &text_attributes(size, None))
 }
 
@@ -978,7 +978,7 @@ fn draw_text(
 }
 
 /// The color and opacity of `role` under `traits`: the dynamic color a `Label` uses.
-fn role_color(role: TextColor, traits: &UITraitCollection) -> (Color, f64) {
+pub(crate) fn role_color(role: TextColor, traits: &UITraitCollection) -> (Color, f64) {
     let color = crate::label::text_color(role).resolvedColorWithTraitCollection(traits);
     let (mut r, mut g, mut b, mut a) = (0.0, 0.0, 0.0, 0.0);
     // SAFETY: どのポインタも、呼び出しの間生きているローカル変数を指す。

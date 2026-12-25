@@ -59,7 +59,7 @@
 //! wheel that the hook delivered and got `Continue` for, arriving from XAML too, is
 //! discarded as the second delivery.
 
-mod render;
+pub(crate) mod render;
 
 pub(crate) use render::decode_file;
 
@@ -735,7 +735,7 @@ fn system_cursor_shape(shape: CursorShape) -> Option<InputSystemCursorShape> {
 }
 
 /// A painter whose text widths DirectWrite measures, as it draws them.
-fn measured_painter(width: f64, height: f64) -> Painter {
+pub(crate) fn measured_painter(width: f64, height: f64) -> Painter {
     Painter::with_text_measure(width, height, |text, size| {
         // 描画の装置が作れないときは、何も無い `Painter` と同じ見積もりにする。
         render::measure_text(text, size).unwrap_or_else(|| text.chars().count() as f64 * size * 0.5)

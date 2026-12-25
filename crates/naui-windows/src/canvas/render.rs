@@ -32,26 +32,27 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Bitmap1, ID2D1Brush, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1,
-    ID2D1Geometry, ID2D1GeometrySink, ID2D1PathGeometry1, ID2D1RenderTarget, ID2D1SolidColorBrush,
-    ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-    D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_BITMAP_OPTIONS_NONE,
-    D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_CAP_STYLE_FLAT,
-    D2D1_DASH_STYLE_CUSTOM, D2D1_DASH_STYLE_SOLID, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_EXTEND_MODE_CLAMP,
-    D2D1_FACTORY_TYPE_MULTI_THREADED, D2D1_GAMMA_2_2, D2D1_INTERPOLATION_MODE_LINEAR,
-    D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_LINE_JOIN_MITER, D2D1_MAP_OPTIONS_READ, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_STROKE_STYLE_PROPERTIES1, D2D1_STROKE_TRANSFORM_TYPE_NORMAL,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+    D2D1CreateFactory, ID2D1Bitmap1, ID2D1Brush, ID2D1CommandList, ID2D1Device, ID2D1DeviceContext,
+    ID2D1Factory1, ID2D1Geometry, ID2D1GeometrySink, ID2D1Multithread, ID2D1PathGeometry1,
+    ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_ALIASED,
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+    D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_OPTIONS_TARGET,
+    D2D1_BITMAP_PROPERTIES1, D2D1_CAP_STYLE_FLAT, D2D1_DASH_STYLE_CUSTOM, D2D1_DASH_STYLE_SOLID,
+    D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+    D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_MULTI_THREADED, D2D1_GAMMA_2_2,
+    D2D1_INTERPOLATION_MODE_LINEAR, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_LINE_JOIN_MITER, D2D1_MAP_OPTIONS_READ,
+    D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_STROKE_STYLE_PROPERTIES1,
+    D2D1_STROKE_TRANSFORM_TYPE_NORMAL, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL,
     D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_9_3,
 };
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11CreateDevice, ID3D11Device, ID3D11Device4, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-    D3D11_SDK_VERSION,
+    D3D11CreateDevice, ID3D11Device, ID3D11Device4, ID3D11Multithread, ID3D11Texture2D,
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+    D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
@@ -59,9 +60,9 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_WEIGHT_NORMAL, DWRITE_LINE_METRICS, DWRITE_TEXT_METRICS,
     DWRITE_WORD_WRAPPING_NO_WRAP,
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
-    IDXGIDevice, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+    IDXGIDevice, IDXGISurface, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
 };
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
@@ -85,6 +86,7 @@ const MAX_TEXT_FORMATS: usize = 32;
 /// The devices that are replaced when lost. The Direct2D device holds the Direct3D
 /// device it was made from.
 struct Devices {
+    d3d: ID3D11Device,
     d2d: ID2D1Device,
     /// The widest and tallest surface the device can hold, in pixels.
     max_surface: u32,
@@ -110,6 +112,7 @@ impl Devices {
             max_surface,
             generation,
             watch: RemovalWatch::new(&d3d, generation).ok(),
+            d3d,
         })
     }
 }
@@ -235,7 +238,7 @@ fn create_d3d_device(driver: D3D_DRIVER_TYPE) -> windows_core::Result<ID3D11Devi
 }
 
 /// What the surfaces on one UI thread share.
-pub(super) struct Renderer {
+pub(crate) struct Renderer {
     factory: ID2D1Factory1,
     devices: Devices,
     dwrite: IDWriteFactory,
@@ -281,7 +284,7 @@ fn next_generation() -> u64 {
 
 /// Runs `f` with this thread's renderer, making it the first time. `None` when the
 /// devices cannot be made (nothing can be drawn then).
-pub(super) fn with_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> Option<R> {
+pub(crate) fn with_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> Option<R> {
     RENDERER.with(|slot| {
         let slot = &mut slot.borrow_mut().0;
         if slot.is_none() {
@@ -779,7 +782,7 @@ impl Renderer {
     /// Draws `commands` into an offscreen bitmap of `width` × `height` logical pixels at
     /// `scale` (lowered as on screen when it would not fit, see [`surface_size`]), and
     /// returns its size in pixels and its premultiplied BGRA pixels.
-    pub(super) fn pixels(
+    pub(crate) fn pixels(
         &mut self,
         width: f64,
         height: f64,
@@ -837,6 +840,144 @@ impl Renderer {
         }
     }
 }
+
+/// Printing. The commands are in points, from the top left of the paper.
+impl Renderer {
+    /// The Direct2D device, for the control that sends pages to a printer. Its factory
+    /// is multithreaded, so other threads can use it.
+    pub(crate) fn d2d_device(&self) -> ID2D1Device {
+        self.devices.d2d.clone()
+    }
+
+    /// Records a page for the printer: a list of drawing commands in DIPs, which keeps
+    /// text and lines as they are instead of turning them into pixels.
+    pub(crate) fn record_page(
+        &mut self,
+        commands: &[DrawCommand],
+    ) -> windows_core::Result<ID2D1CommandList> {
+        // SAFETY: 手元で作ったリストへ描き、閉じてから返す。
+        unsafe {
+            let context = self
+                .devices
+                .d2d
+                .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            let list = context.CreateCommandList()?;
+            context.SetTarget(&list);
+            context.BeginDraw();
+            context.SetTransform(&Matrix3x2::scale(DIPS_PER_POINT, DIPS_PER_POINT));
+            let drawn = self.draw(&context, commands);
+            context.EndDraw(None, None)?;
+            drawn?;
+            context.SetTarget(None);
+            list.Close()?;
+            Ok(list)
+        }
+    }
+
+    /// Draws a page for the preview, on white: a surface with the proportions of the
+    /// `paper` (in points) that fills `room` (in DIPs) on a display of `display_scale`
+    /// pixels per DIP, and the DPI at which the surface has that size.
+    pub(crate) fn preview_page(
+        &mut self,
+        paper: (f64, f64),
+        room: (f64, f64),
+        display_scale: f64,
+        commands: &[DrawCommand],
+    ) -> windows_core::Result<(IDXGISurface, f32)> {
+        let largest = f64::from(self.max_surface_pixels());
+        let shown = (room.0 / paper.0).min(room.1 / paper.1);
+        let scale = (shown * display_scale)
+            .min(largest / paper.0)
+            .min(largest / paper.1);
+        let dpi = (96.0 * scale / shown) as f32;
+        let pixels = |points: f64| ((points * scale).round() as u32).max(1);
+        let description = D3D11_TEXTURE2D_DESC {
+            Width: pixels(paper.0),
+            Height: pixels(paper.1),
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            ..Default::default()
+        };
+        let properties = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            colorContext: core::mem::ManuallyDrop::new(None),
+        };
+        // SAFETY: 手元で作ったテクスチャへ描いてから返す。
+        unsafe {
+            // 受け取ったプレビューは、同じ装置を別のスレッドから読む。
+            if let Ok(shared) = self
+                .devices
+                .d3d
+                .GetImmediateContext()
+                .and_then(|context| context.cast::<ID3D11Multithread>())
+            {
+                let _ = shared.SetMultithreadProtected(true);
+            }
+            let mut texture = None;
+            self.devices
+                .d3d
+                .CreateTexture2D(&description, None, Some(&mut texture))?;
+            let texture: ID3D11Texture2D =
+                texture.ok_or_else(|| windows_core::Error::from(E_FAIL))?;
+            let surface: IDXGISurface = texture.cast()?;
+            let context = self
+                .devices
+                .d2d
+                .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            let target = context.CreateBitmapFromDxgiSurface(&surface, Some(&properties))?;
+            context.SetTarget(&target);
+            context.BeginDraw();
+            context.Clear(Some(&color_f(Color::WHITE, 1.0)));
+            context.SetTransform(&Matrix3x2::scale(scale as f32, scale as f32));
+            let drawn = self.draw(&context, commands);
+            context.EndDraw(None, None)?;
+            drawn?;
+            context.SetTarget(None);
+            Ok((surface, dpi))
+        }
+    }
+}
+
+/// Direct2D's lock on what its devices share, held until dropped.
+///
+/// Direct2D takes it by itself. It is for code that uses the Direct3D device underneath
+/// directly, on a thread other than the UI thread: without it, that work mixes with what
+/// Direct2D is sending to the GPU.
+pub(crate) struct DeviceLock(ID2D1Multithread);
+
+impl DeviceLock {
+    pub(crate) fn new(device: &ID2D1Device) -> windows_core::Result<Self> {
+        // SAFETY: 生きている装置のファクトリーをロックする。`Drop` で必ず外す。
+        unsafe {
+            let lock: ID2D1Multithread = device.GetFactory()?.cast()?;
+            lock.Enter();
+            Ok(Self(lock))
+        }
+    }
+}
+
+impl Drop for DeviceLock {
+    fn drop(&mut self) {
+        // SAFETY: `new` で取ったロックを、同じスレッドで 1 度だけ外す。
+        unsafe { self.0.Leave() }
+    }
+}
+
+/// A DIP is 1/96 inch, and a point 1/72.
+const DIPS_PER_POINT: f32 = 96.0 / 72.0;
 
 /// The transform and clips while commands are replayed.
 struct Replay {

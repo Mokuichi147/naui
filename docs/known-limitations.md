@@ -48,6 +48,8 @@ that shape are covered in
 | The diagonal `CursorShape`s on a `Canvas` | Diagonal arrows | Diagonal arrows (macOS 15 and later; the arrow before) | Diagonal arrows around a dot | Diagonal arrows | Diagonal arrows |
 | Single instance (`Settings::single_instance`) | `AppInstance` | Always for a `.app` (LaunchServices), never for a bare executable | Always (the system) | `GApplication` on the session bus | None |
 | Files and URLs to open (`Ui::on_open`) | Command line, MSIX activations, later launches | `application:openURLs:` (`.app`), command line | `scene:openURLContexts:`, for the types and schemes in `Info.plist` | Later launches, `open` signal (D-Bus activation), command line | Never |
+| What `PrintJob::on_finish` can tell | Sent, canceled or failed | Sent or canceled (a failure is reported as canceled) | Sent, canceled or failed | Sent or canceled; failed only without a print portal ([details](#linux)) | Only that the dialog closed (`Unknown`) |
+| Paper picked in the print dialog | The pages are laid out again | The pages are laid out again | The pages are laid out again | The pages are laid out again | The app is not told; `set_paper` decides |
 
 ## Common
 
@@ -428,6 +430,23 @@ that shape are covered in
   where notifications go at that point, and naui sets the AppUserModelID just
   before it.
 
+### Printing
+
+- An app prints pages it draws with a `Painter` (`PrintJob`). A widget, a window or a
+  web page cannot be printed, and text does not wrap or flow onto the next page by
+  itself: break lines and pages with `PrintDocument::text_width`, `width` and `height`.
+- Every page of a job has the same paper and orientation.
+- `PrintOutcome::Sent` means the pages were handed to the print system or saved to a
+  file. Whether paper came out is not reported.
+- The printer, copies, page ranges and two-sided printing are chosen in the dialog and
+  cannot be set or read. There is no way to print without the dialog.
+- One print at a time on Windows, macOS, iOS and the Web: `Window::print` returns
+  `Err` while another is in progress.
+- Nothing has been sent to a real printer yet. The dialogs have been tried on Linux
+  (GTK 4.22), in Chrome and Firefox on Linux, and in the iOS Simulator (iPhone and iPad,
+  iOS 27.2). The one of macOS has not. Tests check the pages by drawing them to a PDF,
+  to pixels or into the page.
+
 ### naui-app
 
 - A panic can be caught only with `panic = "unwind"` on a desktop platform. **On the
@@ -692,6 +711,7 @@ that shape are covered in
   `GetStorageItemsAsync` has read the files. Files without a path (such as the
   inside of a zip shown by Explorer) are left out. Drops onto the title bar go to
   the system, not to the window.
+- Choosing a range of pages in the print dialog needs Windows 10 2004 or later.
 
 ### Other threads and async
 
@@ -799,6 +819,8 @@ that shape are covered in
   When the user has manually enlarged the window to fill the screen (when it became
   `isZoomed` without going through `zoom:`), there is no known place to return to,
   so the visible frame is read and written as is.
+- `NSPrintOperation` does not tell a failed print from a canceled one, so both arrive
+  as `PrintOutcome::Canceled`.
 
 ## iOS
 
@@ -880,6 +902,12 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
 - `naui::ios` has no `run_for_test`, which the other backends offer: UIKit makes views
   only while the app is running. Tests use `naui::testing`.
 - `Ui::quit` ends the process (`exit`). Apple asks apps not to offer a way to quit.
+- `PrintJob::set_paper` takes effect once a printer is chosen: UIKit asks which paper to
+  use only then. Until that, the print options and their preview show the system's
+  default paper, which the user can change. `set_orientation` applies from the start.
+- On iPad UIKit wants the print options to point at something. `Window::print` names no
+  widget, so naui gives the middle of the window. iPadOS 27 shows them as a sheet, where
+  this makes no difference.
 
 ## Linux
 
@@ -969,6 +997,14 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   file dialog does.
 - `on_file_drop` passes only files with a local path. Files offered only as URIs
   (remote locations that GVFS does not mount) are left out.
+- Where the print dialog is the desktop portal's (always in a sandbox, and from GTK 4.18
+  wherever the portal offers one, as on GNOME), GTK learns only that the portal took the
+  pages. `PrintOutcome::Sent` then also arrives after a preview from the dialog and when
+  the file could not be written. GTK's own dialog tells a failure (`Failed`), and naui
+  reports a preview from it as `Unknown`, since the preview window can print too.
+- Color roles print in naui's own fixed light colors, not the theme's: GTK tells only
+  the colors of the appearance on the screen, which may be dark. An accent color the
+  user chose is not used on paper.
 
 ## Web
 
@@ -1095,6 +1131,12 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   for the whole page, so the browser does not replace the page with the dropped
   file. Drops onto text fields are among them: they reach neither `on_file_drop`
   nor the field.
+- The browser does not tell a page which paper its print dialog has, so a `PrintJob`
+  is laid out once, for `PrintJob::set_paper` (A4 or Letter by the browser's language
+  if not set), and is not laid out again when the user picks another. Safari before
+  18.2 ignores the paper size and orientation (`@page { size }`).
+- The edges a printer cannot reach are not told either, so only `set_margin` keeps
+  the pages away from them.
 
 - `Ui::on_open` and `Ui::on_reopen` are never called, and
   `Settings::single_instance` does nothing: a page is not opened with files or a

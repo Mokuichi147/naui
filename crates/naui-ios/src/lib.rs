@@ -47,6 +47,7 @@ mod open;
 mod page;
 mod popover;
 mod popup;
+mod print;
 mod radio_group;
 mod row;
 mod sheet;
@@ -115,6 +116,8 @@ pub use number_input::NumberInput;
 pub use page::{push_page, PushedPage};
 pub use popover::Popover;
 pub use popup::PopupMenu;
+#[doc(hidden)]
+pub use print::print_to_pdf_for_test;
 pub use radio_group::RadioGroup;
 pub use sheet::Sheet;
 pub use sidebar::Sidebar;

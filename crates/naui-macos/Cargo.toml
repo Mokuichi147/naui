@@ -97,6 +97,11 @@ objc2-app-kit = { version = "0.3", features = [
     "NSPathControlItem",
     "NSPopover",
     "NSPopUpButton",
+    # 印刷 (`Window::print`)。
+    "NSPrintInfo",
+    "NSPrintOperation",
+    "NSPrintPanel",
+    "NSPrinter",
     "NSProgressIndicator",
     "NSResponder",
     "NSScrollView",
@@ -210,6 +215,8 @@ objc2-app-kit = { version = "0.3", features = [
     "NSMenu",
     "NSMenuItem",
     "NSOpenPanel",
+    # 印刷した PDF を読み返す。
+    "NSPDFImageRep",
     "NSPanel",
     "NSPopUpButton",
     "NSResponder",
@@ -256,6 +263,12 @@ objc2-foundation = { version = "0.3", features = [
 name = "appkit"
 path = "tests/appkit.rs"
 # AppKit はメインスレッドを要求するが、標準ハーネスは別スレッドで走らせるため。
+harness = false
+
+[[test]]
+name = "print"
+path = "tests/print.rs"
+# 同じくメインスレッドが要る。窓もパネルも出さず、PDF のファイルへだけ印刷する。
 harness = false
 
 [[test]]

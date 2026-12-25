@@ -4,7 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use naui_core::{ActiveHandler, Rect, Result, StateHandler, Theme, WindowPlacement, WindowState};
+use naui_core::{
+    ActiveHandler, PrintJob, Rect, Result, StateHandler, Theme, WindowPlacement, WindowState,
+};
 use naui_winui3::Microsoft::UI::Composition::ICompositionSupportsSystemBackdrop;
 use naui_winui3::Microsoft::UI::Composition::SystemBackdrops::{
     MicaController, SystemBackdropConfiguration, SystemBackdropTheme,
@@ -1716,6 +1718,17 @@ impl Window {
         };
         let _ = children.Clear();
         let _ = children.Append(&toolbar.mount());
+    }
+
+    /// Shows the Windows print dialog for `job` on this window (`PrintManager`). Returns
+    /// at once; the job's `on_finish` is called when the print is over.
+    ///
+    /// `Err` where the dialog cannot be shown, or while another print is in progress.
+    pub fn print(&self, job: &PrintJob) -> Result<()> {
+        let hwnd = self
+            .hwnd()
+            .ok_or_else(|| naui_core::Error::new("print", "the window is gone"))?;
+        crate::print::print(hwnd, job)
     }
 
     /// Switches this window's color theme.

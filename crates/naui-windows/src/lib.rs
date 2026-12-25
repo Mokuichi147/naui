@@ -73,6 +73,7 @@ mod number_input;
 mod page;
 mod popover;
 mod popup;
+mod print;
 mod radio_group;
 mod sdk;
 mod search_input;
@@ -123,6 +124,8 @@ pub use number_input::NumberInput;
 pub use page::{PageView, PushedPage};
 pub use popover::Popover;
 pub use popup::PopupMenu;
+#[doc(hidden)]
+pub use print::{draw_print_for_test, DrawnPage};
 pub use radio_group::RadioGroup;
 pub use search_input::SearchInput;
 pub use sheet::Sheet;
