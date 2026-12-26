@@ -257,6 +257,10 @@ that shape are covered in
   screen either. This leads to the following rules.
   - The widgets of `set_rows` are created by the app beforehand; `set_row_builder`
     creates them as their rows come on screen, and may create them again each time.
+  - On the Web, rows past the element height the browser can handle (about 17 million
+    px in Firefox, 33 million px in Chromium and WebKit) cannot be scrolled to: around
+    700,000 visible rows for 24 px rows in Firefox. Items inside collapsed branches do
+    not count.
   - On Linux and the Web, **all rows are assumed to have the same height** once there
     are more than 200, as in `List`; a taller row appearing later moves the scroll
     position. Elsewhere a row's height is estimated until it is built, so the scroll

@@ -12304,7 +12304,9 @@ fn tree_active_text(root: &Element) -> Option<String> {
 #[wasm_bindgen_test]
 fn tree_builds_only_the_rows_on_screen() {
     with_ui(|ui| {
-        const BRANCHES: usize = 1_000;
+        // Firefox の要素の高さは約 1,789 万 px までで、それを超える行へは送れない。
+        // 全部開いてもそこに収まる行数にする。
+        const BRANCHES: usize = 500;
         const LEAVES: usize = 1_000;
         let tree = ui.tree()?;
         tree.set_sizing(Sizing::fixed(300.0, 240.0));
@@ -12332,11 +12334,11 @@ fn tree_builds_only_the_rows_on_screen() {
 
         // 一度も組み立てていない項目を選ぶ。祖先が開き、そこまで送られる。
         asked.borrow_mut().clear();
-        tree.set_selected(&[700, 900]);
-        assert_eq!(tree.selected(), Some(vec![700, 900]));
-        assert!(tree.is_expanded(&[700]));
-        assert_eq!(tree_selected_labels(root), vec!["行 [700, 900]"]);
-        assert!(is_within(root, &tree_row(root, "行 [700, 900]")));
+        tree.set_selected(&[300, 900]);
+        assert_eq!(tree.selected(), Some(vec![300, 900]));
+        assert!(tree.is_expanded(&[300]));
+        assert_eq!(tree_selected_labels(root), vec!["行 [300, 900]"]);
+        assert!(is_within(root, &tree_row(root, "行 [300, 900]")));
         assert!(
             asked.borrow().len() < 200,
             "途中の行は組み立てないこと: {}",
@@ -12348,25 +12350,25 @@ fn tree_builds_only_the_rows_on_screen() {
         tree.scroll_to_item(&[3]);
         assert!(is_within(root, &tree_row(root, "行 [3]")));
         assert!(tree_selected_labels(root).is_empty());
-        assert_eq!(tree.selected(), Some(vec![700, 900]));
+        assert_eq!(tree.selected(), Some(vec![300, 900]));
         assert_eq!(
             root.get_attribute("aria-activedescendant"),
             None,
             "文書に無い項目は指さないこと"
         );
-        tree.scroll_to_item(&[700, 900]);
-        assert_eq!(tree_selected_labels(root), vec!["行 [700, 900]"]);
-        assert_eq!(tree_active_text(root).as_deref(), Some("行 [700, 900]"));
+        tree.scroll_to_item(&[300, 900]);
+        assert_eq!(tree_selected_labels(root), vec!["行 [300, 900]"]);
+        assert_eq!(tree_active_text(root).as_deref(), Some("行 [300, 900]"));
 
         // 全部開いても、組み立てるのは見える分だけ。
         asked.borrow_mut().clear();
         tree.expand_all();
-        tree.scroll_to_item(&[999, 999]);
-        assert!(is_within(root, &tree_row(root, "行 [999, 999]")));
+        tree.scroll_to_item(&[499, 999]);
+        assert!(is_within(root, &tree_row(root, "行 [499, 999]")));
         assert!(asked.borrow().len() < 400, "{}", asked.borrow().len());
         tree.collapse_all();
-        assert!(!tree.is_expanded(&[700]));
-        assert_eq!(tree.selected(), Some(vec![700, 900]), "隠れても選んだまま");
+        assert!(!tree.is_expanded(&[300]));
+        assert_eq!(tree.selected(), Some(vec![300, 900]), "隠れても選んだまま");
         Ok(())
     });
 }
