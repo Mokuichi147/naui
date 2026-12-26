@@ -34,6 +34,7 @@
 //! | `Calendar` | `GtkCalendar` |
 //! | `ColorPicker` | `GtkColorDialogButton` + `GtkColorDialog` |
 //! | `Canvas` | `GtkDrawingArea` (drawn with cairo + Pango) |
+//! | `Window::print` | `GtkPrintOperation` (drawn with cairo + Pango) |
 //! | `NativeHost` | `NauiNativeHost` (a widget subclass holding the hosted `GtkWidget`) |
 //! | `TextInput` | `GtkEntry` |
 //! | `TextArea` | A `GtkTextView` in a `GtkScrolledWindow` |
@@ -178,6 +179,7 @@ mod open;
 mod page;
 mod popover;
 mod popup;
+mod print;
 mod radio_group;
 mod row;
 mod sheet;
@@ -228,6 +230,8 @@ pub use number_input::NumberInput;
 pub use page::{PageView, PushedPage};
 pub use popover::Popover;
 pub use popup::PopupMenu;
+#[doc(hidden)]
+pub use print::print_to_pdf_for_test;
 pub use radio_group::RadioGroup;
 pub use sheet::Sheet;
 pub use sidebar::Sidebar;

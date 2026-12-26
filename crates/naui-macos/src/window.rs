@@ -5,8 +5,8 @@ use std::rc::{Rc, Weak};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
 use naui_core::{
-    ActiveHandler, CloseHandler, CloseResponse, Rect, Result, StateHandler, Theme, WindowPlacement,
-    WindowState,
+    ActiveHandler, CloseHandler, CloseResponse, PrintJob, Rect, Result, StateHandler, Theme,
+    WindowPlacement, WindowState,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
@@ -1228,6 +1228,15 @@ impl Window {
         };
         self.0.native.setAppearance(appearance.as_deref());
         Ok(())
+    }
+
+    /// Shows the print panel for `job` as a sheet on this window
+    /// (`NSPrintOperation`). Returns at once; the job's `on_finish` is called when the
+    /// sheet closes.
+    ///
+    /// `Err` while another print is in progress.
+    pub fn print(&self, job: &PrintJob) -> Result<()> {
+        crate::print::print(&self.0.native, job)
     }
 
     /// The real AppKit window. A backend-specific escape hatch.

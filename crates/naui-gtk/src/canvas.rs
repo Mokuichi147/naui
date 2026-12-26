@@ -114,7 +114,9 @@ impl Canvas {
                 let mut painter = Painter::with_text_measure(
                     f64::from(width),
                     f64::from(height),
-                    move |text, size| text_width(&text_layout(&measured, text, size)),
+                    move |text, size| {
+                        text_width(&text_layout(&measured.pango_context(), text, size))
+                    },
                 )
                 .with_role_colors(dark, move |role| role_color(&colored, role));
                 let Some(mut f) = draw.borrow_mut().take() else {
@@ -126,7 +128,7 @@ impl Canvas {
                     *slot = Some(f);
                 }
                 drop(slot);
-                replay(area, cr, &painter.into_commands());
+                replay(&area.pango_context(), cr, &painter.into_commands());
             }
         });
 
@@ -451,7 +453,9 @@ fn button_from_gdk(button: u32) -> Option<PointerButton> {
 /// The whole replay sits inside one `save`, so a transform or clip does not outlast
 /// the draw function, and `Save` / `Restore` map onto cairo's, which cover the
 /// transform and the clip.
-fn replay(area: &gtk::DrawingArea, cr: &cairo::Context, commands: &[DrawCommand]) {
+///
+/// Text is laid out in `context`: the widget's own, or a print's.
+pub(crate) fn replay(context: &pango::Context, cr: &cairo::Context, commands: &[DrawCommand]) {
     let _ = cr.save();
     let mut depth = 0_usize;
     for command in commands {
@@ -500,7 +504,7 @@ fn replay(area: &gtk::DrawingArea, cr: &cairo::Context, commands: &[DrawCommand]
                 align,
                 opacity,
             } => {
-                let layout = text_layout(area, text, *size);
+                let layout = text_layout(context, text, *size);
                 let width = text_width(&layout);
                 let x = match align {
                     Align::Center => at.x - width / 2.0,
@@ -545,10 +549,12 @@ fn replay(area: &gtk::DrawingArea, cr: &cairo::Context, commands: &[DrawCommand]
     }
 }
 
-/// A Pango layout of one line of text in the theme's UI font at `size`.
-fn text_layout(area: &gtk::DrawingArea, text: &str, size: f64) -> pango::Layout {
-    let layout = area.create_pango_layout(Some(text));
-    let mut font = area.pango_context().font_description().unwrap_or_default();
+/// A Pango layout of one line of text in the font of `context` (the theme's UI font)
+/// at `size`.
+pub(crate) fn text_layout(context: &pango::Context, text: &str, size: f64) -> pango::Layout {
+    let layout = pango::Layout::new(context);
+    layout.set_text(text);
+    let mut font = context.font_description().unwrap_or_default();
     font.set_absolute_size(size * f64::from(pango::SCALE));
     layout.set_font_description(Some(&font));
     layout
@@ -575,7 +581,7 @@ fn text_top(layout: &pango::Layout, at_y: f64, size: f64) -> f64 {
 }
 
 /// The logical width of a layout, in logical pixels (not rounded to whole pixels).
-fn text_width(layout: &pango::Layout) -> f64 {
+pub(crate) fn text_width(layout: &pango::Layout) -> f64 {
     f64::from(layout.size().0) / f64::from(pango::SCALE)
 }
 

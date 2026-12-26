@@ -19,7 +19,8 @@ use std::rc::Rc;
 
 use naui::{
     Align, Bitmap, Color, CursorShape, EventResponse, Gradient, Length, Path, Point, PointerButton,
-    PointerPhase, Rect, Result, Sizing, TextColor, Ui, WHEEL_STEP,
+    PointerPhase, PrintDocument, PrintJob, PrintOutcome, Rect, Result, Sizing, TextColor, Ui,
+    WHEEL_STEP,
 };
 
 use crate::parts::{self, Notice};
@@ -73,7 +74,7 @@ struct ChartState {
     bars: Vec<Rect>,
 }
 
-pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
+pub(crate) fn build(ui: &Ui, window: &naui::Window, notice: &Notice) -> Result<naui::Stack> {
     let pane = parts::pane(ui)?;
 
     // アプリが自分で描く面。矩形・円・線・パス・文字の命令を Painter に積むと、
@@ -458,7 +459,105 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
     });
     pane.append(&cursors);
 
+    // 同じ命令を紙へ。環境標準の印刷ダイアログを出す。
+    parts::section(ui, &pane, "Window::print")?;
+    pane.append(&print_button(ui, window, notice)?);
+
     Ok(pane)
+}
+
+/// 押すと印刷ダイアログを出すボタン。用紙はダイアログで選ばれ、選び直されるたびに
+/// `report` がその広さで呼ばれる。
+fn print_button(ui: &Ui, window: &naui::Window, notice: &Notice) -> Result<naui::Button> {
+    let job = PrintJob::new("Monthly sales", report);
+    job.on_finish({
+        let notice = notice.clone();
+        move |outcome| {
+            notice.show(&match outcome {
+                PrintOutcome::Sent => "Sent to the printer".to_string(),
+                PrintOutcome::Canceled => "Printing canceled".to_string(),
+                PrintOutcome::Failed(error) => format!("Could not print: {error}"),
+                // ブラウザは、印刷されたかどうかを教えない。
+                _ => "The print dialog was closed".to_string(),
+            });
+        }
+    });
+    let button = ui.button("Print the report…")?;
+    // ウィンドウの中のボタンから強く持つと、互いに手放せなくなる。
+    let window = window.downgrade();
+    let notice = notice.clone();
+    button.on_click(move || {
+        let Some(window) = window.upgrade() else {
+            return;
+        };
+        if let Err(error) = window.print(&job) {
+            notice.show(&format!("Could not print: {error}"));
+        }
+    });
+    Ok(button)
+}
+
+/// 印刷する報告書。1 ページ目に棒グラフ、続くページに用紙に入るだけの表の行を置く。
+fn report(doc: &mut PrintDocument) {
+    const ROW: f64 = 22.0;
+    const ROWS: usize = 60;
+    let (width, height) = (doc.width(), doc.height());
+
+    let page = doc.add_page();
+    page.text("Monthly sales", Point::new(0.0, 0.0), 24.0, INK);
+    let chart = Rect::new(0.0, 48.0, width, (height - 48.0).min(260.0));
+    let step = chart.width / SALES.len() as f64;
+    let base = chart.y + chart.height - 20.0;
+    for (index, (month, value)) in SALES.iter().enumerate() {
+        let left = chart.x + step * index as f64;
+        let bar = (base - chart.y) * value / 100.0;
+        page.fill_rect(
+            Rect::new(left + step * 0.2, base - bar, step * 0.6, bar),
+            ACCENT,
+        );
+        let center = Point::new(left + step / 2.0, base + 4.0);
+        page.set_text_align(Align::Center);
+        page.text(month, center, 12.0, INK);
+    }
+    page.line(
+        Point::new(chart.x, base),
+        Point::new(chart.x + chart.width, base),
+        FRAME,
+        1.0,
+    );
+
+    // 下の 1 行分はページ番号に空ける。
+    let per_page = (((height - ROW) / ROW) as usize).max(1);
+    let pages = ROWS.div_ceil(per_page);
+    for number in 0..pages {
+        let page = doc.add_page();
+        for (line, row) in (number * per_page..ROWS).take(per_page).enumerate() {
+            let y = ROW * line as f64;
+            page.set_text_align(Align::Start);
+            let (month, value) = SALES[row % SALES.len()];
+            page.text(
+                &format!("{}. {month}", row + 1),
+                Point::new(0.0, y),
+                12.0,
+                INK,
+            );
+            page.set_text_align(Align::End);
+            page.text(&value.to_string(), Point::new(width, y), 12.0, INK);
+            page.line(
+                Point::new(0.0, y + ROW - 4.0),
+                Point::new(width, y + ROW - 4.0),
+                FRAME,
+                0.5,
+            );
+        }
+        page.set_text_align(Align::Center);
+        page.text(
+            &format!("{} / {}", number + 2, pages + 1),
+            Point::new(width / 2.0, height - 12.0),
+            10.0,
+            FRAME,
+        );
+    }
 }
 
 /// 形のマスの並び。

@@ -45,6 +45,7 @@ mod open;
 mod panes;
 mod popover;
 mod popup;
+mod print;
 mod rich_text;
 mod row_window;
 mod scroll;
@@ -114,6 +115,10 @@ pub use open::{open_targets_from_args, OpenRequests, OpenTarget};
 pub use panes::{Pane, PanesArrangement, DEFAULT_LIST_PANE_WIDTH, DEFAULT_PANES_BREAKPOINT};
 pub use popover::PopoverPosition;
 pub use popup::PopupItem;
+pub use print::{
+    PageOrientation, Paper, PaperEdges, PaperSize, PrintDocument, PrintJob, PrintOutcome,
+    PrintedPages,
+};
 pub use rich_text::{LinkHandler, RichText, TextRun};
 pub use row_window::{
     keeps_hidden_selection, keeps_row_window, list_row_window, merge_hidden_selection, row_window,

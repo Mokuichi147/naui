@@ -19,8 +19,8 @@ use std::rc::{Rc, Weak};
 use adw::prelude::*;
 use gtk::glib;
 use naui_core::{
-    ActiveHandler, CloseHandler, CloseResponse, Result, StateHandler, Theme, WindowPlacement,
-    WindowState,
+    ActiveHandler, CloseHandler, CloseResponse, PrintJob, Result, StateHandler, Theme,
+    WindowPlacement, WindowState,
 };
 
 use crate::callback::Notifier;
@@ -1319,6 +1319,12 @@ impl Window {
 
     pub fn is_visible(&self) -> bool {
         WidgetExt::is_visible(&self.0.native)
+    }
+
+    /// Shows the print dialog for `job` on this window (`GtkPrintOperation`). Returns at
+    /// once; the job's `on_finish` is called when the print is over.
+    pub fn print(&self, job: &PrintJob) -> Result<()> {
+        crate::print::print(self.0.native.upcast_ref(), job)
     }
 
     /// Applies a color theme to this window.

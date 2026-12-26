@@ -519,7 +519,7 @@ fn other_button(event: &NSEvent) -> Option<PointerButton> {
 /// does not outlast `drawRect:`, and `Save` / `Restore` map onto
 /// `saveGraphicsState` / `restoreGraphicsState`, which cover the transform and
 /// the clip.
-fn replay(commands: &[DrawCommand]) {
+pub(crate) fn replay(commands: &[DrawCommand]) {
     NSGraphicsContext::saveGraphicsState_class();
     let mut depth = 0_usize;
     for command in commands {
@@ -744,7 +744,7 @@ fn text_attributes(
 }
 
 /// The width of one line of text as [`draw_text`] draws it.
-fn text_width(text: &str, size: f64) -> f64 {
+pub(crate) fn text_width(text: &str, size: f64) -> f64 {
     let string = NSString::from_str(text);
     let attributes = text_attributes(size, None);
     let measured: NSSize = unsafe { string.sizeWithAttributes(Some(&attributes)) };
@@ -799,7 +799,7 @@ fn is_dark(appearance: &NSAppearance) -> bool {
 
 /// The color and opacity of `role` in the current drawing appearance (the view's,
 /// inside `drawRect:`): the dynamic color a `Label` uses, converted to sRGB.
-fn role_color(role: TextColor) -> (Color, f64) {
+pub(crate) fn role_color(role: TextColor) -> (Color, f64) {
     let color = crate::widgets::label_color(role);
     match color.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace()) {
         Some(srgb) => (

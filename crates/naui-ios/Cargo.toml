@@ -59,3 +59,9 @@ name = "rtl"
 path = "tests/rtl.rs"
 # UIKit は書字方向を起動するときに決めるので、別のプロセスで走らせる。
 harness = false
+
+[[test]]
+name = "print"
+path = "tests/print.rs"
+# UIKit の描画はメインスレッドで行うので、標準ハーネスは使えない。
+harness = false

@@ -58,6 +58,7 @@ mod navigation;
 mod number_input;
 mod popover;
 mod popup;
+mod print;
 mod radio_group;
 mod sheet;
 mod sidebar;
@@ -116,6 +117,8 @@ pub use navigation::{Breadcrumbs, Dock, Link, Menu, Navbar, Pagination, Tabs};
 pub use number_input::NumberInput;
 pub use popover::Popover;
 pub use popup::PopupMenu;
+#[doc(hidden)]
+pub use print::prepare_print_for_test;
 pub use radio_group::RadioGroup;
 pub use sheet::Sheet;
 pub use sidebar::Sidebar;
