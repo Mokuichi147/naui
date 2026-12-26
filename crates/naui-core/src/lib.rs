@@ -59,6 +59,7 @@ mod timer;
 mod toast;
 mod toolbar;
 mod tree;
+mod tree_rows;
 mod ui_text;
 mod weak;
 mod window;
@@ -142,6 +143,7 @@ pub use timer::{Sleep, Timer};
 pub use toast::{ToastPosition, ToastPriority, ToastQueue, ToastSlot, ToastSpec};
 pub use toolbar::{ToolbarIcon, ToolbarItem};
 pub use tree::TreeItem;
+pub use tree_rows::{merge_hidden_paths, TreeRowSource, VisibleItems};
 pub use ui_text::{app_language, set_app_language, set_ui_languages, ui_strings, UiStrings};
 pub use weak::WeakWidget;
 pub use window::{

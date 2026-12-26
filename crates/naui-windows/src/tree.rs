@@ -30,6 +30,13 @@
 //! [`SelectionMode::Multiple`] the frame holds a `ListView` laid out as a tree instead
 //! ([`multi`]).
 //!
+//! **Only what is needed is built.** The nodes inside a branch are made when it is first
+//! expanded (`HasUnrealizedChildren` shows the chevron until then). WinUI makes the
+//! `TreeViewItem`s for the rows on screen only, but the content on a node is ours, so with
+//! more than [`ROW_WINDOW_THRESHOLD`] items a node holds an empty slot instead, filled when
+//! WinUI puts the slot on screen (`Loading`) and emptied when it takes it off
+//! (`Unloaded`). The rows of the multiple selection surface work the same way.
+//!
 //! Items made from widgets ([`TreeRow`]) follow the same rules as `List` rows: the tree
 //! takes each widget that has no parent (or is in one of its rows) when it is handed
 //! over, and puts it in a holder of its own (a transparent `Grid`) when the rows are
@@ -45,10 +52,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use naui_core::{Result, SelectionMode, TreeItem};
+use naui_core::{Result, SelectionMode, TreeItem, TreeRowSource, ROW_WINDOW_THRESHOLD};
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    Border, Grid as XamlGrid, ListViewBase, PasswordBox, TextBox, TreeView,
+    Border, FontIcon, Grid as XamlGrid, ListViewBase, PasswordBox, TextBox, TreeView,
     TreeViewCollapsedEventArgs, TreeViewExpandingEventArgs, TreeViewNode,
     TreeViewSelectionChangedEventArgs, TreeViewSelectionMode,
 };
@@ -58,7 +65,8 @@ use naui_winui3::Microsoft::UI::Xaml::Input::{
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use naui_winui3::Microsoft::UI::Xaml::Media::VisualTreeHelper;
 use naui_winui3::Microsoft::UI::Xaml::{
-    DataTemplate, DependencyObject, ResourceDictionary, RoutedEventHandler, Style, UIElement,
+    DataTemplate, DependencyObject, FrameworkElement, ResourceDictionary, RoutedEventHandler,
+    Style, UIElement,
 };
 use windows::Foundation::{PropertyValue, TypedEventHandler};
 use windows::System::VirtualKey;
@@ -153,7 +161,42 @@ const BLOCKER_XAML: &str = r##"<Grid
     HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>"##;
 
 /// The widgets of items made from [`TreeRow`]s, by path.
-type Contents = HashMap<Vec<usize>, Box<dyn Widget>>;
+type Contents = HashMap<Vec<usize>, Rc<dyn Widget>>;
+
+/// What this tree made for one row, in either surface.
+#[derive(Default)]
+struct RowCell {
+    /// The slot that stands for the row's content while the content may come and go. Not
+    /// used for content that stays, that is, with few items and no builder.
+    slot: Option<XamlGrid>,
+    /// Whether the slot has its content now.
+    filled: bool,
+    /// The holder a widget is in. It lets go of the widget before the row is built again,
+    /// since an element can be in only one parent.
+    holder: Option<XamlGrid>,
+    /// The chevron of a branch in the multiple selection surface.
+    glyph: Option<FontIcon>,
+    /// The widget a builder made, which nobody else holds.
+    kept: Option<Rc<dyn Widget>>,
+}
+
+/// The nodes made so far: the roots, and what is inside the branches expanded at least
+/// once.
+#[derive(Default)]
+struct Nodes {
+    by_path: HashMap<Vec<usize>, TreeViewNode>,
+    /// The paths by the identity of the node ([`node_key`]), to look up the node of a
+    /// notification.
+    by_key: HashMap<usize, Vec<usize>>,
+    /// The branches whose children have nodes.
+    realized: HashSet<Vec<usize>>,
+}
+
+/// The identity of a node.
+fn node_key(node: &TreeViewNode) -> usize {
+    node.cast::<windows_core::IUnknown>()
+        .map_or(0, |unknown| unknown.as_raw() as usize)
+}
 
 /// One item to put in a tree, with a widget as its content.
 ///
@@ -257,7 +300,7 @@ impl TreeRow {
     fn collect(rows: &[TreeRow], path: &mut Vec<usize>, out: &mut Contents) {
         for (index, row) in rows.iter().enumerate() {
             path.push(index);
-            out.insert(path.clone(), row.content.boxed_clone());
+            out.insert(path.clone(), Rc::from(row.content.boxed_clone()));
             TreeRow::collect(&row.children, path, out);
             path.pop();
         }
@@ -307,20 +350,25 @@ struct TreeInner {
     /// The destination of a [`Tree::scroll_to_item`] requested before showing. Scrolled
     /// to on `Loaded`, when the inner list is assembled.
     pending_scroll: RefCell<Option<Vec<usize>>>,
-    items: RefCell<Vec<TreeItem>>,
-    /// The widgets of items made from [`TreeRow`]s, by path. Text items have none.
-    contents: RefCell<Contents>,
+    items: RefCell<Rc<Vec<TreeItem>>>,
+    /// Where the content of the rows comes from: the items' text or widgets.
+    rows: TreeRowSource<Rc<dyn Widget>>,
+    /// Whether the rows' content is built only while on screen, because there are many.
+    lazy: Cell<bool>,
+    /// Whether the app's function is building a row right now, possibly in the middle of
+    /// WinUI's layout. The rows are not replaced under it ([`Tree::show_items_later`]).
+    building: Cell<bool>,
+    /// Whether showing the items anew waits for the current event to be over.
+    show_queued: Cell<bool>,
+    /// Whether the frame holds the multiple selection surface now.
+    shows_multi: Cell<bool>,
     /// The widgets this tree took when they were handed over ([`Tree::set_rows`]), by
     /// [`crate::layout::element_key`]. Only these are placed, and only while this tree
     /// is the last to have taken them and nothing holds them.
     taken: RefCell<HashSet<usize>>,
-    /// The holders this tree made for widgets, in both surfaces (the `TreeView`'s nodes
-    /// and the multiple selection rows). They let go of their widgets before the rows
-    /// are built again ([`Tree::release_holders`]).
-    holders: RefCell<Vec<XamlGrid>>,
-    /// The nodes for the items. In depth-first order by path (parents first), that is,
-    /// lexicographic order of paths, so lookups by path can use binary search.
-    nodes: RefCell<Vec<(Vec<usize>, TreeViewNode)>>,
+    /// What was made for the rows, in the surface shown now, by path.
+    cells: RefCell<HashMap<Vec<usize>, RowCell>>,
+    nodes: RefCell<Nodes>,
     /// The items remembered as expanded. Those inside collapsed branches remain too.
     ///
     /// WinUI holds the same state, but this one is used **to decide whether to send a
@@ -377,11 +425,15 @@ impl Tree {
             tree_view,
             wheel: RefCell::new(None),
             pending_scroll: RefCell::new(None),
-            items: RefCell::new(Vec::new()),
-            contents: RefCell::new(Contents::new()),
+            items: RefCell::default(),
+            rows: TreeRowSource::default(),
+            lazy: Cell::new(false),
+            building: Cell::new(false),
+            show_queued: Cell::new(false),
+            shows_multi: Cell::new(false),
             taken: RefCell::new(HashSet::new()),
-            holders: RefCell::new(Vec::new()),
-            nodes: RefCell::new(Vec::new()),
+            cells: RefCell::default(),
+            nodes: RefCell::default(),
             expanded: RefCell::new(HashSet::new()),
             selected: RefCell::new(Vec::new()),
             mode: Cell::new(SelectionMode::Single),
@@ -404,28 +456,98 @@ impl Tree {
     /// Expansion returns to what [`TreeItem::expanded`] says.
     pub fn set_items(&self, items: &[TreeItem]) {
         self.0.taken.borrow_mut().clear();
-        self.load(items, Contents::new());
+        self.0.rows.set_text();
+        self.load(items);
     }
 
     /// Rebuilds the items with widgets as their content. Paths change meaning, so the
     /// selection is cleared.
     ///
-    /// Expansion returns to what [`TreeRow::expanded`] says. Every row is built at once,
-    /// so each widget is put in its row right away. A widget still in another container
-    /// is not taken: its row stays empty, also after that container lets go of it, until
-    /// it is given again. A widget already in one of this tree's rows can be given
+    /// Expansion returns to what [`TreeRow::expanded`] says. Each widget is put in its row
+    /// when the row is built: when its branch is first expanded, and with many items when
+    /// it comes on screen. A widget still in another container is not taken: its row stays
+    /// empty, also after that container lets go of it, until it is given again. A widget already in one of this tree's rows can be given
     /// again. To give one to another container, replace this tree's items first.
     pub fn set_rows(&self, rows: &[TreeRow]) {
         let mut contents = Contents::new();
         TreeRow::collect(rows, &mut Vec::new(), &mut contents);
         self.take(&contents);
-        self.load(&TreeRow::skeleton(rows), contents);
+        self.0.rows.set_rows(contents);
+        self.load(&TreeRow::skeleton(rows));
     }
 
-    /// Replaces the items and their widgets, and shows them anew.
-    fn load(&self, items: &[TreeItem], contents: Contents) {
-        *self.0.contents.borrow_mut() = contents;
-        *self.0.items.borrow_mut() = items.to_vec();
+    /// Rebuilds the items with widgets **built when their row becomes visible**.
+    ///
+    /// `items` is the shape of the tree (nesting, [`TreeItem::expanded`],
+    /// [`TreeItem::enabled`]); its text is not shown. `build` receives the path of an item
+    /// and returns the row, of which only the widget is used. It is called for the rows on
+    /// screen (and a few before and after), never for items inside collapsed branches, so
+    /// the widgets may be recreated every time: keep per-item state in the app's data.
+    /// Paths change meaning, so the selection is cleared.
+    ///
+    /// ```no_run
+    /// # use naui_core::TreeItem;
+    /// # use naui_windows::{Tree, TreeRow, Ui};
+    /// # fn fill(ui: &Ui, tree: &Tree, folders: Vec<(String, Vec<String>)>) {
+    /// let shape: Vec<TreeItem> = folders
+    ///     .iter()
+    ///     .map(|(_, files)| TreeItem::new("").children(files.iter().map(|_| TreeItem::new(""))))
+    ///     .collect();
+    /// let ui = ui.clone();
+    /// tree.set_row_builder(&shape, move |path| {
+    ///     let (name, files) = &folders[path[0]];
+    ///     let text = path.get(1).map_or(name, |&file| &files[file]);
+    ///     Ok(TreeRow::new(&ui.label(text)?))
+    /// });
+    /// # }
+    /// ```
+    pub fn set_row_builder(
+        &self,
+        items: &[TreeItem],
+        mut build: impl FnMut(&[usize]) -> Result<TreeRow> + 'static,
+    ) {
+        self.0.taken.borrow_mut().clear();
+        self.0
+            .rows
+            .set_builder(move |path| build(path).map(|row| Rc::from(row.content)));
+        self.load(items);
+    }
+
+    /// Builds the visible rows again. The items, their expansion and the selection stay.
+    ///
+    /// Use it when what the function passed to [`Tree::set_row_builder`] returns has
+    /// changed.
+    pub fn refresh(&self) {
+        self.0.rows.hand_over_again();
+        if !self.0.rows.is_built() {
+            return;
+        }
+        if self.0.building.get() {
+            self.show_items_later();
+            return;
+        }
+        let generation = self.0.rows.generation();
+        let filled: Vec<Vec<usize>> = self
+            .0
+            .cells
+            .borrow()
+            .iter()
+            .filter(|(_, cell)| cell.filled)
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in filled {
+            self.fill_slot(&path);
+            // 組み立てる関数の中で差し替えられたら、残りはもう古い。
+            if self.0.rows.generation() != generation {
+                return;
+            }
+        }
+    }
+
+    /// Replaces the items and shows them anew. Where their content comes from has been
+    /// set already.
+    fn load(&self, items: &[TreeItem]) {
+        *self.0.items.borrow_mut() = Rc::new(items.to_vec());
         self.0.selected.borrow_mut().clear();
         let mut expanded = HashSet::new();
         TreeItem::walk(items, |path, item| {
@@ -434,18 +556,72 @@ impl Tree {
             }
         });
         *self.0.expanded.borrow_mut() = expanded;
-        let built = match self.is_multi() {
+        self.show_items();
+    }
+
+    /// Builds the surface for the selection mode from the items, the expansion and the
+    /// selection remembered here.
+    fn show_items(&self) {
+        // 行を組み立てている間は、WinUI がその行を並べている途中のことがある。
+        if self.0.building.get() {
+            self.show_items_later();
+            return;
+        }
+        let multi = self.is_multi();
+        let switched = match self.0.shows_multi.replace(multi) != multi {
+            true if multi => self.enter_multi(),
+            true => {
+                self.leave_multi();
+                Ok(())
+            }
+            false => Ok(()),
+        };
+        self.0.lazy.set(self.len() > ROW_WINDOW_THRESHOLD);
+        let built = switched.and_then(|()| match multi {
             true => self.multi_rebuild(),
             false => self.rebuild(),
-        };
+        });
         if let Err(error) = built {
             eprintln!("naui-windows: failed to build the tree: {error}");
         }
     }
 
+    /// Shows the items anew once the current event is over.
+    fn show_items_later(&self) {
+        if self.0.show_queued.replace(true) {
+            return;
+        }
+        self.later(|tree| {
+            tree.0.show_queued.set(false);
+            tree.show_items();
+        });
+    }
+
+    /// Runs `f` once the current event is over.
+    fn later(&self, f: impl FnOnce(&Tree) + 'static) {
+        let Ok(queue) = DispatcherQueue::GetForCurrentThread() else {
+            return;
+        };
+        let state = UiThreadCell::new(Some((Rc::downgrade(&self.0), f)));
+        let work = DispatcherQueueHandler::new(move || {
+            if let Some((weak, f)) = state.try_with_mut(Option::take).flatten() {
+                if let Some(inner) = weak.upgrade() {
+                    f(&Tree(inner));
+                }
+            }
+            Ok(())
+        });
+        let _ = queue.TryEnqueue(&work);
+    }
+
     /// The total number of items, descendants included.
     pub fn len(&self) -> usize {
         TreeItem::count(&self.0.items.borrow())
+    }
+
+    /// The items, to go through while the app's code may replace them.
+    fn items(&self) -> Rc<Vec<TreeItem>> {
+        self.0.items.borrow().clone()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -463,16 +639,11 @@ impl Tree {
         let was_multi = self.is_multi();
         self.0.mode.set(mode);
         self.0.selected.borrow_mut().clear();
-        let switched = match (was_multi, mode.is_multiple()) {
-            (false, true) => self.enter_multi(),
-            (true, false) => {
-                self.leave_multi();
-                self.rebuild()
-            }
-            _ => Ok(()),
-        };
-        if let Err(error) = switched {
-            eprintln!("naui-windows: failed to switch the tree's selection mode: {error}");
+        if was_multi != self.is_multi() || self.0.building.get() {
+            self.show_items();
+        }
+        if self.0.building.get() {
+            return;
         }
         match self.is_multi() {
             true => self.multi_write_selection(),
@@ -505,6 +676,11 @@ impl Tree {
         if TreeItem::at(&self.0.items.borrow(), path).is_none() {
             return;
         }
+        if self.0.building.get() {
+            let path = path.to_vec();
+            self.later(move |tree| tree.scroll_to_item(&path));
+            return;
+        }
         // 開くと WinUI が開閉を知らせてくるので、ここでは通知を止める。
         self.without_notifying(|this| {
             this.write_expanded(&path[..path.len().saturating_sub(1)], true)
@@ -513,14 +689,7 @@ impl Tree {
             self.multi_scroll_to(path);
             return;
         }
-        let node = self
-            .0
-            .nodes
-            .borrow()
-            .iter()
-            .find(|(candidate, _)| candidate.as_slice() == path)
-            .map(|(_, node)| node.clone());
-        let Some(node) = node else {
+        let Some(node) = self.node_at(path) else {
             return;
         };
         // 行の要素は見えている辺りの分しか作られない (仮想化) ので、要素では
@@ -793,82 +962,283 @@ impl Tree {
 
     // ------------------------------------------------------------ 組み立て
 
-    /// Maps the items onto a tree of `TreeViewNode`s.
+    /// Maps the items onto `TreeViewNode`s: the roots, and what is inside the branches
+    /// remembered as expanded.
     fn rebuild(&self) -> Result<()> {
         // 前の節 (や複数選択の行) の受け皿にいるウィジェットは、新しい受け皿へ
         // 入れる前に外す。XAML の要素は親を 1 つしか持てない。
-        self.release_holders();
-        let mut nodes = Vec::new();
-        {
-            let items = self.0.items.borrow();
-            self.without_notifying(|this| -> Result<()> {
-                this.0
-                    .tree_view
-                    .RootNodes()
-                    .and_then(|roots| roots.Clear())
-                    .map_err(|e| to_error("clear the tree", e))?;
-                let mut path = Vec::new();
-                this.append_nodes(None, &items, true, &mut path, &mut nodes)
-            })?;
-        }
-        *self.0.nodes.borrow_mut() = nodes;
+        self.release_cells();
+        *self.0.nodes.borrow_mut() = Nodes::default();
+        self.without_notifying(|this| {
+            this.0
+                .tree_view
+                .RootNodes()
+                .and_then(|roots| roots.Clear())
+                .map_err(|e| to_error("clear the tree", e))?;
+            this.append_nodes(&[])
+        })?;
+        self.restore_selection();
+        Ok(())
+    }
 
-        // 覚えている開閉を写す。パスの辞書順は親が先なので、そのまま
-        // 「祖先から順に開く」順になる。
-        let mut expanded: Vec<Vec<usize>> = self.0.expanded.borrow().iter().cloned().collect();
-        expanded.sort();
-        for path in &expanded {
-            self.write_native_expanded(path, true);
+    /// Makes the nodes of the items directly inside `parent` (the roots for an empty
+    /// path), and expands those remembered as expanded.
+    fn append_nodes(&self, parent: &[usize]) -> Result<()> {
+        // 行を組み立てる間はアプリの関数が動くので、何も借りずに進める。
+        let items = self.items();
+        let generation = self.0.rows.generation();
+        let (target, children, enabled) = match TreeItem::at(&items, parent) {
+            Some(item) => {
+                let Some(node) = self.node_at(parent) else {
+                    return Ok(());
+                };
+                let selectable = TreeItem::selectable(&items, parent);
+                (node.Children(), &item.children, selectable)
+            }
+            None => (self.0.tree_view.RootNodes(), &*items, true),
+        };
+        let target = target.map_err(|e| to_error("get the tree children", e))?;
+        for (index, item) in children.iter().enumerate() {
+            let mut path = parent.to_vec();
+            path.push(index);
+            let content = self.row_content(&path, item, enabled && item.enabled)?;
+            // 差し替えられたら、この行も残りももう古い。
+            if self.0.rows.generation() != generation {
+                return Ok(());
+            }
+            let node = TreeViewNode::new().map_err(|e| to_error("create the TreeViewNode", e))?;
+            node.SetContent(&content)
+                .map_err(|e| to_error("set the row content", e))?;
+            if !item.is_leaf() {
+                // 子の節はまだ無くても、山形を出す。
+                let _ = node.SetHasUnrealizedChildren(true);
+            }
+            {
+                let mut nodes = self.0.nodes.borrow_mut();
+                nodes.by_key.insert(node_key(&node), path.clone());
+                nodes.by_path.insert(path, node.clone());
+            }
+            target
+                .Append(&node)
+                .map_err(|e| to_error("add to the tree", e))?;
+        }
+        for index in 0..children.len() {
+            let mut path = parent.to_vec();
+            path.push(index);
+            if self.is_expanded(&path) {
+                self.open_node(&path);
+            }
         }
         Ok(())
     }
 
-    /// Maps items onto `TreeViewNode`s and adds them to the tree.
-    ///
-    /// It walks depth-first (parents first), so `out` ends up in lexicographic order of
-    /// paths. `enabled` is whether all ancestors are enabled, the same check as
-    /// [`TreeItem::selectable`].
-    fn append_nodes(
-        &self,
-        parent: Option<&TreeViewNode>,
-        items: &[TreeItem],
-        enabled: bool,
-        path: &mut Vec<usize>,
-        out: &mut Vec<(Vec<usize>, TreeViewNode)>,
-    ) -> Result<()> {
-        let target = match parent {
-            Some(node) => node.Children(),
-            None => self.0.tree_view.RootNodes(),
+    /// Makes the nodes inside a branch, unless they have been made already.
+    fn realize(&self, path: &[usize]) {
+        let Some(node) = self.node_at(path) else {
+            return;
+        };
+        if !self.0.nodes.borrow_mut().realized.insert(path.to_vec()) {
+            return;
         }
-        .map_err(|e| to_error("get the tree children", e))?;
-        for (index, item) in items.iter().enumerate() {
-            path.push(index);
-            let selectable = enabled && item.enabled;
-            let node = TreeViewNode::new().map_err(|e| to_error("create the TreeViewNode", e))?;
-            let content = match self.widget_at(path) {
-                // 選べない行は受け皿が押下を受け止める。中のコントロールは受け皿の子
-                // なので、自分の押下を先に受けて止める。
-                Some(widget) => self
-                    .widget_holder(widget.as_ref(), !selectable)?
-                    .cast::<UIElement>()
-                    .map_err(|e| to_error("convert the row to UIElement", e))?,
-                None => row_content(item, selectable)?,
-            };
-            // 行の `TreeViewItem` は WinUI が作って使い回すので、中身が載るたびに名前を付ける。
-            name_tree_view_row_on_load(&content);
-            let content = content
-                .cast::<IInspectable>()
-                .map_err(|e| to_error("convert the row to UIElement", e))?;
-            node.SetContent(&content)
-                .map_err(|e| to_error("set the row content", e))?;
-            target
-                .Append(&node)
-                .map_err(|e| to_error("add to the tree", e))?;
-            out.push((path.clone(), node.clone()));
-            self.append_nodes(Some(&node), &item.children, selectable, path, out)?;
-            path.pop();
+        let filled = self.without_notifying(|this| {
+            let filled = this.append_nodes(path);
+            let _ = node.SetHasUnrealizedChildren(false);
+            filled
+        });
+        if let Err(error) = filled {
+            eprintln!("naui-windows: failed to build the inside of a tree branch: {error}");
         }
+    }
+
+    /// Expands a branch on the WinUI side, with its inside made first (notifications are
+    /// stopped).
+    fn open_node(&self, path: &[usize]) {
+        self.realize(path);
+        self.write_native_expanded(path, true);
+    }
+
+    /// The content for the row of the item at `path` in the `TreeView`.
+    fn row_content(&self, path: &[usize], item: &TreeItem, selectable: bool) -> Result<UIElement> {
+        match self.uses_slots() {
+            true => self.row_slot(path),
+            false => self.row_element(path, item, selectable),
+        }
+    }
+
+    /// Builds what a row of the surface shown now shows.
+    fn row_element(&self, path: &[usize], item: &TreeItem, selectable: bool) -> Result<UIElement> {
+        if self.is_multi() {
+            return self.multi_line(path, item, selectable);
+        }
+        let content = match self.0.rows.holds_widgets() {
+            // 選べない行は受け皿が押下を受け止める。中のコントロールは受け皿の子
+            // なので、自分の押下を先に受けて止める。
+            true => self.widget_holder(path, !selectable)?,
+            false => row_content(item, selectable)?,
+        };
+        // 行の `TreeViewItem` は WinUI が作って使い回すので、中身が載るたびに名前を付ける。
+        name_tree_view_row_on_load(&content);
+        Ok(content)
+    }
+
+    // ---------------------------------------------------------- 中身の出し入れ
+
+    /// Whether the content of a row can be built again on its own, so it goes in a slot.
+    fn uses_slots(&self) -> bool {
+        self.0.lazy.get() || self.0.rows.is_built()
+    }
+
+    /// The slot for the content of the row at `path`. With many items it has the content
+    /// only while on screen.
+    fn row_slot(&self, path: &[usize]) -> Result<UIElement> {
+        // 画面に出るまでは空のまま大量に作るので、XAML を読まない素の `Grid` にする。
+        let slot = XamlGrid::new().map_err(|e| to_error("create the tree row", e))?;
+        self.0.cells.borrow_mut().insert(
+            path.to_vec(),
+            RowCell {
+                slot: Some(slot.clone()),
+                ..RowCell::default()
+            },
+        );
+        match self.0.lazy.get() {
+            true => self.fill_on_screen(&slot, path)?,
+            false => self.fill_slot(path),
+        }
+        slot.cast::<UIElement>()
+            .map_err(|e| to_error("convert the row to UIElement", e))
+    }
+
+    /// Fills the slot when WinUI puts it on screen, and empties it when it goes off.
+    fn fill_on_screen(&self, slot: &XamlGrid, path: &[usize]) -> Result<()> {
+        // `sender` ではなくパスで引く。作り直しで古くなった受け口からの通知は、
+        // いまの行の受け口と同じものかで見分ける。
+        let on_slot = |f: fn(&Tree, &[usize], &XamlGrid)| {
+            let state = UiThreadCell::new(Rc::downgrade(&self.0));
+            let path = path.to_vec();
+            move |sender: Option<XamlGrid>| {
+                // アプリの関数が動くので、借りたまま呼ばない。
+                let inner = state.try_with_mut(|weak| weak.upgrade()).flatten();
+                if let Some((tree, slot)) = inner.map(Tree).zip(sender) {
+                    if tree.is_slot_of(&path, &slot) {
+                        f(&tree, &path, &slot);
+                    }
+                }
+            }
+        };
+        // 大きさを測る前に来る `Loading` で組み立てる。ここで入れられなければ
+        // `Loaded` でもう一度試す。
+        let fill = on_slot(|tree, path, _| {
+            if !tree.is_filled(path) {
+                tree.fill_slot(path);
+            }
+        });
+        let loading = TypedEventHandler::<FrameworkElement, IInspectable>::new(move |sender, _| {
+            fill(sender.as_ref().and_then(|slot| slot.cast().ok()));
+            Ok(())
+        });
+        slot.Loading(&loading)
+            .map_err(|e| to_error("subscribe to the tree row", e))?;
+        let fill = on_slot(|tree, path, _| {
+            if !tree.is_filled(path) {
+                tree.fill_slot(path);
+            }
+        });
+        let loaded = RoutedEventHandler::new(move |sender, _| {
+            fill(sender.as_ref().and_then(|slot| slot.cast().ok()));
+            Ok(())
+        });
+        slot.Loaded(&loaded)
+            .map_err(|e| to_error("subscribe to the tree row", e))?;
+        // 行の入れ物が使い回されると、次の `Loaded` のあとに前の `Unloaded` が届く
+        // ことがある。
+        let empty = on_slot(|tree, path, slot| {
+            if !slot.IsLoaded().unwrap_or(false) {
+                tree.empty_slot(path);
+            }
+        });
+        let unloaded = RoutedEventHandler::new(move |sender, _| {
+            empty(sender.as_ref().and_then(|slot| slot.cast().ok()));
+            Ok(())
+        });
+        slot.Unloaded(&unloaded)
+            .map_err(|e| to_error("subscribe to the tree row", e))?;
         Ok(())
+    }
+
+    fn slot_of(&self, path: &[usize]) -> Option<XamlGrid> {
+        self.0.cells.borrow().get(path)?.slot.clone()
+    }
+
+    fn is_slot_of(&self, path: &[usize], slot: &XamlGrid) -> bool {
+        self.slot_of(path)
+            .is_some_and(|own| crate::keys::same(&own, slot))
+    }
+
+    fn is_filled(&self, path: &[usize]) -> bool {
+        self.0
+            .cells
+            .borrow()
+            .get(path)
+            .is_some_and(|cell| cell.filled)
+    }
+
+    /// Builds the content of a slot anew.
+    fn fill_slot(&self, path: &[usize]) {
+        let items = self.items();
+        let (Some(slot), Some(item)) = (self.slot_of(path), TreeItem::at(&items, path)) else {
+            return;
+        };
+        self.empty_slot(path);
+        let filled = self
+            .row_element(path, item, TreeItem::selectable(&items, path))
+            .and_then(|content| {
+                slot.Children()
+                    .and_then(|children| children.Append(&content))
+                    .map_err(|e| to_error("add to the tree row", e))
+            });
+        if let Err(error) = filled {
+            eprintln!("naui-windows: failed to build a tree row: {error}");
+            return;
+        }
+        // 組み立てる間に作り直されていたら、いまの行は別の受け口になっている。
+        if self.is_slot_of(path, &slot) {
+            if let Some(cell) = self.0.cells.borrow_mut().get_mut(path) {
+                cell.filled = true;
+            }
+        }
+    }
+
+    /// Takes the content out of a slot and forgets it.
+    fn empty_slot(&self, path: &[usize]) {
+        let previous = {
+            let mut cells = self.0.cells.borrow_mut();
+            let Some(cell) = cells.get_mut(path) else {
+                return;
+            };
+            let slot = cell.slot.clone();
+            std::mem::replace(
+                cell,
+                RowCell {
+                    slot,
+                    ..RowCell::default()
+                },
+            )
+        };
+        release_cell(&previous);
+        if let Some(children) = previous.slot.as_ref().and_then(|slot| slot.Children().ok()) {
+            let _ = children.Clear();
+        }
+    }
+
+    /// Takes the widgets out of every row, so they can go in new rows.
+    ///
+    /// A widget the app has moved elsewhere is no longer in the holder, so it is not
+    /// touched.
+    fn release_cells(&self) {
+        let cells = std::mem::take(&mut *self.0.cells.borrow_mut());
+        for cell in cells.values() {
+            release_cell(cell);
+        }
     }
 
     // ------------------------------------------------- ウィジェットの項目
@@ -886,10 +1256,10 @@ impl Tree {
         // 受け皿の子から引く。
         let in_holders: HashSet<usize> = self
             .0
-            .holders
+            .cells
             .borrow()
-            .iter()
-            .filter_map(|holder| holder.Children().ok())
+            .values()
+            .filter_map(|cell| cell.holder.as_ref()?.Children().ok())
             .flat_map(|children| {
                 (0..children.Size().unwrap_or(0))
                     .filter_map(move |index| children.GetAt(index).ok())
@@ -908,79 +1278,81 @@ impl Tree {
         *self.0.taken.borrow_mut() = taken;
     }
 
-    /// The widget of the item at `path`. `None` for a text item; `Some(None)` for an
-    /// item whose widget is not this tree's to place now (its row stays empty, and
-    /// nothing is written to the widget).
-    ///
-    /// The holders must have let go of their widgets first ([`Tree::release_holders`]),
-    /// so a widget still in a parent is in someone else's.
-    fn widget_at(&self, path: &[usize]) -> Option<Option<UIElement>> {
-        let element = self.0.contents.borrow().get(path)?.native_element();
-        let ours = !crate::layout::has_parent(&element)
-            && crate::layout::last_row_owner(&element) == Some(self.owner())
-            && self
-                .0
-                .taken
-                .borrow()
-                .contains(&crate::layout::element_key(&element));
-        Some(ours.then_some(element))
-    }
-
     /// Creates the holder of a widget item's row and puts the widget in it (none for a
-    /// widget this tree cannot place).
+    /// widget this tree cannot place, or one that could not be built).
     ///
     /// `hold_presses` is for rows that cannot be selected when nothing around the holder
     /// holds the press already (the `TreeView`'s rows; the multiple selection rows hold
     /// it on the whole line). The row is not dimmed.
-    fn widget_holder(&self, widget: Option<&UIElement>, hold_presses: bool) -> Result<XamlGrid> {
+    fn widget_holder(&self, path: &[usize], hold_presses: bool) -> Result<UIElement> {
         let holder = transparent_grid()?;
+        let generation = self.0.rows.generation();
+        let was_building = self.0.building.replace(true);
+        let widget = self.0.rows.row(path);
+        self.0.building.set(was_building);
+        // 差し替えられたら、この中身は前の行のもの。
+        let widget = widget
+            .and_then(Result::ok)
+            .filter(|_| self.0.rows.generation() == generation);
+        let element = widget
+            .as_ref()
+            .map(|widget| widget.native_element())
+            .filter(|element| self.may_place(element));
         // 失敗しても次の組み立てで外せるよう、ウィジェットを入れる前に覚える。
-        self.0.holders.borrow_mut().push(holder.clone());
-        if let Some(widget) = widget {
+        {
+            let mut cells = self.0.cells.borrow_mut();
+            let cell = cells.entry(path.to_vec()).or_default();
+            cell.holder = Some(holder.clone());
+            cell.kept = widget.filter(|_| self.0.rows.is_built());
+        }
+        if let Some(element) = element {
             holder
                 .Children()
-                .and_then(|children| children.Append(widget))
+                .and_then(|children| children.Append(&element))
                 .map_err(|e| to_error("add to the tree row", e))?;
-            crate::layout::note_place(widget, crate::layout::Place::panel(&holder));
+            crate::layout::note_place(&element, crate::layout::Place::panel(&holder));
         }
         keep_input_in_controls(&holder)?;
         if hold_presses {
             hold_unselectable_press(&holder)?;
         }
-        Ok(holder)
+        holder
+            .cast::<UIElement>()
+            .map_err(|e| to_error("convert the row to UIElement", e))
     }
 
-    /// Takes the widgets out of every holder this tree made, so they can go in new rows.
+    /// Whether the widget is this tree's to place now. If not, its row stays empty, and
+    /// nothing is written to the widget.
     ///
-    /// A widget the app has moved elsewhere is no longer in the holder, so it is not
-    /// touched.
-    fn release_holders(&self) {
-        let holders = std::mem::take(&mut *self.0.holders.borrow_mut());
-        for holder in holders {
-            if let Ok(children) = holder.Children() {
-                let _ = children.Clear();
-            }
+    /// The holders must have let go of their widgets first ([`Tree::release_cells`]), so a
+    /// widget still in a parent is in someone else's. A widget from the builder is handed
+    /// over right now, so it is taken if it has no parent (the same rule as `List`).
+    fn may_place(&self, element: &UIElement) -> bool {
+        if crate::layout::has_parent(element) {
+            return false;
         }
+        if self.0.rows.is_built() {
+            crate::layout::set_last_row_owner(element, self.owner());
+            return true;
+        }
+        crate::layout::last_row_owner(element) == Some(self.owner())
+            && self
+                .0
+                .taken
+                .borrow()
+                .contains(&crate::layout::element_key(element))
     }
 
     /// The node the path points at. `None` if there is none.
     fn node_at(&self, path: &[usize]) -> Option<TreeViewNode> {
-        let nodes = self.0.nodes.borrow();
-        let index = nodes
-            .binary_search_by(|(candidate, _)| candidate.as_slice().cmp(path))
-            .ok()?;
-        nodes.get(index).map(|(_, node)| node.clone())
+        self.0.nodes.borrow().by_path.get(path).cloned()
     }
 
     /// The path pointing at the node. `None` for nodes not in our table, such as those
     /// in notifications that arrive in the middle of a rebuild.
     fn path_of(&self, node: &TreeViewNode) -> Option<Vec<usize>> {
-        self.0
-            .nodes
-            .borrow()
-            .iter()
-            .find(|(_, candidate)| candidate == node)
-            .map(|(path, _)| path.clone())
+        let nodes = self.0.nodes.borrow();
+        nodes.by_key.get(&node_key(node)).cloned()
     }
 
     // --------------------------------------------------------- 状態の反映
@@ -993,11 +1365,18 @@ impl Tree {
             .get()
             .normalize_paths(&self.0.items.borrow(), paths);
         // 先に覚えておく。祖先を開くと、開いた先の選択の書き戻しが走る。
-        *self.0.selected.borrow_mut() = picked.clone();
+        let previous = self.0.selected.replace(picked.clone());
         for path in &picked {
             // 見えていないと選んだことが分からないので、祖先を開く。
             // 葉には開閉が無いので、開くのは親から上だけ。
             self.write_expanded(&path[..path.len() - 1], true);
+        }
+        if self.0.building.get() {
+            // 行を組み立てる関数が毎回同じ選択を書いても、出し直しを繰り返さない。
+            if previous != picked {
+                self.show_items_later();
+            }
+            return;
         }
         match self.is_multi() {
             true => self.multi_write_selection(),
@@ -1041,21 +1420,31 @@ impl Tree {
                 .collect(),
             false => vec![path.to_vec()],
         };
+        let mut changed = false;
         {
             let mut set = self.0.expanded.borrow_mut();
             for branch in &branches {
-                match expanded {
+                changed |= match expanded {
                     true => set.insert(branch.clone()),
                     false => set.remove(branch),
                 };
             }
+        }
+        if self.0.building.get() {
+            if changed {
+                self.show_items_later();
+            }
+            return;
         }
         if self.is_multi() {
             self.multi_sync();
             return;
         }
         for branch in &branches {
-            self.write_native_expanded(branch, expanded);
+            match expanded {
+                true => self.open_node(branch),
+                false => self.write_native_expanded(branch, false),
+            }
         }
         self.restore_selection();
     }
@@ -1087,12 +1476,16 @@ impl Tree {
                 branches.push(path.to_vec());
             }
         });
-        {
-            let mut set = self.0.expanded.borrow_mut();
-            set.clear();
-            if expanded {
-                set.extend(branches.iter().cloned());
+        let wanted: HashSet<Vec<usize>> = match expanded {
+            true => branches.iter().cloned().collect(),
+            false => HashSet::new(),
+        };
+        let changed = self.0.expanded.replace(wanted.clone()) != wanted;
+        if self.0.building.get() {
+            if changed {
+                self.show_items_later();
             }
+            return;
         }
         if self.is_multi() {
             self.multi_sync();
@@ -1100,7 +1493,10 @@ impl Tree {
         }
         // `walk` は親が先なので、開くときも祖先から順に届く。
         for path in &branches {
-            self.write_native_expanded(path, expanded);
+            match expanded {
+                true => self.open_node(path),
+                false => self.write_native_expanded(path, false),
+            }
         }
         self.restore_selection();
     }
@@ -1142,19 +1538,7 @@ impl Tree {
     /// stack overflows. So it is queued on the `DispatcherQueue` and written back
     /// outside the event.
     fn restore_selection_later(&self) {
-        let Ok(queue) = DispatcherQueue::GetForCurrentThread() else {
-            return;
-        };
-        let state = UiThreadCell::new(Rc::downgrade(&self.0));
-        let work = DispatcherQueueHandler::new(move || {
-            let _ = state.try_with_mut(|weak| {
-                if let Some(inner) = weak.upgrade() {
-                    Tree(inner).restore_selection();
-                }
-            });
-            Ok(())
-        });
-        let _ = queue.TryEnqueue(&work);
+        self.later(Tree::restore_selection);
     }
 
     /// Whether the path is visible now (whether all its ancestors are expanded).
@@ -1222,8 +1606,10 @@ impl Tree {
                 false => set.remove(&path),
             }
         };
-        // 開いて出てきた選択の見た目を戻す (`restore_selection` 参照)。
+        // 初めて開いた枝は、ここで中の節を作る。そのあとで、開いて出てきた選択の
+        // 見た目を戻す (`restore_selection` 参照)。
         if expanded {
+            self.realize(&path);
             self.restore_selection();
         }
         if changed {
@@ -1243,6 +1629,17 @@ impl Tree {
 impl Drop for TreeInner {
     fn drop(&mut self) {
         self.hovered.with_mut(|hovered| *hovered = 0);
+    }
+}
+
+/// Makes the holder of a row let go of its widget.
+fn release_cell(cell: &RowCell) {
+    if let Some(children) = cell
+        .holder
+        .as_ref()
+        .and_then(|holder| holder.Children().ok())
+    {
+        let _ = children.Clear();
     }
 }
 

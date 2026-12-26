@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use naui::{
@@ -10,7 +11,7 @@ use crate::parts::{self, Notice};
 
 /// List の補足表示、無効な行、単一・複数選択、行の起動と行ごとのコンテキストメニュー、
 /// 行がとても多いリスト、ListRow の任意内容の行と行クリック、Tree の開閉・選択、
-/// TreeRow のウィジェットの項目。
+/// TreeRow のウィジェットの項目、項目がとても多い Tree。
 pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
     let pane = parts::pane(ui)?;
 
@@ -176,6 +177,7 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
 
     build_tree(ui, &pane, notice)?;
     build_widget_tree(ui, &pane, notice)?;
+    build_large_tree(ui, &pane, notice)?;
     Ok(pane)
 }
 
@@ -530,6 +532,98 @@ fn build_widget_tree(ui: &Ui, pane: &naui::Stack, notice: &Notice) -> Result<()>
             false => notice.show(&format!("Selected item {path:?}")),
         }
     });
+    pane.append(&tree);
+    Ok(())
+}
+
+/// 項目が 1 万を超える Tree。形は先に渡し、行の中身は画面に出たときに
+/// 組み立てる (`Tree::set_row_builder`)。
+fn build_large_tree(ui: &Ui, pane: &naui::Stack, notice: &Notice) -> Result<()> {
+    const FOLDERS: usize = 100;
+    const FILES: usize = 100;
+
+    parts::section(ui, pane, "Tree built as you scroll")?;
+
+    // 形だけを渡すので、文字は空でよい。
+    let shape: Vec<TreeItem> = (0..FOLDERS)
+        .map(|_| {
+            TreeItem::new("")
+                .expanded(true)
+                .children((0..FILES).map(|_| TreeItem::new("")))
+        })
+        .collect();
+    let name = |path: &[usize]| match path {
+        [folder] => format!("Folder {}", folder + 1),
+        [folder, file, ..] => format!("File {}-{}", folder + 1, file + 1),
+        [] => String::new(),
+    };
+
+    // 行は離れると手放され、戻ると作り直される。印はアプリ側で覚えておく。
+    let starred = Rc::new(RefCell::new(HashSet::<Vec<usize>>::new()));
+    let tree = ui.tree()?;
+    tree.set_row_builder(&shape, {
+        let ui = ui.clone();
+        move |path| {
+            let row = ui.stack(Orientation::Horizontal)?;
+            row.set_align(Align::Center);
+            if path.len() == 1 {
+                row.append(&ui.label(&name(path))?);
+                return Ok(TreeRow::new(&row));
+            }
+            let check = ui.checkbox(&name(path))?;
+            check.set_checked(starred.borrow().contains(path));
+            check.on_toggle({
+                let starred = starred.clone();
+                let path = path.to_vec();
+                move |checked| {
+                    let mut starred = starred.borrow_mut();
+                    match checked {
+                        true => starred.insert(path.clone()),
+                        false => starred.remove(&path),
+                    };
+                }
+            });
+            row.append(&check);
+            Ok(TreeRow::new(&row))
+        }
+    });
+    tree.set_sizing(
+        Sizing::new()
+            .width(Length::Fill)
+            .height(Length::Fixed(240.0)),
+    );
+    tree.on_select({
+        let notice = notice.clone();
+        move |path| match path.is_empty() {
+            true => notice.show("Selected: none"),
+            false => notice.show(&format!("Selected {}", name(path))),
+        }
+    });
+
+    let actions = parts::row(ui)?;
+    // まだ組み立てていない行でも、選んで見えるところまで送れる。
+    let far = ui.button("Select File 90-50")?;
+    far.on_click({
+        let tree = tree.clone();
+        move || {
+            tree.select(&[89, 49]);
+            tree.scroll_to_item(&[89, 49]);
+        }
+    });
+    let expand_all = ui.button("Expand all")?;
+    expand_all.on_click({
+        let tree = tree.clone();
+        move || tree.expand_all()
+    });
+    let collapse_all = ui.button("Collapse all")?;
+    collapse_all.on_click({
+        let tree = tree.clone();
+        move || tree.collapse_all()
+    });
+    actions.append(&far);
+    actions.append(&expand_all);
+    actions.append(&collapse_all);
+    pane.append(&actions);
     pane.append(&tree);
     Ok(())
 }

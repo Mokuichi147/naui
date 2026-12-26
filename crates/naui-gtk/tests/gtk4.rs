@@ -1049,6 +1049,22 @@ fn main() {
             tree_remembers_expansion_inside_a_closed_branch,
         ),
         (
+            "ツリーは見えている行だけを組み立てる",
+            tree_builds_only_the_rows_on_screen,
+        ),
+        (
+            "ツリーの残る行は作り直さず、フォーカスが保たれる",
+            tree_keeps_the_rows_that_stay,
+        ),
+        (
+            "ツリーのキー操作が組み立てていない項目へ届く",
+            tree_keys_reach_items_not_built,
+        ),
+        (
+            "ツリーの行を組み立てる関数の中で項目を差し替えられる",
+            tree_builder_can_replace_the_items,
+        ),
+        (
             "ポップオーバーがウィジェットに付いて中身を出し、閉じても通知しない",
             popover_shows_its_content_beside_the_widget,
         ),
@@ -10083,16 +10099,13 @@ fn sample_tree() -> Vec<TreeItem> {
     ]
 }
 
-/// Returns the text of the currently visible rows, from the top.
+/// Returns the text of the rows built now, from the top.
 ///
-/// Rows are built in advance for every item, and those inside collapsed branches are
-/// hidden with `set_visible(false)`.
+/// Items inside collapsed branches have no row.
 fn tree_labels(tree: &naui_gtk::Tree) -> Vec<String> {
     children(&tree_box_of(tree))
         .into_iter()
         .filter_map(|row| row.downcast::<gtk::ListBoxRow>().ok())
-        // 祖先の状態に左右されない、行そのものの visible を見る。
-        .filter(|row| row.get_visible())
         .filter_map(|row| row.child())
         .filter_map(|line| {
             // 行は [開閉ボタン (または余白), 文字の縦並び] の順。
@@ -10104,8 +10117,7 @@ fn tree_labels(tree: &naui_gtk::Tree) -> Vec<String> {
 
 /// The expander button placed in a row. Leaf rows have none.
 ///
-/// `index` is the position when **every item** is laid out depth-first (invisible
-/// rows count too).
+/// `index` is the position among the rows built.
 fn tree_twisty(tree: &naui_gtk::Tree, index: i32) -> Option<gtk::Button> {
     let row = tree_box_of(tree).row_at_index(index)?;
     let line = row.child()?;
@@ -10120,8 +10132,8 @@ fn tree_rows_follow_the_expansion(ui: &Ui) -> Result<()> {
     assert_eq!(tree.len(), 6, "子孫まで数えること");
     assert_eq!(
         children(&tree_box_of(&tree)).len(),
-        6,
-        "行は全項目ぶん作り置きされること"
+        2,
+        "閉じた枝の中の行は作らないこと"
     );
     // 何も開いていないので、見えているのは根の 2 つだけ。
     assert_eq!(tree_labels(&tree), ["src", "docs"]);
@@ -10195,7 +10207,7 @@ fn tree_native_selection_notifies(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
-/// The paths selected on the `GtkListBox` side, as depth-first row positions.
+/// The rows selected on the `GtkListBox` side, as positions among the rows built.
 fn tree_native_selected_rows(tree: &naui_gtk::Tree) -> Vec<i32> {
     let mut rows: Vec<i32> = tree_box_of(tree)
         .selected_rows()
@@ -10229,7 +10241,7 @@ fn tree_multiple_selection_round_trips(ui: &Ui) -> Result<()> {
         move |path: &[usize]| sink(path.to_vec())
     });
 
-    // 行の番号は全項目の深さ優先: 0 src, 1 main.rs, 2 lib.rs, 3 docs, 4 guide, 5 intro.md。
+    // 行は見えている順: 0 src, 1 main.rs, 2 lib.rs, 3 docs, 4 guide (開くと 5 intro.md)。
     // Ctrl のクリックと同じく、GtkListBox 側で行を足していく。
     native.select_row(native.row_at_index(1).as_ref());
     native.select_row(native.row_at_index(3).as_ref());
@@ -10248,10 +10260,10 @@ fn tree_multiple_selection_round_trips(ui: &Ui) -> Result<()> {
     assert_eq!(tree_native_selected_rows(&tree), [1, 5]);
     assert_eq!(log.borrow().len(), 2);
 
-    // 枝を閉じても、中の選択は覚えている (GtkListBox の行も選ばれたまま)。
+    // 枝を閉じても、中の選択は覚えている (GtkListBox には行が無い)。
     tree.collapse(&[1]);
     assert_eq!(tree.selection(), vec![vec![0, 0], vec![1, 0, 0]]);
-    assert_eq!(tree_native_selected_rows(&tree), [1, 5]);
+    assert_eq!(tree_native_selected_rows(&tree), [1]);
     // Ctrl で足しても、隠れた選択は残る。
     native.select_row(native.row_at_index(2).as_ref());
     assert_eq!(
@@ -10265,7 +10277,7 @@ fn tree_multiple_selection_round_trips(ui: &Ui) -> Result<()> {
         tree.selection(),
         vec![vec![0], vec![0, 0], vec![0, 1], vec![1], vec![1, 0, 0]]
     );
-    assert_eq!(tree_native_selected_rows(&tree), [0, 1, 2, 3, 5]);
+    assert_eq!(tree_native_selected_rows(&tree), [0, 1, 2, 3]);
 
     // 開き直すと、覚えていた選択が見える。
     tree.expand(&[1]);
@@ -10372,13 +10384,18 @@ fn tree_expansion_notifies(ui: &Ui) -> Result<()> {
     assert_eq!(log.borrow().len(), 2);
 
     // 行の開閉ボタンを押す (利用者がクリックしたのと同じ)。
-    // 全項目の並びは src, main.rs, lib.rs, docs, guide, intro.md。
-    let twisty = tree_twisty(&tree, 3).expect("docs の開閉ボタン");
+    // 全部閉じているので、並びは src, docs。
+    let twisty = tree_twisty(&tree, 1).expect("docs の開閉ボタン");
     twisty.emit_clicked();
     assert!(tree.is_expanded(&[1]));
     assert_eq!(log.borrow().last(), Some(&(vec![1], true)));
 
     // 葉の行にはボタンが無い。
+    assert!(
+        tree_twisty(&tree, 1).is_some(),
+        "押したボタンの行は作り直さず残すこと"
+    );
+    tree.set_expanded(&[0], true);
     assert!(
         tree_twisty(&tree, 1).is_none(),
         "葉 (main.rs) には開閉ボタンが無いこと"
@@ -10387,7 +10404,7 @@ fn tree_expansion_notifies(ui: &Ui) -> Result<()> {
 }
 
 /// The cell right of the expander button that holds a widget item's content, in the
-/// row at `index` (every item laid out depth-first, invisible rows too).
+/// row at `index` among those built.
 fn tree_cell(tree: &naui_gtk::Tree, index: i32) -> Option<gtk::Widget> {
     let row = tree_box_of(tree).row_at_index(index)?;
     children(&row.child()?).pop()
@@ -10416,26 +10433,20 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
     tick(&native);
 
     assert_eq!(tree.len(), 5, "子孫まで数えること");
-    assert_eq!(children(&native).len(), 5, "行は全項目ぶん作ること");
-    let widgets: [&dyn Widget; 5] = [&src, &main, &lib, &docs, &guide];
-    for (index, widget) in widgets.iter().enumerate() {
-        let row = native.row_at_index(index as i32).expect("行");
-        assert!(
-            bin_of(*widget).is_ancestor(&row),
-            "{index} 行目にその項目のウィジェットが入ること"
-        );
-    }
-    let visible = |tree: &naui_gtk::Tree| -> Vec<bool> {
-        children(&tree_box_of(tree))
-            .iter()
-            .map(|row| row.get_visible())
-            .collect()
+    // その項目のウィジェットが、上から順に行へ入っていること。
+    let assert_rows = |widgets: &[&dyn Widget]| {
+        assert_eq!(children(&native).len(), widgets.len(), "見えている行の数");
+        for (index, widget) in widgets.iter().enumerate() {
+            let row = native.row_at_index(index as i32).expect("行");
+            assert!(
+                bin_of(*widget).is_ancestor(&row),
+                "{index} 行目にその項目のウィジェットが入ること"
+            );
+        }
     };
-    assert_eq!(
-        visible(&tree),
-        [true, false, false, true, true],
-        "TreeRow::expanded の枝だけが開いていること"
-    );
+    // `TreeRow::expanded` の枝だけが開いていて、閉じた枝の中には行を作らない。
+    assert_rows(&[&src, &docs, &guide]);
+    assert!(bin_of(&main).parent().is_none() && bin_of(&lib).parent().is_none());
     assert!(!tree.is_expanded(&[0]));
     assert!(tree.is_expanded(&[1]));
 
@@ -10459,9 +10470,9 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
         .expect("src の開閉ボタン")
         .emit_clicked();
     assert!(tree.is_expanded(&[0]));
-    assert_eq!(visible(&tree), [true, true, true, true, true]);
+    assert_rows(&[&src, &main, &lib, &docs, &guide]);
     tree.collapse(&[1]);
-    assert_eq!(visible(&tree), [true, true, true, true, false]);
+    assert_rows(&[&src, &main, &lib, &docs]);
     assert_eq!(
         expansions.borrow().as_slice(),
         [(vec![0], true), (vec![1], false)]
@@ -10495,13 +10506,14 @@ fn tree_rows_hold_widgets(ui: &Ui) -> Result<()> {
     assert_eq!(tree.selection(), Vec::<Vec<usize>>::new());
     assert!(!tree.is_expanded(&[0]));
     assert!(bin_of(&src).is_ancestor(&native.row_at_index(0).expect("行")));
-    assert!(bin_of(&main).is_ancestor(&native.row_at_index(1).expect("行")));
-    for widget in [&lib, &docs, &guide] {
+    for widget in [&main, &lib, &docs, &guide] {
         assert!(
             bin_of(widget).parent().is_none(),
-            "外した項目のウィジェットは行から放すこと"
+            "行の無い項目のウィジェットは行から放すこと"
         );
     }
+    tree.set_expanded(&[0], true);
+    assert_rows(&[&src, &main]);
 
     // set_items で文字の項目へ戻る。
     tree.set_items(&sample_tree());
@@ -10637,7 +10649,7 @@ fn tree_unselectable_row_keeps_its_controls(ui: &Ui) -> Result<()> {
     // 開閉はできる。
     tree.collapse(&[0]);
     assert!(!tree.is_expanded(&[0]));
-    assert!(!child_row.get_visible());
+    assert!(child_row.parent().is_none(), "閉じると行を外すこと");
     Ok(())
 }
 
@@ -10708,6 +10720,202 @@ fn tree_rows_take_only_free_widgets(ui: &Ui) -> Result<()> {
     );
     // 一度選んだ項目は、空のままでも選べる。
     assert_eq!(second.selected(), Some(vec![0]));
+    Ok(())
+}
+
+/// A tree with 100 expanded branches of 100 items each.
+fn wide_tree() -> Vec<TreeItem> {
+    (0..100)
+        .map(|branch| {
+            TreeItem::new(format!("枝 {branch}"))
+                .expanded(true)
+                .children(TreeItem::list(
+                    (0..100).map(|leaf| format!("{branch}-{leaf}")),
+                ))
+        })
+        .collect()
+}
+
+/// A shown window with a tree too large to build every row of.
+fn shown_big_tree(
+    ui: &Ui,
+    title: &str,
+    fill: impl FnOnce(&naui_gtk::Tree),
+) -> Result<(naui_gtk::Window, naui_gtk::Tree, gtk::ListBox)> {
+    let tree = ui.tree()?;
+    tree.set_sizing(Sizing::fill());
+    let window = ui.window(title, 300.0, 240.0)?;
+    window.set_child(&tree);
+    window.show();
+    fill(&tree);
+    let native = tree_box_of(&tree);
+    tick(&native);
+    tick(&native);
+    Ok((window, tree, native))
+}
+
+/// The text of the row holding the keyboard focus.
+fn tree_focused_text(native: &gtk::ListBox) -> String {
+    let row = native
+        .root()
+        .and_then(|root| root.focus())
+        .and_downcast::<gtk::ListBoxRow>()
+        .expect("行にフォーカスがあること");
+    row_texts(&row).remove(0)
+}
+
+/// Rows are built only while they are on screen, and never inside a collapsed branch.
+/// The items without a row can still be selected, scrolled to and expanded.
+fn tree_builds_only_the_rows_on_screen(ui: &Ui) -> Result<()> {
+    let builds: Rc<RefCell<HashMap<Vec<usize>, usize>>> = Rc::default();
+    let (window, tree, native) = shown_big_tree(ui, "大きなツリー", |tree| {
+        let ui = ui.clone();
+        let builds = builds.clone();
+        tree.set_row_builder(&wide_tree(), move |path| {
+            *builds.borrow_mut().entry(path.to_vec()).or_default() += 1;
+            Ok(TreeRow::new(&ui.label(&format!("{path:?}"))?))
+        });
+    })?;
+    assert_eq!(tree.len(), 10_100, "組み立てていない項目も数えること");
+    assert!(children(&native).len() < 100, "画面の分だけにすること");
+    assert!(builds.borrow().len() <= 200);
+    assert!(!builds.borrow().contains_key([99, 99].as_slice()));
+
+    // まだ無い行へ送ると、そこが組み立てられる。
+    tree.scroll_to_item(&[70, 50]);
+    for _ in 0..4 {
+        tick(&native);
+    }
+    assert!(tree_labels(&tree).contains(&"[70, 50]".to_owned()));
+    assert!(children(&native).len() < 100);
+
+    // 行の無い項目も選べ、行ができたときに選ばれて見える。
+    tree.set_selected(&[2, 1]);
+    assert_eq!(tree.selected(), Some(vec![2, 1]));
+    assert!(native.selected_row().is_none());
+    tree.scroll_to_item(&[2, 1]);
+    for _ in 0..4 {
+        tick(&native);
+    }
+    let row = native.selected_row().expect("選んだ行が組み立てられること");
+    assert_eq!(row_texts(&row), ["[2, 1]"]);
+
+    // 閉じた枝の中は組み立てない。
+    tree.collapse_all();
+    builds.borrow_mut().clear();
+    tree.refresh();
+    tick(&native);
+    assert_eq!(children(&native).len(), 100, "根だけになること");
+    assert!(builds.borrow().keys().all(|path| path.len() == 1));
+    assert_eq!(tree.selected(), Some(vec![2, 1]), "選択は残ること");
+    window.close();
+    Ok(())
+}
+
+/// Expanding, collapsing and scrolling leave the rows that stay alone, so a control
+/// inside one keeps the focus. A row that goes away hands the focus to its branch.
+fn tree_keeps_the_rows_that_stay(ui: &Ui) -> Result<()> {
+    let inputs: Rc<RefCell<HashMap<Vec<usize>, naui_gtk::TextInput>>> = Rc::default();
+    let builds = Rc::new(Cell::new(0));
+    let (window, tree, native) = shown_big_tree(ui, "残る行", |tree| {
+        let ui = ui.clone();
+        let inputs = inputs.clone();
+        let builds = builds.clone();
+        tree.set_row_builder(&sample_tree(), move |path| {
+            builds.set(builds.get() + 1);
+            let input = ui.text_input(&format!("{path:?}"))?;
+            inputs.borrow_mut().insert(path.to_vec(), input.clone());
+            Ok(TreeRow::new(&input))
+        });
+    })?;
+    assert_eq!(builds.get(), 2, "根だけを組み立てること");
+    let docs = inputs.borrow()[[1].as_slice()].clone();
+    assert!(docs.request_focus());
+    let focused_in = |widget: &dyn Widget| {
+        let widget = widget.native_widget();
+        native
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| focus == widget || focus.is_ancestor(&widget))
+    };
+    assert!(focused_in(&docs));
+
+    tree.expand(&[0]);
+    assert_eq!(builds.get(), 4, "増えた行だけを組み立てること");
+    assert!(focused_in(&docs), "残る行の中のフォーカスが保たれること");
+
+    // 枝を閉じて行が消えたら、枝の行へ移る。
+    let main = inputs.borrow()[[0, 0].as_slice()].clone();
+    assert!(main.request_focus());
+    tree.collapse(&[0]);
+    let focused = native.root().and_then(|root| root.focus());
+    assert_eq!(
+        focused,
+        native.row_at_index(0).map(|row| row.upcast()),
+        "閉じた枝の行へフォーカスが移ること"
+    );
+    window.close();
+    Ok(())
+}
+
+/// The keys reach the items without a row, and a Shift range starts from an item whose
+/// row is gone.
+fn tree_keys_reach_items_not_built(ui: &Ui) -> Result<()> {
+    let (window, tree, native) = shown_big_tree(ui, "ツリーのキー", |tree| {
+        tree.set_items(&wide_tree());
+        tree.set_selection_mode(SelectionMode::Multiple);
+    })?;
+    let press = |step: gtk::MovementStep, count: i32, extend: bool| {
+        native.emit_by_name::<()>("move-cursor", &[&step, &count, &extend, &false]);
+        tick(&native);
+        tick(&native);
+    };
+    assert!(native.row_at_index(0).expect("行").grab_focus());
+
+    // 矢印で窓の端を越えても、1 行ずつ進む。
+    for _ in 0..60 {
+        press(gtk::MovementStep::DisplayLines, 1, false);
+    }
+    assert_eq!(tree.selection(), vec![vec![0, 59]]);
+    assert_eq!(tree_focused_text(&native), "0-59");
+
+    // End と Home は、組み立てていない端まで届く。
+    press(gtk::MovementStep::BufferEnds, 1, false);
+    assert_eq!(tree.selection(), vec![vec![99, 99]]);
+    assert_eq!(tree_focused_text(&native), "99-99");
+    press(gtk::MovementStep::BufferEnds, -1, false);
+    assert_eq!(tree.selection(), vec![vec![0]]);
+
+    // Shift + End は、行の無くなった起点から全部を選ぶ。
+    press(gtk::MovementStep::BufferEnds, 1, true);
+    assert_eq!(tree.selection().len(), 10_100);
+
+    // Ctrl + A も組み立てていない行を含む。閉じた枝の中は入らない。
+    tree.clear_selection();
+    tree.collapse(&[0]);
+    native.emit_by_name::<()>("select-all", &[]);
+    assert_eq!(tree.selection().len(), 10_000);
+    native.emit_by_name::<()>("unselect-all", &[]);
+    assert!(tree.selection().is_empty());
+    window.close();
+    Ok(())
+}
+
+/// Replacing the items from inside the builder starts over with the new ones.
+fn tree_builder_can_replace_the_items(ui: &Ui) -> Result<()> {
+    let tree = ui.tree()?;
+    let replaced = Rc::new(Cell::new(false));
+    tree.set_row_builder(&sample_tree(), {
+        let (ui, tree) = (ui.clone(), tree.clone());
+        move |path| {
+            if !replaced.replace(true) {
+                tree.set_items(&TreeItem::list(["新しい項目"]));
+            }
+            Ok(TreeRow::new(&ui.label(&format!("{path:?}"))?))
+        }
+    });
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree_labels(&tree), ["新しい項目"]);
     Ok(())
 }
 

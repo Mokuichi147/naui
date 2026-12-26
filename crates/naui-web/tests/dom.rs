@@ -12125,7 +12125,8 @@ fn tree_rows_hold_widgets() {
             root.query_selector_all("[role=treeitem]")
                 .expect("項目")
                 .length(),
-            5
+            4,
+            "閉じた枝の中の項目には要素を作らないこと"
         );
         assert!(
             tree.is_expanded(&[0]),
@@ -12136,7 +12137,6 @@ fn tree_rows_hold_widgets() {
             (&folder as &dyn Widget, "枝"),
             (&main_rs, "葉"),
             (&locked, "選べない枝"),
-            (&inside_locked, "閉じた枝の中"),
         ] {
             assert!(
                 root.contains(Some(widget.native_element().as_ref())),
@@ -12144,12 +12144,24 @@ fn tree_rows_hold_widgets() {
             );
         }
         assert!(
-            tree_item_of(&main_rs)
-                .parent_element()
-                .and_then(|group| group.closest("[role=treeitem]").ok().flatten())
-                .is_some_and(|parent| parent == tree_item_of(&folder)),
-            "子の項目は親の項目の group の中にあること"
+            !root.contains(Some(inside_locked.native_element().as_ref())),
+            "閉じた枝の中身は、開くまで入らないこと"
         );
+        for (widget, level, position, siblings) in [
+            (&folder as &dyn Widget, "1", "1", "2"),
+            (&lib_rs, "2", "2", "2"),
+            (&locked, "1", "2", "2"),
+        ] {
+            let item = tree_item_of(widget);
+            let read = |name: &str| item.get_attribute(name).unwrap_or_default();
+            assert_eq!(read("aria-level"), level, "深さを伝えること");
+            assert_eq!(
+                read("aria-posinset"),
+                position,
+                "兄弟の中の位置を伝えること"
+            );
+            assert_eq!(read("aria-setsize"), siblings, "兄弟の数を伝えること");
+        }
         // 段付けは文字の項目と同じ。高さは中身に合わせる。
         let indent = |widget: &dyn Widget| computed(&tree_line_of(widget), "padding-left");
         assert_ne!(indent(&main_rs), indent(&folder), "子は段を下げること");
@@ -12251,6 +12263,372 @@ fn tree_rows_hold_widgets() {
         }
         click_tree_row(root, "子", false, false);
         assert_eq!(tree.selected(), Some(vec![0, 0]));
+        Ok(())
+    });
+}
+
+/// A shape of `branches` branches holding `leaves` items each, all collapsed.
+fn wide_tree(branches: usize, leaves: usize) -> Vec<naui_core::TreeItem> {
+    (0..branches)
+        .map(|branch| {
+            naui_core::TreeItem::new(format!("枝 {branch}")).children(
+                (0..leaves).map(|leaf| naui_core::TreeItem::new(format!("葉 {branch}-{leaf}"))),
+            )
+        })
+        .collect()
+}
+
+fn page() -> web_sys::Document {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .expect("文書")
+}
+
+fn tree_items_built(root: &Element) -> u32 {
+    root.query_selector_all("[role=treeitem]")
+        .expect("項目")
+        .length()
+}
+
+/// The item `aria-activedescendant` points at, which must be in the document.
+fn tree_active_text(root: &Element) -> Option<String> {
+    let id = root.get_attribute("aria-activedescendant")?;
+    let item = page()
+        .get_element_by_id(&id)
+        .expect("指す項目が文書にあること");
+    item.text_content()
+}
+
+/// `set_row_builder` is asked only for the rows on screen, and an item whose row was
+/// never built can still be selected, scrolled to and expanded by its path.
+#[wasm_bindgen_test]
+fn tree_builds_only_the_rows_on_screen() {
+    with_ui(|ui| {
+        // Firefox の要素の高さは約 1,789 万 px までで、それを超える行へは送れない。
+        // 全部開いてもそこに収まる行数にする。
+        const BRANCHES: usize = 500;
+        const LEAVES: usize = 1_000;
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fixed(300.0, 240.0));
+        let asked = Rc::new(RefCell::new(Vec::<Vec<usize>>::new()));
+        let ui2 = ui.clone();
+        tree.set_row_builder(&wide_tree(BRANCHES, LEAVES), {
+            let asked = asked.clone();
+            move |path| {
+                asked.borrow_mut().push(path.to_vec());
+                Ok(TreeRow::new(&ui2.label(&format!("行 {path:?}"))?))
+            }
+        });
+        let mounted = Mounted::new(&tree);
+        let root = &mounted.0;
+        assert_eq!(tree.len(), BRANCHES * (LEAVES + 1));
+        assert!(
+            asked.borrow().len() < 400,
+            "見える分だけ組み立てること: {}",
+            asked.borrow().len()
+        );
+        assert!(
+            asked.borrow().iter().all(|path| path.len() == 1),
+            "閉じた枝の中は組み立てないこと"
+        );
+
+        // 一度も組み立てていない項目を選ぶ。祖先が開き、そこまで送られる。
+        asked.borrow_mut().clear();
+        tree.set_selected(&[300, 900]);
+        assert_eq!(tree.selected(), Some(vec![300, 900]));
+        assert!(tree.is_expanded(&[300]));
+        assert_eq!(tree_selected_labels(root), vec!["行 [300, 900]"]);
+        assert!(is_within(root, &tree_row(root, "行 [300, 900]")));
+        assert!(
+            asked.borrow().len() < 200,
+            "途中の行は組み立てないこと: {}",
+            asked.borrow().len()
+        );
+        assert!(tree_items_built(root) < 100);
+
+        // 別の場所へ送ると選択の行は無くなるが、選択は残る。戻れば見える。
+        tree.scroll_to_item(&[3]);
+        assert!(is_within(root, &tree_row(root, "行 [3]")));
+        assert!(tree_selected_labels(root).is_empty());
+        assert_eq!(tree.selected(), Some(vec![300, 900]));
+        assert_eq!(
+            root.get_attribute("aria-activedescendant"),
+            None,
+            "文書に無い項目は指さないこと"
+        );
+        tree.scroll_to_item(&[300, 900]);
+        assert_eq!(tree_selected_labels(root), vec!["行 [300, 900]"]);
+        assert_eq!(tree_active_text(root).as_deref(), Some("行 [300, 900]"));
+
+        // 全部開いても、組み立てるのは見える分だけ。
+        asked.borrow_mut().clear();
+        tree.expand_all();
+        tree.scroll_to_item(&[499, 999]);
+        assert!(is_within(root, &tree_row(root, "行 [499, 999]")));
+        assert!(asked.borrow().len() < 400, "{}", asked.borrow().len());
+        tree.collapse_all();
+        assert!(!tree.is_expanded(&[300]));
+        assert_eq!(tree.selected(), Some(vec![300, 900]), "隠れても選んだまま");
+        Ok(())
+    });
+}
+
+/// Text items are limited to the rows on screen too, with the scroll range of all rows.
+#[wasm_bindgen_test]
+fn tree_items_are_limited_to_the_screen() {
+    with_ui(|ui| {
+        let tree = ui.tree()?;
+        tree.set_items(&wide_tree(5_000, 2));
+        let mounted = Mounted::new(&tree);
+        tree.set_sizing(Sizing::fixed(300.0, 240.0));
+        let root = &mounted.0;
+        assert!(tree_items_built(root) < 100, "{}", tree_items_built(root));
+        let height = tree_row(root, "枝 0").get_bounding_client_rect().height();
+        let range = f64::from(root.scroll_height());
+        assert!(
+            (range - height * 5_000.0).abs() < 5_000.0,
+            "スクロールの範囲は全項目ぶん: {range} / {height}"
+        );
+
+        // 開いた分だけ範囲が伸び、押した行は動かない。
+        tree.scroll_to_item(&[2_500]);
+        let before = tree_row(root, "枝 2500").get_bounding_client_rect().top();
+        tree.expand(&[2_500]);
+        assert_eq!(
+            tree_row(root, "枝 2500").get_bounding_client_rect().top(),
+            before,
+            "開いた枝の行が動かないこと"
+        );
+        tree.scroll_to_item(&[2_500, 1]);
+        assert!(is_within(root, &tree_row(root, "葉 2500-1")));
+        assert!(f64::from(root.scroll_height()) > range);
+
+        // 開いた枝より上を閉じても、残りの行は並んだまま。
+        tree.collapse_all();
+        assert!((f64::from(root.scroll_height()) - range).abs() < 2.0);
+
+        // 項目が減ると、窓は残りの範囲へ収まる。
+        tree.set_items(&wide_tree(3, 1));
+        assert_eq!(tree_items_built(root), 3);
+        assert_eq!(root.scroll_top(), 0);
+        Ok(())
+    });
+}
+
+/// The user opens a branch whose inside has not been built, with its mark and with →.
+#[wasm_bindgen_test]
+fn tree_opens_a_branch_not_built() {
+    with_ui(|ui| {
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fixed(300.0, 240.0));
+        let asked = Rc::new(RefCell::new(Vec::<Vec<usize>>::new()));
+        let ui2 = ui.clone();
+        tree.set_row_builder(&wide_tree(300, 2), {
+            let asked = asked.clone();
+            move |path| {
+                asked.borrow_mut().push(path.to_vec());
+                Ok(TreeRow::new(&ui2.label(&format!("行 {path:?}"))?))
+            }
+        });
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        tree.on_expand({
+            let opened = opened.clone();
+            move |path, expanded| opened.borrow_mut().push((path.to_vec(), expanded))
+        });
+        let mounted = Mounted::new(&tree);
+        let root = &mounted.0;
+        assert!(asked.borrow().iter().all(|path| path.len() == 1));
+
+        let twisty: HtmlElement = tree_row(root, "行 [1]")
+            .query_selector("span[aria-hidden=true]")
+            .expect("検索")
+            .expect("開閉の印")
+            .unchecked_into();
+        twisty.click();
+        assert!(tree.is_expanded(&[1]));
+        assert!(asked.borrow().contains(&vec![1, 0]));
+        assert!(!asked.borrow().contains(&vec![0, 0]));
+
+        tree.set_selected(&[0]);
+        press_shortcut(root, "ArrowRight", false, false, false);
+        assert!(tree.is_expanded(&[0]));
+        assert!(asked.borrow().contains(&vec![0, 1]));
+        assert_eq!(*opened.borrow(), vec![(vec![1], true), (vec![0], true)]);
+        Ok(())
+    });
+}
+
+/// Keys reach items that have no row yet: the ends, the parent, a range and everything.
+#[wasm_bindgen_test]
+fn tree_keys_reach_items_not_built() {
+    with_ui(|ui| {
+        let tree = ui.tree()?;
+        tree.set_items(&wide_tree(2, 3_000));
+        tree.set_selection_mode(SelectionMode::Multiple);
+        tree.set_sizing(Sizing::fixed(300.0, 240.0));
+        let mounted = Mounted::new(&tree);
+        let root = &mounted.0;
+        tree.set_expanded(&[0], true);
+
+        press_shortcut(root, "End", false, false, false);
+        assert_eq!(tree.selection(), vec![vec![1]]);
+        assert_eq!(tree_active_text(root).as_deref(), Some("▸枝 1"));
+        press_shortcut(root, "ArrowUp", false, false, false);
+        assert_eq!(tree.selection(), vec![vec![0, 2_999]]);
+        assert!(is_within(root, &tree_row(root, "葉 0-2999")));
+        // ← は、もう行の無い親へ移る。
+        press_shortcut(root, "ArrowLeft", false, false, false);
+        assert_eq!(tree.selection(), vec![vec![0]]);
+        assert!(is_within(root, &tree_row(root, "枝 0")));
+        press_shortcut(root, "ArrowRight", false, false, false);
+        assert_eq!(tree.selection(), vec![vec![0, 0]], "最初の子へ移ること");
+
+        // 起点の行が無くなっても、Shift は起点から選ぶ。
+        press_shortcut(root, "End", false, true, false);
+        assert_eq!(tree.selection().len(), 3_001);
+        // Ctrl で足すと、行の無い選択も残る。
+        click_tree_row(root, "葉 0-2998", true, false);
+        assert_eq!(tree.selection().len(), 3_000);
+        // Ctrl + A は、行の無いものまで選ぶ。
+        press_shortcut(root, "a", true, false, false);
+        assert_eq!(tree.selection().len(), 3_002);
+        click_tree_row(root, "葉 0-2998", false, false);
+        assert_eq!(tree.selection(), vec![vec![0, 2_998]]);
+
+        // 矢印を続けて押しても、窓の境目で抜けない。
+        press_shortcut(root, "Home", false, false, false);
+        for _ in 0..100 {
+            press_shortcut(root, "ArrowDown", false, false, false);
+        }
+        assert_eq!(tree.selection(), vec![vec![0, 99]]);
+        assert!(is_within(root, &tree_row(root, "葉 0-99")));
+        Ok(())
+    });
+}
+
+/// Expanding a branch leaves the rows already there as they are, and a control that goes
+/// off screen with the focus hands it to the tree.
+#[wasm_bindgen_test]
+fn tree_keeps_the_rows_that_stay() {
+    with_ui(|ui| {
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fixed(300.0, 240.0));
+        let ui2 = ui.clone();
+        tree.set_row_builder(&wide_tree(1_000, 3), move |path| {
+            let field = ui2.text_input("")?;
+            field.set_placeholder(&format!("{path:?}"));
+            Ok(TreeRow::new(&field))
+        });
+        let mounted = Mounted::new(&tree);
+        let root = &mounted.0;
+        let field = |path: &str| -> HtmlInputElement {
+            root.query_selector(&format!("input[placeholder='{path}']"))
+                .expect("検索")
+                .unwrap_or_else(|| panic!("{path} の欄"))
+                .unchecked_into()
+        };
+        let first = field("[1]");
+        first.focus().expect("フォーカス");
+        first.set_value("入力中");
+        tree.expand(&[0]);
+        assert!(field("[0, 2]").is_connected());
+        assert_eq!(field("[1]").value(), "入力中", "残る行を作り直さないこと");
+        assert_eq!(
+            page().active_element().as_ref(),
+            Some(field("[1]").as_ref()),
+            "開閉で欄のフォーカスが残ること"
+        );
+        tree.collapse(&[0]);
+        assert_eq!(field("[1]").value(), "入力中");
+
+        tree.scroll_to_item(&[900]);
+        assert!(!first.is_connected());
+        assert_eq!(
+            page().active_element().as_ref(),
+            Some(root),
+            "行が無くなったら木がフォーカスを受け取ること"
+        );
+
+        // refresh は組み立て直すが、開閉と選択と位置は残る。
+        tree.set_selected(&[900, 1]);
+        let top = root.scroll_top();
+        let before = field("[900, 1]");
+        tree.refresh();
+        assert!(!before.is_connected(), "組み立て直すこと");
+        assert!(field("[900, 1]").is_connected());
+        assert_eq!(root.scroll_top(), top);
+        assert_eq!(tree.selected(), Some(vec![900, 1]));
+        assert!(tree.is_expanded(&[900]));
+        Ok(())
+    });
+}
+
+/// The builder is the app's code: it can fail, replace the items, or hand over a widget
+/// it keeps.
+#[wasm_bindgen_test]
+fn tree_row_builder_can_do_anything() {
+    with_ui(|ui| {
+        let shape = |count: usize| -> Vec<naui_core::TreeItem> {
+            (0..count).map(|_| naui_core::TreeItem::new("")).collect()
+        };
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fixed(300.0, 240.0));
+        let mounted = Mounted::new(&tree);
+        let root = &mounted.0;
+
+        // 失敗した行は空になり、選べる。
+        let ui2 = ui.clone();
+        tree.set_row_builder(&shape(3), move |path| match path {
+            [1] => Err(naui_core::Error::new("build", "失敗")),
+            _ => Ok(TreeRow::new(&ui2.label(&format!("行 {path:?}"))?)),
+        });
+        assert_eq!(tree_items_built(root), 3);
+        tree.select(&[1]);
+        assert_eq!(tree.selected(), Some(vec![1]));
+
+        // 中から差し替えると、新しい項目だけが残る。
+        let ui2 = ui.clone();
+        let this = tree.clone();
+        tree.set_row_builder(&shape(1_000), move |_| {
+            this.set_items(&multi_tree());
+            Ok(TreeRow::new(&ui2.label("古い")?))
+        });
+        assert_eq!(tree.len(), 8);
+        assert_eq!(tree_items_built(root), 6);
+        assert!(!root.text_content().unwrap_or_default().contains("古い"));
+
+        // 中から開閉しても、開いたとおりに並ぶ。
+        let ui2 = ui.clone();
+        let this = tree.clone();
+        tree.set_row_builder(&wide_tree(2, 2), move |path| {
+            this.set_expanded(&[1], true);
+            Ok(TreeRow::new(&ui2.label(&format!("行 {path:?}"))?))
+        });
+        assert_eq!(tree_items_built(root), 4);
+
+        // 手元に持つウィジェットは、渡し直すまで取り返さない。
+        let held = ui.label("持ち続ける")?;
+        let ui2 = ui.clone();
+        tree.set_row_builder(&shape(2_000), {
+            let held = held.clone();
+            move |path| match path {
+                [0] => Ok(TreeRow::new(&held)),
+                _ => Ok(TreeRow::new(&ui2.label("ほか")?)),
+            }
+        });
+        let inside = || root.contains(Some(held.native_element().as_ref()));
+        assert!(inside());
+        tree.scroll_to_item(&[1_500]);
+        assert!(!inside());
+        tree.scroll_to_item(&[0]);
+        assert!(inside(), "戻ってきたら同じ行に入ること");
+        let stack = ui.stack(Orientation::Vertical)?;
+        stack.append(&held);
+        tree.scroll_to_item(&[1_500]);
+        tree.scroll_to_item(&[0]);
+        assert!(!inside(), "ほかへ移したものは取り返さないこと");
+        tree.refresh();
+        assert!(inside(), "refresh は渡し直しと同じ");
         Ok(())
     });
 }

@@ -386,6 +386,21 @@ type RowBuild<T> = Box<dyn FnMut(usize) -> Result<T>>;
 /// The function that answers whether a row can be selected without building it.
 type RowSelectable = Rc<dyn Fn(usize) -> bool>;
 
+/// Runs `build`, and runs it again (with `true`) whenever `generation` changed during it,
+/// up to a limited number of times.
+pub(crate) fn repeat_until_settled(generation: impl Fn() -> u64, mut build: impl FnMut(bool)) {
+    let mut before = generation();
+    build(false);
+    for _ in 0..ROW_REBUILD_LIMIT {
+        let current = generation();
+        if current == before {
+            return;
+        }
+        before = current;
+        build(true);
+    }
+}
+
 /// Where the rows of a windowed list come from: either rows the app passed all at
 /// once, or a function that builds a row when it becomes visible.
 ///
@@ -496,17 +511,8 @@ impl<T: Clone> RowSource<T> {
     /// });
     /// assert_eq!(attempts, [false, true]);
     /// ```
-    pub fn build_until_settled(&self, mut build: impl FnMut(bool)) {
-        let mut generation = self.generation();
-        build(false);
-        for _ in 0..ROW_REBUILD_LIMIT {
-            let current = self.generation();
-            if current == generation {
-                return;
-            }
-            generation = current;
-            build(true);
-        }
+    pub fn build_until_settled(&self, build: impl FnMut(bool)) {
+        repeat_until_settled(|| self.generation(), build);
     }
 
     /// The contents of that row. `None` if there is no such row, or if it is asked for

@@ -455,6 +455,12 @@ impl RowCell {
         Retained::into_super(this)
     }
 
+    /// Which building of its row the cell shows. 0 for a row that was not built.
+    pub(crate) fn stamp_of(cell: &UITableViewCell) -> Option<u64> {
+        cell.downcast_ref::<RowCell>()
+            .map(|cell| cell.ivars().stamp)
+    }
+
     /// A cell for a row that is no longer there.
     fn blank(mtm: MainThreadMarker) -> Retained<UITableViewCell> {
         UITableViewCell::initWithStyle_reuseIdentifier(
@@ -588,10 +594,7 @@ impl<T: RowLike> Rows<T> {
     /// Forgets the row a cell that left the screen showed, unless it was built again
     /// since.
     pub(crate) fn forget(&self, cell: &UITableViewCell) {
-        let Some(stamp) = cell
-            .downcast_ref::<RowCell>()
-            .map(|cell| cell.ivars().stamp)
-        else {
+        let Some(stamp) = RowCell::stamp_of(cell) else {
             return;
         };
         let mut built = self.built.borrow_mut();

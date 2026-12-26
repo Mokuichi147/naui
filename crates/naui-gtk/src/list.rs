@@ -1311,7 +1311,7 @@ impl List {
 }
 
 /// Gives the spacer the height of the rows outside the window.
-fn set_spacer_height(spacer: &gtk::Box, height: f64) {
+pub(crate) fn set_spacer_height(spacer: &gtk::Box, height: f64) {
     let height = height.max(0.0).min(i32::MAX as f64) as i32;
     spacer.set_size_request(-1, height);
     spacer.set_visible(height > 0);

@@ -29,13 +29,15 @@ mod ios {
     use naui_core::{
         Align, Breakpoint, EventResponse, GridCell, Key, KeyEvent, Length, MenuItem, MenuSpec,
         Modifiers, Orientation, Padding, Result, Shortcut, SidebarItem, SidebarSection, Sizing,
-        TextColor, ToolbarIcon, ToolbarItem, Track,
+        TextColor, ToolbarIcon, ToolbarItem, Track, TreeItem,
     };
-    use naui_ios::{Ui, Widget, Window};
+    use naui_ios::{TreeRow, Ui, Widget, Window};
     use objc2::{msg_send, rc::Retained, runtime::AnyObject};
     use objc2_core_foundation::CGPoint;
     use objc2_foundation::NSIndexPath;
-    use objc2_ui_kit::{NSIndexPathUIKitAdditions as _, UIColor, UILabel, UIView};
+    use objc2_ui_kit::{
+        NSIndexPathUIKitAdditions as _, UIButton, UIColor, UIControlEvents, UILabel, UIView,
+    };
 
     type Case = (
         &'static str,
@@ -76,6 +78,8 @@ mod ios {
         toasts_stay_on_screen,
         dialogs_fit_their_content,
         a_row_shows_the_menu_opened_for_it,
+        a_tree_builds_the_rows_on_screen,
+        a_tree_builder_can_touch_the_tree,
         a_page_goes_onto_the_navigation_controller,
         text_colors_reach_headings_and_labels,
     ];
@@ -1167,6 +1171,127 @@ mod ios {
     }
 
     // ------------------------------------------------------------- ページ
+
+    /// A tree builds only what is on screen, and never inside a collapsed branch. The
+    /// items without a row can still be selected and scrolled to.
+    async fn a_tree_builds_the_rows_on_screen(ui: Ui) -> Result<()> {
+        let items: Vec<TreeItem> = (0..1_000)
+            .map(|_| TreeItem::new("").children((0..100).map(|_| TreeItem::new(""))))
+            .collect();
+        let built: Rc<RefCell<Vec<Vec<usize>>>> = Rc::default();
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fill());
+        tree.set_row_builder(&items, {
+            let (ui, built) = (ui.clone(), built.clone());
+            move |path| {
+                built.borrow_mut().push(path.to_vec());
+                Ok(TreeRow::new(&ui.label(&format!("{path:?}"))?))
+            }
+        });
+        let window = show(&ui, &tree).await;
+        assert_eq!(tree.len(), 101_000);
+        let table = tree.native_table();
+        assert_eq!(table.numberOfRowsInSection(0), 1_000);
+        assert!(
+            (1..200).contains(&built.borrow().len()),
+            "見えている分だけを組み立てる: {}",
+            built.borrow().len()
+        );
+        assert!(built.borrow().iter().all(|path| path.len() == 1));
+
+        // 利用者が開閉のボタンで、中をまだ組み立てていない枝を開いて閉じる。
+        let opened = Rc::new(RefCell::new(Vec::<(Vec<usize>, bool)>::new()));
+        tree.on_expand({
+            let opened = opened.clone();
+            move |path, expanded| opened.borrow_mut().push((path.to_vec(), expanded))
+        });
+        for (expanded, rows) in [(true, 1_100), (false, 1_000)] {
+            let path = NSIndexPath::indexPathForRow_inSection(0, 0);
+            let cell = table.cellForRowAtIndexPath(&path).expect("先頭の行");
+            let button = cell
+                .contentView()
+                .subviews()
+                .iter()
+                .find_map(|view| view.downcast::<UIButton>().ok())
+                .expect("開閉のボタン");
+            button.sendActionsForControlEvents(UIControlEvents::TouchUpInside);
+            settle(&ui).await;
+            assert_eq!(tree.is_expanded(&[0]), expanded);
+            assert_eq!(table.numberOfRowsInSection(0), rows);
+            assert_eq!(opened.borrow().last(), Some(&(vec![0], expanded)));
+        }
+        assert!(built.borrow().contains(&vec![0, 0]));
+        assert_eq!(opened.borrow().len(), 2);
+
+        built.borrow_mut().clear();
+        tree.set_selected(&[700, 50]);
+        assert_eq!(tree.selected(), Some(vec![700, 50]));
+        assert!(tree.is_expanded(&[700]));
+        tree.scroll_to_item(&[700, 50]);
+        settle(&ui).await;
+        assert!(
+            built.borrow().contains(&vec![700, 50]),
+            "送った先を組み立てる"
+        );
+        assert!(built.borrow().len() < 400);
+        let path = NSIndexPath::indexPathForRow_inSection(751, 0);
+        assert!(table.cellForRowAtIndexPath(&path).is_some());
+
+        // 組み立て直しても、開閉と選択は残る。
+        built.borrow_mut().clear();
+        tree.refresh();
+        settle(&ui).await;
+        assert!(built.borrow().contains(&vec![700, 50]));
+        assert!(tree.is_expanded(&[700]));
+        assert_eq!(tree.selected(), Some(vec![700, 50]));
+        assert_eq!(table.numberOfRowsInSection(0), 1_100);
+        window.close();
+        Ok(())
+    }
+
+    /// The function that builds a row runs while the table asks for that row. Expanding
+    /// and replacing the items there take effect right after.
+    async fn a_tree_builder_can_touch_the_tree(ui: Ui) -> Result<()> {
+        let items = [
+            TreeItem::new("").children([TreeItem::new(""), TreeItem::new("")]),
+            TreeItem::new(""),
+        ];
+        let step = Rc::new(Cell::new(0));
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fill());
+        tree.set_row_builder(&items, {
+            let (ui, tree, step) = (ui.clone(), tree.clone(), step.clone());
+            move |path| {
+                match step.get() {
+                    0 => {
+                        step.set(1);
+                        tree.set_expanded(&[0], true);
+                        tree.set_selected(&[1]);
+                    }
+                    2 => {
+                        step.set(3);
+                        tree.set_items(&TreeItem::list(["新しい項目"]));
+                    }
+                    _ => {}
+                }
+                Ok(TreeRow::new(&ui.label(&format!("{path:?}"))?))
+            }
+        });
+        let window = show(&ui, &tree).await;
+        settle(&ui).await;
+        let table = tree.native_table();
+        assert_eq!(table.numberOfRowsInSection(0), 4);
+        assert_eq!(tree.selected(), Some(vec![1]));
+
+        step.set(2);
+        tree.refresh();
+        settle(&ui).await;
+        assert_eq!(tree.len(), 1);
+        assert_eq!(table.numberOfRowsInSection(0), 1);
+        assert_eq!(tree.selected(), None);
+        window.close();
+        Ok(())
+    }
 
     /// The navigation controller `widget` is shown in.
     fn navigation_of(

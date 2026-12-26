@@ -7,12 +7,14 @@
 //! | --- | --- |
 //! | The whole | `<ul role="tree" tabindex="0">` |
 //! | Item | `<li role="treeitem" aria-expanded aria-selected>` |
-//! | Sequence of children | `<ul role="group">` (nested inside the parent) |
+//! | Nesting | `aria-level`, `aria-posinset` and `aria-setsize` on the item |
 //!
-//! Nested `<ul>`s are created as they are, and expanding and collapsing is done by
-//! switching `display`. That the expansion inside a collapsed branch stays as is
-//! (showing as before when expanded again) comes from this structure, giving the
-//! same behavior as macOS's `NSOutlineView`.
+//! The items are siblings rather than nested in `role="group"`s, because **only the rows
+//! on screen are in the document**: items inside collapsed branches have no element, and
+//! with more than [`ROW_WINDOW_THRESHOLD`](naui_core::ROW_WINDOW_THRESHOLD) visible items
+//! neither do those scrolled away. Two spacers carry the height of the latter, as in
+//! `List`, and spacers have no place between nested lists. Expansion and selection are
+//! remembered here by path, so an item without an element keeps both.
 //!
 //! The frame and selection colors use the browser's system colors (`Field` /
 //! `SelectedItem` / `Highlight` / `GrayText`) as is; naui decides no colors.
@@ -26,12 +28,18 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use naui_core::{Result, SelectionMode, TreeItem};
-use wasm_bindgen::JsCast;
-use web_sys::{Document, Element, Event, HtmlElement, KeyboardEvent, MouseEvent};
+use naui_core::{
+    keeps_row_window, list_row_window, Result, RowWindow, SelectionMode, TreeItem, TreeRowSource,
+    VisibleItems, ROW_WINDOW_OVERSCAN,
+};
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{Document, Element, Event, HtmlElement, KeyboardEvent, MouseEvent, ResizeObserver};
 
 use crate::handover::Owner;
-use crate::list::control_was_targeted;
+use crate::list::{
+    control_was_targeted, reveal_range, reveal_within, set_spacer_height, spacer_item,
+};
 use crate::widgets::{create, impl_widget, Listener, Widget};
 use crate::SharedSlot;
 
@@ -42,7 +50,7 @@ const INDENT: f64 = 16.0;
 const CONTENT_CELL: &str = "data-naui-tree-cell";
 
 /// The widgets of items made from [`TreeRow`]s, by path.
-type Contents = HashMap<Vec<usize>, Box<dyn Widget>>;
+type Contents = HashMap<Vec<usize>, Rc<dyn Widget>>;
 
 /// One item to put in a tree, with a widget as its content.
 ///
@@ -146,7 +154,7 @@ impl TreeRow {
     fn collect(rows: &[TreeRow], path: &mut Vec<usize>, out: &mut Contents) {
         for (index, row) in rows.iter().enumerate() {
             path.push(index);
-            out.insert(path.clone(), row.content.boxed_clone());
+            out.insert(path.clone(), Rc::from(row.content.boxed_clone()));
             TreeRow::collect(&row.children, path, out);
             path.pop();
         }
@@ -234,18 +242,22 @@ impl ExpandHandler {
     }
 }
 
-/// One item on screen. In depth-first order (parents first).
+/// The row of one item, in the document.
 struct Node {
     path: Vec<usize>,
     /// The `role="treeitem"`. The expansion and selection states are put on it.
     item: HtmlElement,
     /// One row holding the text and the expander mark. Clicking it selects.
     row: HtmlElement,
-    /// The children's `role="group"`. `None` for leaves.
-    group: Option<HtmlElement>,
     /// The expander mark. `None` for leaves.
     twisty: Option<HtmlElement>,
+    /// The widget shown in the row. A built one lives as long as its row.
+    _content: Option<Rc<dyn Widget>>,
+    _listeners: Vec<Listener>,
 }
+
+/// The type of callbacks passed to a `ResizeObserver`.
+type JsCallback = Closure<dyn FnMut(JsValue)>;
 
 struct TreeInner {
     /// The `role="tree"` visible from outside. This element stays the same even when
@@ -254,12 +266,32 @@ struct TreeInner {
     document: Document,
     id: u32,
     items: RefCell<Vec<TreeItem>>,
-    /// The widgets of items made from [`TreeRow`]s, by path. Empty for text items.
-    contents: RefCell<Contents>,
+    /// Where the content of the rows comes from: the items' text or widgets.
+    rows: TreeRowSource<Rc<dyn Widget>>,
     /// Marks the cells and widgets of the items as this tree's (see
     /// [`crate::handover`]).
     owner: Owner,
+    /// The items whose ancestors are all expanded, that is, those that have a row.
+    shown: RefCell<Rc<VisibleItems>>,
+    /// The range of `shown` that is built. With many rows, only those around the screen.
+    window: Cell<RowWindow>,
+    /// The built rows, in order.
     nodes: RefCell<Vec<Node>>,
+    /// Whether rows are being built right now. Prevents nested rebuilds.
+    rebuilding: Cell<bool>,
+    /// Fill in for the rows before and after the built ones.
+    top_spacer: HtmlElement,
+    bottom_spacer: HtmlElement,
+    /// The height of one row (px), measured from the built rows.
+    row_height: Cell<f64>,
+    /// Whether `row_height` is from rows that are gone, so the next measurement replaces
+    /// it instead of only growing it.
+    row_height_stale: Cell<bool>,
+    /// The item to scroll to once the tree can (it was hidden, or not measured).
+    pending_reveal: RefCell<Option<Vec<usize>>>,
+    /// Moves the window when the tree gets its size or it changes.
+    resize_observer: RefCell<Option<ResizeObserver>>,
+    resize_callback: RefCell<Option<JsCallback>>,
     /// The items remembered as expanded. Those inside collapsed branches remain too.
     expanded: RefCell<HashSet<Vec<usize>>>,
     /// The selected items, normalized ([`SelectionMode::normalize_paths`]). Those
@@ -272,12 +304,19 @@ struct TreeInner {
     anchor: RefCell<Option<Vec<usize>>>,
     handler: SelectionHandler,
     expand: ExpandHandler,
-    /// The subscriptions of rows and expander marks. Removed on rebuild.
-    listeners: RefCell<Vec<Listener>>,
-    /// The subscription for key operations on the whole tree.
-    _keys: RefCell<Option<Listener>>,
+    /// The subscriptions to the whole tree (keys and scrolling).
+    _listeners: RefCell<Vec<Listener>>,
     /// `on_file_drop`.
     file_drop: crate::file_drop::FileDrop,
+}
+
+impl Drop for TreeInner {
+    fn drop(&mut self) {
+        // 捨てたあとに通知が届くと、解放した `Closure` を呼んでしまう。
+        if let Some(observer) = self.resize_observer.borrow_mut().take() {
+            observer.disconnect();
+        }
+    }
 }
 
 /// A list whose nested items can be expanded and collapsed (`role="tree"`).
@@ -289,7 +328,7 @@ struct TreeInner {
 /// Its height is not determined by its contents, so set it with `set_sizing`.
 #[derive(Clone)]
 pub struct Tree(Rc<TreeInner>);
-impl_widget!(Tree, root);
+impl_widget!(Tree, root, after_sizing: |tree: &Tree| tree.update_window());
 
 impl Tree {
     pub(crate) fn new(doc: &Document) -> Result<Self> {
@@ -303,6 +342,9 @@ impl Tree {
         style(&root, "overflow", "auto");
         // 項目の `offsetTop` がこの要素を基準になるようにする。
         style(&root, "position", "relative");
+        // 窓を動かすと、残る行の上で詰め物と行が入れ替わる。スクロール位置は詰め物の
+        // 高さから求めているので、ブラウザに補正させない (`List` と同じ)。
+        style(&root, "overflow-anchor", "none");
         // 枠と地の色は、ブラウザが入力欄に使うシステム色に任せる。
         // 線は `GrayText` にする。Safari (WebKit) の `ButtonBorder` は明暗
         // どちらの配色でも白に解決されるため、明るい配色では枠が消え、
@@ -312,14 +354,29 @@ impl Tree {
         style(&root, "background-color", "Field");
         style(&root, "color", "FieldText");
 
+        let top_spacer = spacer_item(doc)?;
+        let bottom_spacer = spacer_item(doc)?;
+        let _ = root.append_child(&top_spacer);
+        let _ = root.append_child(&bottom_spacer);
+
         let this = Self(Rc::new(TreeInner {
             root,
             document: doc.clone(),
             id: next_tree_id(),
             items: RefCell::new(Vec::new()),
-            contents: RefCell::new(Contents::new()),
+            rows: TreeRowSource::default(),
             owner: Owner::new(),
+            shown: RefCell::default(),
+            window: Cell::new(RowWindow::default()),
             nodes: RefCell::new(Vec::new()),
+            rebuilding: Cell::new(false),
+            top_spacer,
+            bottom_spacer,
+            row_height: Cell::new(0.0),
+            row_height_stale: Cell::new(false),
+            pending_reveal: RefCell::new(None),
+            resize_observer: RefCell::new(None),
+            resize_callback: RefCell::new(None),
             expanded: RefCell::new(HashSet::new()),
             selected: RefCell::new(Vec::new()),
             mode: Cell::new(SelectionMode::Single),
@@ -327,8 +384,7 @@ impl Tree {
             anchor: RefCell::new(None),
             handler: SelectionHandler::default(),
             expand: ExpandHandler::default(),
-            listeners: RefCell::new(Vec::new()),
-            _keys: RefCell::new(None),
+            _listeners: RefCell::new(Vec::new()),
             file_drop: Default::default(),
         }));
 
@@ -351,15 +407,43 @@ impl Tree {
                 }
             }
         })?;
-        *this.0._keys.borrow_mut() = Some(keys);
+        // 行が多いときは、スクロールに合わせて組み立てる範囲を動かす。
+        let scroll = Listener::attach(this.0.root.as_ref(), "scroll", {
+            let weak = Rc::downgrade(&this.0);
+            move || {
+                if let Some(inner) = weak.upgrade() {
+                    Tree(inner).update_window();
+                }
+            }
+        })?;
+        *this.0._listeners.borrow_mut() = vec![keys, scroll];
+        this.observe_size()?;
         Ok(this)
+    }
+
+    /// Moves the window when the tree gets its size (it has none until it is placed in
+    /// the document) or its size changes.
+    fn observe_size(&self) -> Result<()> {
+        let weak = Rc::downgrade(&self.0);
+        let callback = Closure::<dyn FnMut(JsValue)>::new(move |_entries: JsValue| {
+            if let Some(inner) = weak.upgrade() {
+                Tree(inner).update_window();
+            }
+        });
+        let observer = ResizeObserver::new(callback.as_ref().unchecked_ref())
+            .map_err(|e| crate::to_error("create the ResizeObserver", e))?;
+        observer.observe(self.0.root.as_ref());
+        *self.0.resize_observer.borrow_mut() = Some(observer);
+        *self.0.resize_callback.borrow_mut() = Some(callback);
+        Ok(())
     }
 
     /// Rebuilds the items. Paths change meaning, so the selection is cleared.
     ///
     /// Expansion returns to what [`TreeItem::expanded`] says.
     pub fn set_items(&self, items: &[TreeItem]) {
-        self.load(items, Contents::new());
+        self.0.rows.set_text();
+        self.load(items);
     }
 
     /// Rebuilds the items with widgets as their content. Paths change meaning, so the
@@ -374,16 +458,64 @@ impl Tree {
         for content in contents.values() {
             self.0.owner.claim(&content.native_element());
         }
-        self.load(&TreeRow::skeleton(rows), contents);
+        self.0.rows.set_rows(contents);
+        self.load(&TreeRow::skeleton(rows));
     }
 
-    /// Replaces the items and their widgets, and shows them anew.
-    fn load(&self, items: &[TreeItem], contents: Contents) {
-        *self.0.contents.borrow_mut() = contents;
+    /// Rebuilds the items with widgets **built when their row becomes visible**.
+    ///
+    /// `items` is the shape of the tree (nesting, [`TreeItem::expanded`],
+    /// [`TreeItem::enabled`]); its text is not shown. `build` receives the path of an item
+    /// and returns the row, of which only the widget is used. It is called for the rows on
+    /// screen (and a few before and after), never for items inside collapsed branches, so
+    /// the widgets may be recreated every time: keep per-item state in the app's data.
+    /// Paths change meaning, so the selection is cleared.
+    ///
+    /// ```no_run
+    /// # use naui_core::TreeItem;
+    /// # use naui_web::{Tree, TreeRow, Ui};
+    /// # fn fill(ui: &Ui, tree: &Tree, folders: Vec<(String, Vec<String>)>) {
+    /// let shape: Vec<TreeItem> = folders
+    ///     .iter()
+    ///     .map(|(_, files)| TreeItem::new("").children(files.iter().map(|_| TreeItem::new(""))))
+    ///     .collect();
+    /// let ui = ui.clone();
+    /// tree.set_row_builder(&shape, move |path| {
+    ///     let (name, files) = &folders[path[0]];
+    ///     let text = path.get(1).map_or(name, |&file| &files[file]);
+    ///     Ok(TreeRow::new(&ui.label(text)?))
+    /// });
+    /// # }
+    /// ```
+    pub fn set_row_builder(
+        &self,
+        items: &[TreeItem],
+        mut build: impl FnMut(&[usize]) -> Result<TreeRow> + 'static,
+    ) {
+        self.0
+            .rows
+            .set_builder(move |path| build(path).map(|row| Rc::from(row.content)));
+        self.load(items);
+    }
+
+    /// Builds the visible rows again. The items, their expansion and the selection stay.
+    ///
+    /// Use it when what the function passed to [`Tree::set_row_builder`] returns has
+    /// changed.
+    pub fn refresh(&self) {
+        self.0.rows.hand_over_again();
+        self.0.row_height_stale.set(true);
+        self.show_rows(false);
+    }
+
+    /// Replaces the items and shows them anew. Where their content comes from has been
+    /// set already.
+    fn load(&self, items: &[TreeItem]) {
         *self.0.items.borrow_mut() = items.to_vec();
         self.0.selected.borrow_mut().clear();
         *self.0.active.borrow_mut() = None;
         *self.0.anchor.borrow_mut() = None;
+        *self.0.pending_reveal.borrow_mut() = None;
         let mut expanded = HashSet::new();
         TreeItem::walk(items, |path, item| {
             if item.expanded && !item.is_leaf() {
@@ -391,7 +523,8 @@ impl Tree {
             }
         });
         *self.0.expanded.borrow_mut() = expanded;
-        let _ = self.rebuild();
+        self.0.row_height_stale.set(true);
+        self.show_rows(false);
     }
 
     /// The total number of items, descendants included.
@@ -534,49 +667,228 @@ impl Tree {
 
     // ------------------------------------------------------------ 組み立て
 
-    /// Rebuilds the nesting of items in the DOM.
-    fn rebuild(&self) -> Result<()> {
-        while let Some(child) = self.0.root.last_element_child() {
-            let _ = self.0.root.remove_child(&child);
+    /// Works out which items have a row now, and builds those on screen. With `keep`, the
+    /// rows already built stay as they are, so a control inside one keeps the focus.
+    fn show_rows(&self, keep: bool) {
+        // 組み立ての途中で (アプリの関数の中から) 呼ばれたら、組み立てている側が
+        // はじめからやり直す。
+        if self.0.rebuilding.get() {
+            self.0.rows.invalidate();
+            return;
         }
-        self.0.nodes.borrow_mut().clear();
-        self.0.listeners.borrow_mut().clear();
-
-        let items = self.0.items.borrow().clone();
-        let root: Element = self.0.root.clone().unchecked_into();
-        self.build_level(&items, &mut Vec::new(), &root)?;
-        self.paint();
-        Ok(())
+        let top = self.0.root.scroll_top();
+        self.collect_shown();
+        self.build_window(keep);
+        self.settle_row_height();
+        if self.0.root.scroll_top() != top {
+            self.0.root.set_scroll_top(top);
+        }
+        self.update_window();
     }
 
-    /// Builds one level of items at the same depth.
-    fn build_level(
-        &self,
-        items: &[TreeItem],
-        path: &mut Vec<usize>,
-        parent: &Element,
-    ) -> Result<()> {
-        for (index, item) in items.iter().enumerate() {
-            path.push(index);
-            let node = self.build_item(item, path)?;
-            let _ = parent.append_child(&node.item);
-            if let Some(group) = node.group.clone() {
-                let group: Element = group.unchecked_into();
-                self.build_level(&item.children, path, &group)?;
-            }
-            self.0.nodes.borrow_mut().push(node);
-            path.pop();
+    /// Lists the visible items again, and chooses the window over them.
+    fn collect_shown(&self) {
+        let shown = {
+            let expanded = self.0.expanded.borrow();
+            VisibleItems::new(&self.0.items.borrow(), |path| expanded.contains(path))
+        };
+        *self.0.shown.borrow_mut() = Rc::new(shown);
+        self.0.window.set(self.compute_window(ROW_WINDOW_OVERSCAN));
+    }
+
+    /// Builds the current window.
+    fn build_window(&self, keep: bool) {
+        if self.0.rebuilding.replace(true) {
+            return;
         }
-        Ok(())
+        self.0.rows.build_until_settled(|again| {
+            if again {
+                self.collect_shown();
+            }
+            let _ = self.build_window_once(keep && !again);
+        });
+        self.0.rebuilding.set(false);
+        self.write_spacers();
+        self.paint();
+        self.sync_active_descendant();
+    }
+
+    fn build_window_once(&self, keep: bool) -> Result<()> {
+        let generation = self.0.rows.generation();
+        let shown = self.shown();
+        let wanted = shown.slice(self.0.window.get().indices());
+        let focused = self.0.document.active_element();
+        let mut lost_focus = false;
+        let mut kept = Vec::new();
+        for node in self.0.nodes.take() {
+            if keep && wanted.binary_search(&node.path).is_ok() {
+                kept.push(node);
+            } else {
+                lost_focus |= node
+                    .item
+                    .contains(focused.as_ref().map(|focused| focused.as_ref()));
+                node.item.remove();
+            }
+        }
+        // 残した行も並べる行も木の順なので、順に突き合わせて間へ入れていく。
+        let mut nodes = Vec::with_capacity(wanted.len());
+        let mut kept = kept.into_iter().peekable();
+        let mut outcome = Ok(());
+        for path in wanted {
+            if let Some(node) = kept.next_if(|node| &node.path == path) {
+                nodes.push(node);
+                continue;
+            }
+            // アプリの関数が動くので、何も借りずに呼ぶ。
+            let content = self.0.rows.row(path);
+            // 差し替えられたら、この行も残りの窓ももう古い。
+            if self.0.rows.generation() != generation {
+                break;
+            }
+            // 組み立てに失敗した行は、空の行にする。
+            let content = content.and_then(Result::ok);
+            if let Some(content) = content.as_ref().filter(|_| self.0.rows.is_built()) {
+                // 見えるところへ戻ってきたための組み立てでは引き取らない。
+                if self.0.rows.is_first(path) {
+                    self.0.owner.claim(&content.native_element());
+                }
+            }
+            match self.build_item(path, content) {
+                Ok(node) => {
+                    let next = kept.peek().map_or(&self.0.bottom_spacer, |node| &node.item);
+                    let _ = self.0.root.insert_before(&node.item, Some(next.as_ref()));
+                    nodes.push(node);
+                }
+                Err(error) => {
+                    outcome = Err(error);
+                    break;
+                }
+            }
+        }
+        nodes.extend(kept);
+        *self.0.nodes.borrow_mut() = nodes;
+        // 行といっしょにフォーカスが消えると、キーがどこにも届かなくなる。
+        if lost_focus {
+            let _ = self.0.root.focus();
+        }
+        outcome
+    }
+
+    /// The items that have a row now.
+    fn shown(&self) -> Rc<VisibleItems> {
+        self.0.shown.borrow().clone()
+    }
+
+    /// Writes the height of the rows outside the window into the spacers.
+    fn write_spacers(&self) {
+        let window = self.0.window.get();
+        let height = self.0.row_height.get();
+        set_spacer_height(&self.0.top_spacer, window.leading(height));
+        set_spacer_height(&self.0.bottom_spacer, window.trailing(height));
+    }
+
+    /// Computes the range of rows to build from the current scroll position.
+    fn compute_window(&self, overscan: usize) -> RowWindow {
+        let root = &self.0.root;
+        let limited = crate::layout::height_is_limited(root);
+        // `Auto` の高さで知りたいのは、大きさが決まる場所にあるかどうか。空の木は内側の
+        // 高さが 0 なので、線まで含めた高さに聞く (`List` と同じ)。
+        let viewport = match limited {
+            true => root.client_height(),
+            false => root.offset_height(),
+        };
+        list_row_window(
+            limited,
+            self.0.shown.borrow().len(),
+            f64::from(root.scroll_top()),
+            f64::from(viewport),
+            self.0.row_height.get(),
+            overscan,
+        )
+    }
+
+    /// Moves the built range along with scrolling and resizing, building only the rows
+    /// that were not there. The window is reused until half of the extra rows
+    /// ([`ROW_WINDOW_OVERSCAN`]) have been scrolled through.
+    fn update_window(&self) {
+        // 隠れている間は位置も大きさも読めないので、組み立てた行をそのまま残す。
+        if self.0.rebuilding.get() || self.0.root.offset_height() <= 0 {
+            return;
+        }
+        // 文書に載る前に組み立てた行は、ここで初めて測れる。
+        if self.0.row_height.get() <= 0.0 || self.0.row_height_stale.get() {
+            self.settle_row_height();
+        }
+        let pending = self.0.pending_reveal.borrow_mut().take();
+        if let Some(path) = pending {
+            self.reveal_path(&path);
+        }
+        let current = self.0.window.get();
+        let needed = self.compute_window(ROW_WINDOW_OVERSCAN / 2);
+        let next = self.compute_window(ROW_WINDOW_OVERSCAN);
+        if next == current || keeps_row_window(current, needed, next) {
+            return;
+        }
+        self.0.window.set(next);
+        self.build_window(true);
+        if self.settle_row_height() {
+            self.update_window();
+        }
+    }
+
+    /// Finds the height of one row from the built rows. `true` if it changed.
+    ///
+    /// As in `List`, the tallest built row is used, and while rows are left out every
+    /// built row is given that height: the spacers are "row count × this height", so rows
+    /// of differing height would make the scroll bar drift.
+    fn settle_row_height(&self) -> bool {
+        let nodes = self.0.nodes.borrow();
+        let tallest = nodes
+            .iter()
+            .map(|node| node.row.get_bounding_client_rect().height())
+            .fold(0.0, f64::max);
+        // 文書に載る前は 0 が返る。古い高さを捨てず、測れるようになるのを待つ。
+        if tallest <= 0.0 {
+            return false;
+        }
+        let previous = self.0.row_height.get();
+        let measured = match self.0.row_height_stale.replace(false) {
+            true => tallest,
+            false => tallest.max(previous),
+        };
+        // 行が少なければ行ごとの高さのまま (窓の外の行が無いので、ずれない)。
+        let height = match self.0.window.get().is_complete() {
+            true => String::new(),
+            false => format!("{measured}px"),
+        };
+        for node in nodes.iter() {
+            style(&node.row, "min-height", &height);
+        }
+        drop(nodes);
+        self.0.row_height.set(measured);
+        self.write_spacers();
+        (previous - measured).abs() >= 0.5
     }
 
     /// Creates the elements for one item.
-    fn build_item(&self, item: &TreeItem, path: &[usize]) -> Result<Node> {
+    fn build_item(&self, path: &[usize], content: Option<Rc<dyn Widget>>) -> Result<Node> {
         let doc = &self.0.document;
+        let items = self.0.items.borrow();
+        let blank = TreeItem::default();
+        let item = TreeItem::at(&items, path).unwrap_or(&blank);
+        let (index, parent) = path.split_last().unwrap_or((&0, &[]));
+        let siblings = match parent.is_empty() {
+            true => items.len(),
+            false => TreeItem::at(&items, parent).map_or(0, |parent| parent.children.len()),
+        };
         let element: HtmlElement = create(doc, "li")?.unchecked_into();
         let _ = element.set_attribute("role", "treeitem");
         let _ = element.set_attribute("id", &self.item_id(path));
         let _ = element.set_attribute("aria-selected", "false");
+        // 項目は入れ子にせず並べるので、深さと兄弟の中の位置は属性で伝える。
+        let _ = element.set_attribute("aria-level", &path.len().to_string());
+        let _ = element.set_attribute("aria-posinset", &(index + 1).to_string());
+        let _ = element.set_attribute("aria-setsize", &siblings.to_string());
         style(&element, "list-style", "none");
 
         let row: HtmlElement = create(doc, "div")?.unchecked_into();
@@ -584,6 +896,8 @@ impl Tree {
         style(&row, "align-items", "center");
         style(&row, "gap", "4px");
         style(&row, "padding", "2px 4px");
+        // 行の高さをそろえるときの指定に、余白も含める。
+        style(&row, "box-sizing", "border-box");
         // 深さは字下げで表す。`<ul>` の入れ子ではなく余白で付けるのは、
         // 選択の帯を行いっぱいに出すため。
         style(
@@ -592,7 +906,7 @@ impl Tree {
             &format!("{}px", 4.0 + INDENT * (path.len().saturating_sub(1)) as f64),
         );
 
-        let selectable = TreeItem::selectable(&self.0.items.borrow(), path);
+        let selectable = TreeItem::selectable(&items, path);
         let twisty = match item.is_leaf() {
             true => {
                 // 葉でも文字の左端をそろえるため、印と同じ幅を空ける。
@@ -618,14 +932,8 @@ impl Tree {
 
         // 中身はウィジェットか文字のどちらか。ウィジェットは印付きのセルに包み、
         // 並べ方の指定はセルへ書く (移っていった先にツリーの指定を残さない)。
-        let content = self
-            .0
-            .contents
-            .borrow()
-            .get(path)
-            .map(|content| content.native_element());
-        let cell = match content {
-            Some(content) => {
+        let cell = match self.0.rows.holds_widgets() {
+            true => {
                 let cell: HtmlElement = create(doc, "div")?.unchecked_into();
                 let _ = cell.set_attribute(CONTENT_CELL, "");
                 style(&cell, "flex", "1 1 auto");
@@ -633,13 +941,15 @@ impl Tree {
                 style(&cell, "padding-block", "2px");
                 // 外さずにほかへ移った中身は、移った先に残して空の行にする。
                 self.0.owner.mark_cell(&cell);
-                if self.0.owner.may_take(&content) {
-                    let _ = cell.append_child(&content);
+                if let Some(content) = content.as_ref().map(|content| content.native_element()) {
+                    if self.0.owner.may_take(&content) {
+                        let _ = cell.append_child(&content);
+                    }
                 }
                 let _ = row.append_child(&cell);
                 Some(cell)
             }
-            None => {
+            false => {
                 let text: HtmlElement = create(doc, "span")?.unchecked_into();
                 // `<option>` に合わせて 1 行に収める (2 行にすると行の高さがそろわない)。
                 let label = match &item.detail {
@@ -658,19 +968,6 @@ impl Tree {
             }
         };
         let _ = element.append_child(&row);
-
-        let group = match item.is_leaf() {
-            true => None,
-            false => {
-                let group: HtmlElement = create(doc, "ul")?.unchecked_into();
-                let _ = group.set_attribute("role", "group");
-                style(&group, "list-style", "none");
-                style(&group, "margin", "0");
-                style(&group, "padding", "0");
-                let _ = element.append_child(&group);
-                Some(group)
-            }
-        };
 
         // 行を押すと選ぶ。印を押すと開閉する (選択は動かさない)。
         // ウィジェットの項目は、選べなくても中のコントロールは動くので淡くしない。
@@ -721,14 +1018,14 @@ impl Tree {
                 }
             })?);
         }
-        self.0.listeners.borrow_mut().extend(listeners);
 
         Ok(Node {
             path: path.to_vec(),
             item: element,
             row,
-            group,
             twisty,
+            _content: content,
+            _listeners: listeners,
         })
     }
 
@@ -739,15 +1036,13 @@ impl Tree {
 
     // --------------------------------------------------------- 状態の反映
 
-    /// Redraws the expansion and selection according to the current state.
+    /// Redraws the expansion and selection of the built rows according to the current
+    /// state. Rows built later are drawn the same way.
     fn paint(&self) {
         let expanded = self.0.expanded.borrow();
         let selected: HashSet<Vec<usize>> = self.0.selected.borrow().iter().cloned().collect();
         for node in self.0.nodes.borrow().iter() {
             let open = expanded.contains(&node.path);
-            if let Some(group) = &node.group {
-                style(group, "display", if open { "block" } else { "none" });
-            }
             if let Some(twisty) = &node.twisty {
                 // 閉じた印は子のある向き (行の終わり側) を指す。
                 twisty.set_text_content(Some(match (open, crate::is_rtl()) {
@@ -788,17 +1083,21 @@ impl Tree {
             .mode
             .get()
             .normalize_paths(&self.0.items.borrow(), paths);
+        let mut opened = false;
         for path in &picked {
             // 見えていないと選んだことが分からないので、祖先を開く。
             // 葉には開閉が無いので、開くのは親から上だけ。
-            self.write_expanded(&path[..path.len().saturating_sub(1)], true);
+            opened |= self.mark_expanded(&path[..path.len().saturating_sub(1)], true);
         }
         if let Some(last) = picked.last() {
             *self.0.active.borrow_mut() = Some(last.clone());
             *self.0.anchor.borrow_mut() = Some(last.clone());
         }
         *self.0.selected.borrow_mut() = picked;
-        self.paint();
+        match opened {
+            true => self.show_rows(true),
+            false => self.paint(),
+        }
         self.reveal_active();
     }
 
@@ -824,26 +1123,28 @@ impl Tree {
         self.0.handler.emit(&actual);
     }
 
-    /// Remembers the expansion state and redraws (no notification). Expanding also
-    /// expands the ancestors.
+    /// Remembers the expansion state and shows the rows for it (no notification).
+    /// Expanding also expands the ancestors.
     fn write_expanded(&self, path: &[usize], expanded: bool) {
+        if self.mark_expanded(path, expanded) {
+            self.show_rows(true);
+        }
+    }
+
+    /// Remembers the expansion state. Returns whether anything changed.
+    fn mark_expanded(&self, path: &[usize], expanded: bool) -> bool {
         if TreeItem::at(&self.0.items.borrow(), path).is_none_or(|item| item.is_leaf()) {
-            return;
+            return false;
         }
-        {
-            let mut set = self.0.expanded.borrow_mut();
-            match expanded {
-                true => {
-                    for depth in 1..=path.len() {
-                        set.insert(path[..depth].to_vec());
-                    }
-                }
-                false => {
-                    set.remove(path);
-                }
+        let mut set = self.0.expanded.borrow_mut();
+        match expanded {
+            true => {
+                let before = set.len();
+                set.extend((1..=path.len()).map(|depth| path[..depth].to_vec()));
+                set.len() != before
             }
+            false => set.remove(path),
         }
-        self.paint();
     }
 
     /// Changes the expansion state and notifies once.
@@ -867,7 +1168,7 @@ impl Tree {
             });
         }
         drop(set);
-        self.paint();
+        self.show_rows(true);
     }
 
     // --------------------------------------------------------- 操作の受け口
@@ -903,13 +1204,12 @@ impl Tree {
     /// The visible items from `a` to `b`, both included. If `a` is hidden now (its
     /// branch was collapsed), only `b`.
     fn range(&self, a: &[usize], b: &[usize]) -> Vec<Vec<usize>> {
-        let rows = self.visible_paths();
-        let at = |path: &[usize]| rows.iter().position(|row| row == path);
-        let Some(end) = at(b) else {
+        let shown = self.shown();
+        let Some(end) = shown.index_of(b) else {
             return vec![b.to_vec()];
         };
-        let start = at(a).unwrap_or(end);
-        rows[start.min(end)..=start.max(end)].to_vec()
+        let start = shown.index_of(a).unwrap_or(end);
+        shown.slice(start.min(end)..start.max(end) + 1).to_vec()
     }
 
     /// Key operations. Returns `true` if handled (preventing the browser's default
@@ -918,7 +1218,8 @@ impl Tree {
     /// Following WAI-ARIA's Tree View pattern, ↑↓ move between rows, → expands / moves
     /// to the child, and ← collapses / moves to the parent.
     fn on_key(&self, event: &KeyboardEvent) -> bool {
-        let rows = self.visible_paths();
+        let shown = self.shown();
+        let rows = shown.paths();
         if rows.is_empty() {
             return false;
         }
@@ -928,10 +1229,8 @@ impl Tree {
             .borrow()
             .clone()
             .or_else(|| self.selected())
-            .filter(|path| rows.contains(path));
-        let at = current
-            .as_ref()
-            .and_then(|path| rows.iter().position(|row| row == path));
+            .filter(|path| shown.index_of(path).is_some());
+        let at = current.as_ref().and_then(|path| shown.index_of(path));
 
         // 右から左では、開く・子へ進むのが左、閉じる・親へ戻るのが右になる。
         let key = match (event.key().as_str(), crate::is_rtl()) {
@@ -1045,31 +1344,68 @@ impl Tree {
         }
     }
 
-    /// Returns the paths of the currently visible items, from the top.
-    fn visible_paths(&self) -> Vec<Vec<usize>> {
-        let expanded = self.0.expanded.borrow();
-        TreeItem::visible(&self.0.items.borrow(), |path| expanded.contains(path))
-    }
-
     /// Brings the item the keyboard points at into the scroll area.
     fn reveal_active(&self) {
         let Some(active) = self.0.active.borrow().clone() else {
             return;
         };
-        let _ = self
-            .0
-            .root
-            .set_attribute("aria-activedescendant", &self.item_id(&active));
         self.reveal_path(&active);
+        self.sync_active_descendant();
     }
 
-    /// Brings the item at `path` into the scroll area.
+    /// Points `aria-activedescendant` at the item the keyboard is on, if its row is
+    /// built. The attribute must name an element in the document, so it is removed while
+    /// there is none; `active` stays, and the attribute returns with the row.
+    fn sync_active_descendant(&self) {
+        let active = self.0.active.borrow();
+        let built = active.as_ref().filter(|path| self.is_built(path));
+        let _ = match built {
+            Some(path) => self
+                .0
+                .root
+                .set_attribute("aria-activedescendant", &self.item_id(path)),
+            None => self.0.root.remove_attribute("aria-activedescendant"),
+        };
+    }
+
+    /// Whether the item at `path` has a row in the document now.
+    fn is_built(&self, path: &[usize]) -> bool {
+        self.0
+            .nodes
+            .borrow()
+            .binary_search_by(|node| node.path.as_slice().cmp(path))
+            .is_ok()
+    }
+
+    /// Brings the item at `path` into the scroll area, building the rows around it.
+    /// Hidden items are left alone.
     fn reveal_path(&self, path: &[usize]) {
-        let nodes = self.0.nodes.borrow();
-        let Some(node) = nodes.iter().find(|node| node.path == path) else {
+        let Some(index) = self.0.shown.borrow().index_of(path) else {
             return;
         };
-        let row: HtmlElement = node.row.clone().unchecked_into();
-        crate::list::reveal_within(&self.0.root, &row);
+        let root = &self.0.root;
+        if root.offset_height() <= 0 {
+            // 隠れていると位置を動かせない。大きさが決まったら送る。
+            *self.0.pending_reveal.borrow_mut() = Some(path.to_vec());
+            return;
+        }
+        if self.0.window.get().is_complete() {
+            // すべての行があるなら、高さのそろわない行でも実際の位置へ送れる。
+            if let Some(node) = self.0.nodes.borrow().get(index) {
+                reveal_within(root, &node.row);
+            }
+            return;
+        }
+        // 絞っている間は、まだ無い行へ送れるように位置を行の高さから求める。
+        self.settle_row_height();
+        let height = self.0.row_height.get();
+        if height <= 0.0 {
+            *self.0.pending_reveal.borrow_mut() = Some(path.to_vec());
+            return;
+        }
+        let top = index as f64 * height;
+        reveal_range(root, top, top + height);
+        // スクロールの通知を待たずに、指した行を組み立てておく。
+        self.update_window();
     }
 }
