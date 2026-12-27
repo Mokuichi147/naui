@@ -1065,7 +1065,7 @@ fn main() {
             tree_builder_can_replace_the_items,
         ),
         (
-            "リストとツリーをスクロールバーで遠くへ送っても、外側のスクロールは動かない",
+            "リスト・表・ツリーをスクロールバーで遠くへ送っても、外側のスクロールは動かない",
             scrolling_past_the_focused_row_leaves_the_page_alone,
         ),
         (
@@ -10932,14 +10932,23 @@ fn scrolling_past_the_focused_row_leaves_the_page_alone(ui: &Ui) -> Result<()> {
     ));
     let tree = ui.tree()?;
     tree.set_items(&wide_tree());
+    let table = ui.table()?;
+    table.set_columns(&TableColumn::list(["名前"]));
+    table.set_rows(
+        &(0..1_000)
+            .map(|index| TableRow::new([format!("行 {index}")]))
+            .collect::<Vec<_>>(),
+    );
     let size = Sizing::new()
         .width(Length::Fill)
         .height(Length::Fixed(160.0));
     list.set_sizing(size);
     tree.set_sizing(size);
-    let targets: [(&str, &dyn Widget, gtk::ListBox); 2] = [
+    table.set_sizing(size);
+    let targets: [(&str, &dyn Widget, gtk::ListBox); 3] = [
         ("List", &list, list_box_of(&list)),
         ("Tree", &tree, tree_box_of(&tree)),
+        ("Table", &table, table.native_list_box()),
     ];
     for (what, widget, native) in targets {
         let page = ui.stack(Orientation::Vertical)?;
