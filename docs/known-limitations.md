@@ -672,7 +672,9 @@ that shape are covered in
   select a branch's descendants). Its rows look like `List` rows, the chevron is a
   borderless button with `TreeViewItem`'s glyphs, and ← / → expand and collapse as
   in `TreeView`. Assistive technology is told each row's level and its position
-  among its siblings, but not whether a branch is expanded.
+  among its siblings, but not whether a branch is expanded. Collapsing the branch that
+  holds the focused row moves the focus to the branch; with single selection, `TreeView`
+  moves it to the row after the branch.
 - `Video` / `Audio` show no standard playback bar. This avoids crashes in some
   Windows App SDK environments (for the same reason, `Tabs` does not use
   `TabView`).

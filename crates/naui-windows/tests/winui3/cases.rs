@@ -914,6 +914,10 @@ const CASES: &[Case] = &[
         "ツリーの行を組み立てる関数の中から、選択・開閉・差し替えができる",
         tree_builder_can_touch_the_tree,
     ),
+    (
+        "選んだ行にポインターがあるまま枝を閉じて開いても落ちない",
+        tree_selected_row_under_the_pointer_survives_collapsing,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -10253,6 +10257,176 @@ fn tree_makes_the_inside_of_a_branch_the_user_opens(ui: &Ui) -> Result<()> {
         assert_eq!(inside(), 2);
     }));
     window.close();
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+    Ok(())
+}
+
+/// A selected row under the pointer survives its branch being collapsed and expanded
+/// again. Putting the same `ListViewItem` back in the `ListView` while it is selected
+/// crashes WinUI as soon as the pointer comes onto it, which ends the whole test run, so
+/// this needs a real pointer. Also checks that the keyboard focus goes to the collapsed
+/// branch, and that the row keeps its content (text or widget).
+///
+/// It passes without checking when the window cannot come to the front.
+fn tree_selected_row_under_the_pointer_survives_collapsing(ui: &Ui) -> Result<()> {
+    use naui_core::{SelectionMode, TreeItem};
+    use naui_windows::TreeRow;
+    use naui_winui3::Microsoft::UI::Xaml::FocusState;
+    use windows::Foundation::Point as XamlPoint;
+    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, GetWindowThreadProcessId, SetCursorPos, WindowFromPoint,
+    };
+
+    /// Moves the pointer onto the row with real input. `None`, without moving it, if the
+    /// row is not on top there.
+    fn point_at(hwnd: HWND, row: &ListViewItem) -> Option<()> {
+        let at = row
+            .TransformToVisual(None)
+            .and_then(|to| {
+                to.TransformPoint(XamlPoint {
+                    X: 120.0,
+                    Y: row.ActualHeight()? as f32 / 2.0,
+                })
+            })
+            .expect("行の位置");
+        // SAFETY: HWND は window が閉じるまで有効で、UI スレッドから読んでいる。
+        let scale = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
+        let mut point = POINT {
+            x: (at.X * scale) as i32,
+            y: (at.Y * scale) as i32,
+        };
+        // SAFETY: `point` はこの関数の中で生きている。
+        let _ = unsafe { ClientToScreen(hwnd, &mut point) };
+        let mut owner = 0;
+        // SAFETY: `owner` はこの関数の中で生きている。
+        unsafe { GetWindowThreadProcessId(WindowFromPoint(point), Some(&mut owner)) };
+        if !foreground_is_ours() || owner != std::process::id() {
+            println!("     (行がテストのウィンドウの上に無いので、入力を送らずに通す)");
+            return None;
+        }
+        send_input(mouse_move_to(point));
+        pump_until(Duration::from_millis(150), || false);
+        Some(())
+    }
+
+    let mut pointer = POINT::default();
+    // SAFETY: `pointer` はこの関数の中で生きている。
+    let _ = unsafe { GetCursorPos(&mut pointer) };
+    let mut outcome = Ok(());
+    for widgets in [false, true] {
+        let window = ui.window("選んだ行を隠して戻す", 320.0, 320.0)?;
+        let tree = ui.tree()?;
+        tree.set_sizing(Sizing::fill());
+        tree.set_selection_mode(SelectionMode::Multiple);
+        let label = ui.label("lib.rs")?;
+        if widgets {
+            tree.set_rows(&[
+                TreeRow::new(&ui.label("src")?)
+                    .expanded(true)
+                    .children([TreeRow::new(&ui.label("main.rs")?), TreeRow::new(&label)]),
+                TreeRow::new(&ui.label("docs")?),
+                TreeRow::new(&ui.label("guide")?),
+                TreeRow::new(&ui.label("target")?),
+            ]);
+        } else {
+            tree.set_items(&[
+                TreeItem::new("src")
+                    .expanded(true)
+                    .children(TreeItem::list(["main.rs", "lib.rs"])),
+                TreeItem::new("docs"),
+                TreeItem::new("guide"),
+                TreeItem::new("target"),
+            ]);
+        }
+        window.set_child(&tree);
+        let list = tree.native_list_view().expect("複数選択の ListView");
+        // 行は 0 src, 1 main.rs, 2 lib.rs, 3 docs, 4 guide, 5 target。閉じても 2 行目の
+        // 場所には別の行 (guide) が来る。
+        let row = |index: u32| {
+            list.Items()
+                .and_then(|items| items.GetAt(index))
+                .and_then(|item| item.cast::<ListViewItem>())
+                .expect("行")
+        };
+        outcome = catch_unwind(AssertUnwindSafe(|| {
+            window.show();
+            let laid_out = || row(3).ActualHeight().unwrap_or(0.0) > 0.0;
+            pump_until(SCROLL_LAYOUT_TIMEOUT, laid_out);
+            if !laid_out() {
+                println!("     (行が画面に載らない環境なので、確かめずに通す)");
+                return;
+            }
+            let Some(hwnd) = bring_to_front(&window) else {
+                return;
+            };
+            // 前面に出した直後のクリックは落ちることがあるので、届くまで試す。
+            for _ in 0..3 {
+                if point_at(hwnd, &row(2)).is_none() {
+                    return;
+                }
+                send_input(mouse_input(MOUSEEVENTF_LEFTDOWN, 0));
+                send_input(mouse_input(MOUSEEVENTF_LEFTUP, 0));
+                pump_until(Duration::from_secs(1), || !tree.selection().is_empty());
+                if !tree.selection().is_empty() {
+                    break;
+                }
+            }
+            if tree.selection().is_empty() {
+                println!("     (クリックが届かない環境なので、確かめずに通す)");
+                return;
+            }
+            assert_eq!(tree.selection(), vec![vec![0, 1]]);
+            // 選択の目印が出きるまで待つ。
+            pump_until(Duration::from_millis(500), || false);
+            let focused = |index| row(index).FocusState() != Ok(FocusState::Unfocused);
+            assert!(focused(2), "押した行にフォーカスが移る");
+
+            for round in 0..3 {
+                tree.collapse(&[0]);
+                pump_until(Duration::from_millis(300), || false);
+                assert!(focused(0), "閉じた枝の行にフォーカスが残る ({round} 回目)");
+                if point_at(hwnd, &row(1)).is_none() || point_at(hwnd, &row(2)).is_none() {
+                    return;
+                }
+                tree.expand(&[0]);
+                pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+                    row(2).ActualHeight().unwrap_or(0.0) > 0.0
+                });
+                assert!(row(2).IsSelected().unwrap_or(false), "選ばれて戻る");
+                // 直す前は、ここで戻した行へポインターが乗ると異常終了した。
+                if point_at(hwnd, &row(3)).is_none() || point_at(hwnd, &row(2)).is_none() {
+                    return;
+                }
+                assert_eq!(tree.selection(), vec![vec![0, 1]]);
+                let name =
+                    naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties::GetName(
+                        &row(2),
+                    );
+                assert_eq!(name.expect("名前").to_string(), "lib.rs", "中身も戻る");
+                if widgets {
+                    let shown = label.native_element().cast::<FrameworkElement>();
+                    let shown = shown.expect("FrameworkElement");
+                    assert!(shown.IsLoaded().unwrap_or(false), "ウィジェットが行に戻る");
+                    assert!(shown.ActualHeight().unwrap_or(0.0) > 0.0);
+                }
+                // 次の回も、押した行にフォーカスがあるところから始める。
+                let _ = row(2).Focus(FocusState::Pointer);
+                pump_until(Duration::from_millis(100), || false);
+            }
+        }));
+        window.close();
+        if outcome.is_err() {
+            break;
+        }
+    }
+    // SAFETY: 引数は値だけ。
+    let _ = unsafe { SetCursorPos(pointer.x, pointer.y) };
     if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);
     }

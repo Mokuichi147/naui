@@ -20,7 +20,8 @@
 //! back), so the `ListView` holds only the visible rows. Selected items inside a
 //! collapsed branch are kept by naui and written back when they come back, following
 //! the same rule as rows outside the window of a long `List`
-//! ([`keeps_hidden_selection`]).
+//! ([`keeps_hidden_selection`]). A selected row comes back in a new `ListViewItem`
+//! (`Tree::renew_selected_rows`).
 //!
 //! With many items, a row's content is there only while it is on screen, as in the
 //! `TreeView` ([`super`]). The `ListViewItem` itself stays, because the `ListView` keeps
@@ -39,6 +40,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
 };
 use naui_winui3::Microsoft::UI::Xaml::Input::KeyEventHandler;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
+use naui_winui3::Microsoft::UI::Xaml::Media::VisualTreeHelper;
 use naui_winui3::Microsoft::UI::Xaml::{
     FlowDirection, FocusState, FrameworkElement, HorizontalAlignment, RoutedEventHandler,
     Thickness, UIElement,
@@ -298,16 +300,27 @@ impl Tree {
         selectable: bool,
         siblings: usize,
     ) -> Result<ListViewItem> {
+        let native = self.new_multi_item(path, selectable, siblings)?;
+        let content = self.row_content(path, item, selectable)?;
+        native
+            .SetContent(&content)
+            .map_err(|e| to_error("set the tree row content", e))?;
+        Ok(native)
+    }
+
+    /// Creates the `ListViewItem` of one row, without its content.
+    fn new_multi_item(
+        &self,
+        path: &[usize],
+        selectable: bool,
+        siblings: usize,
+    ) -> Result<ListViewItem> {
         let native = new_row_item()?;
         let _ = native.SetHorizontalContentAlignment(HorizontalAlignment::Stretch);
         // 行の余白は `List` と同じ。選べない行は余白を行の中身へ移し、字下げも含めて
         // 行の全体で押下を受け止める (`List` の選べない行と同じ形)。字下げは内側の
         // 余白で付けるので、どちらでも中身の左が段の分だけ下がる。
         let _ = native.SetPadding(item_padding(selectable));
-        let content = self.row_content(path, item, selectable)?;
-        native
-            .SetContent(&content)
-            .map_err(|e| to_error("set the tree row content", e))?;
 
         // 支援技術には、木の中の深さと兄弟の中の位置を伝える。
         let _ = AutomationProperties::SetLevel(&native, path.len() as i32);
@@ -501,6 +514,84 @@ impl Tree {
         item.Focus(FocusState::Keyboard).unwrap_or(false)
     }
 
+    /// Gives the selected rows about to come back to the `ListView` a new `ListViewItem`
+    /// with the same content.
+    ///
+    /// A `ListViewItem` taken out of its `ListView` while selected loses its selection
+    /// indicator (the bar at its left). Put back still selected, WinUI does not make the
+    /// indicator again, since the selected state has not changed, and the next time the
+    /// pointer comes onto the row it writes the indicator's color without checking that
+    /// it is there: the app crashes (Windows App SDK 2.7.2, `Microsoft.UI.Xaml.dll`
+    /// 3.3.0.0). A row that has not been on screen yet has no such state and stays.
+    fn renew_selected_rows(&self, wanted: &VisibleItems) {
+        let stale: Vec<(Vec<usize>, ListViewItem)> = {
+            let multi = self.0.multi.borrow();
+            let Some(multi) = multi.as_ref() else {
+                return;
+            };
+            let selected = self.0.selected.borrow();
+            selected
+                .iter()
+                .filter(|path| {
+                    wanted.index_of(path).is_some() && multi.shown.index_of(path).is_none()
+                })
+                .filter_map(|path| Some((path.clone(), multi.rows.get(path)?.clone())))
+                // 画面に出たことがあれば、テンプレートから作った子を持っている。
+                .filter(|(_, row)| VisualTreeHelper::GetChildrenCount(row).unwrap_or(0) > 0)
+                .collect()
+        };
+        let items = self.items();
+        for (path, old) in stale {
+            let siblings = match TreeItem::at(&items, &path[..path.len() - 1]) {
+                Some(parent) => parent.children.len(),
+                None => items.len(),
+            };
+            let selectable = TreeItem::selectable(&items, &path);
+            let renewed = self
+                .new_multi_item(&path, selectable, siblings)
+                .and_then(|row| {
+                    // 要素は親を 1 つしか持てないので、前の行から外してから渡す。
+                    old.Content()
+                        .and_then(|content| {
+                            old.SetContent(None::<&IInspectable>)?;
+                            row.SetContent(&content)
+                        })
+                        .map_err(|e| to_error("move the tree row content", e))?;
+                    Ok(row)
+                });
+            match renewed {
+                Ok(row) => {
+                    if let Some(multi) = self.0.multi.borrow_mut().as_mut() {
+                        multi.rows.insert(path, row);
+                    }
+                }
+                Err(error) => eprintln!("naui-windows: failed to renew a tree row: {error}"),
+            }
+        }
+    }
+
+    /// Where the keyboard focus goes if it is on a row about to be taken out: the nearest
+    /// ancestor that stays, that is, the branch being collapsed. Left alone, the `ListView`
+    /// gives it to the row that moves up into the same place, the one after the branch.
+    fn focus_after_hiding(&self, wanted: &VisibleItems) -> Option<(ListViewItem, FocusState)> {
+        let multi = self.0.multi.borrow();
+        let multi = multi.as_ref()?;
+        let hidden = multi.shown.paths().iter();
+        hidden
+            .filter(|path| wanted.index_of(path).is_none())
+            .find_map(|path| {
+                let state = multi.rows.get(path)?.FocusState().ok()?;
+                (state != FocusState::Unfocused).then_some((path, state))
+            })
+            .and_then(|(path, state)| {
+                let branch = (1..path.len())
+                    .rev()
+                    .map(|depth| &path[..depth])
+                    .find(|ancestor| wanted.index_of(ancestor).is_some())?;
+                Some((multi.rows.get(branch)?.clone(), state))
+            })
+    }
+
     /// Makes the `ListView` hold exactly the visible rows, adding and removing only
     /// those that changed (so the scroll position stays), updates the chevrons and
     /// writes the selection back.
@@ -517,6 +608,8 @@ impl Tree {
             // 作れなかった行は抜かして、残りを出す。
             Err(error) => eprintln!("naui-windows: failed to build a tree row: {error}"),
         }
+        self.renew_selected_rows(&wanted);
+        let focus = self.focus_after_hiding(&wanted);
         {
             let multi = self.0.multi.borrow();
             let Some(multi) = multi.as_ref() else {
@@ -573,6 +666,10 @@ impl Tree {
         }
         if let Some(multi) = self.0.multi.borrow_mut().as_mut() {
             multi.shown = wanted;
+        }
+        // `ListView` は行を抜いたときに自分でフォーカスを移すので、そのあとに移す。
+        if let Some((row, state)) = focus {
+            let _ = row.Focus(state);
         }
         self.multi_write_selection();
     }
