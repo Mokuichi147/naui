@@ -267,7 +267,9 @@ that shape are covered in
     are more than 200, as in `List`; a taller row appearing later moves the scroll
     position. Elsewhere a row's height is estimated until it is built, so the scroll
     bar can move a little.
-  - A control inside a row loses the keyboard focus when its row leaves the screen.
+  - A control inside a row loses the keyboard focus when its row leaves the screen,
+    except on Windows. There the control keeps the focus and still receives keys: Space
+    toggles a focused checkbox that has been scrolled off the screen.
   - If `build` returns an error, that row stays empty.
   - On Windows, expanding a branch creates a small object for each item directly inside
     it (a `TreeViewNode` with an empty slot, or a `ListViewItem` with multiple
