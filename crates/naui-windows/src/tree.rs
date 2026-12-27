@@ -1491,6 +1491,13 @@ impl Tree {
             self.multi_sync();
             return;
         }
+        // 開いた行が増えるほど、WinUI は節を足すたびに並びを長く探す。中の節を先に
+        // 全部作ってから開く。
+        if expanded {
+            for path in &branches {
+                self.realize(path);
+            }
+        }
         // `walk` は親が先なので、開くときも祖先から順に届く。
         for path in &branches {
             match expanded {
