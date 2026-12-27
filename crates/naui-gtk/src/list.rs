@@ -967,7 +967,7 @@ impl List {
                 false => self.first_visible_row().saturating_sub(window.start),
             };
             if let Some(row) = self.0.native.row_at_index(offset as i32) {
-                self.grab_focus_in_place(&row);
+                grab_focus_in_place(&row);
             }
         }
     }
@@ -992,13 +992,6 @@ impl List {
             .filter(|row| row.parent().as_ref() == Some(self.0.native.upcast_ref()))?;
         let offset = usize::try_from(row.index()).ok()?;
         Some(self.0.built_start.get() + offset)
-    }
-
-    /// Moves the focus to a row just built, without scrolling.
-    fn grab_focus_in_place(&self, row: &gtk::ListBoxRow) {
-        self.without_scroll_to_focus(|| {
-            row.grab_focus();
-        });
     }
 
     /// Runs `f`, which moves the focus to a row that may have just been built.
@@ -1307,6 +1300,26 @@ impl List {
             false => SelectionGesture::Plain,
         };
         merge_hidden_selection(window, &previous, picked, gesture)
+    }
+}
+
+/// Moves the focus to a row just built, without scrolling.
+///
+/// The row has no position yet, and every `GtkViewport` around it would scroll to where it
+/// believes the row is (`scroll-to-focus`): the list's own one to the top of the list, and
+/// those of the scroll views the list is in to somewhere else on the page.
+pub(crate) fn grab_focus_in_place(row: &gtk::ListBoxRow) {
+    let viewports: Vec<gtk::Viewport> =
+        std::iter::successors(row.parent(), |widget| widget.parent())
+            .filter_map(|widget| widget.downcast().ok())
+            .filter(|viewport: &gtk::Viewport| viewport.is_scroll_to_focus())
+            .collect();
+    for viewport in &viewports {
+        viewport.set_scroll_to_focus(false);
+    }
+    row.grab_focus();
+    for viewport in &viewports {
+        viewport.set_scroll_to_focus(true);
     }
 }
 

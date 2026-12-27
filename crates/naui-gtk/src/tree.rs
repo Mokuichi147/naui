@@ -789,7 +789,7 @@ impl Tree {
             .unwrap_or_else(|| self.first_visible_row());
         let row = self.native_row(index);
         if let Some(row) = row {
-            self.grab_focus_in_place(&row);
+            crate::list::grab_focus_in_place(&row);
         }
     }
 
@@ -1160,13 +1160,6 @@ impl Tree {
         }
         let top = self.0.scroller.vadjustment().value();
         ((top / height).ceil() as usize).clamp(window.start, window.end - 1)
-    }
-
-    /// Moves the focus to a row just built, without scrolling.
-    fn grab_focus_in_place(&self, row: &gtk::ListBoxRow) {
-        self.without_scroll_to_focus(|| {
-            row.grab_focus();
-        });
     }
 
     /// Runs `f`, which moves the focus to a row that may have just been built.

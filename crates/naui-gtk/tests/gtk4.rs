@@ -1065,6 +1065,10 @@ fn main() {
             tree_builder_can_replace_the_items,
         ),
         (
+            "リストとツリーをスクロールバーで遠くへ送っても、外側のスクロールは動かない",
+            scrolling_past_the_focused_row_leaves_the_page_alone,
+        ),
+        (
             "ポップオーバーがウィジェットに付いて中身を出し、閉じても通知しない",
             popover_shows_its_content_beside_the_widget,
         ),
@@ -10916,6 +10920,73 @@ fn tree_builder_can_replace_the_items(ui: &Ui) -> Result<()> {
     });
     assert_eq!(tree.len(), 1);
     assert_eq!(tree_labels(&tree), ["新しい項目"]);
+    Ok(())
+}
+
+/// Scrolling far enough for the focused row to go away moves the focus to a new row. That
+/// row has no position yet, so a scroll view around the list must not scroll to it.
+fn scrolling_past_the_focused_row_leaves_the_page_alone(ui: &Ui) -> Result<()> {
+    let list = ui.list()?;
+    list.set_items(&ListItem::list(
+        (0..1_000).map(|index| format!("行 {index}")),
+    ));
+    let tree = ui.tree()?;
+    tree.set_items(&wide_tree());
+    let size = Sizing::new()
+        .width(Length::Fill)
+        .height(Length::Fixed(160.0));
+    list.set_sizing(size);
+    tree.set_sizing(size);
+    let targets: [(&str, &dyn Widget, gtk::ListBox); 2] = [
+        ("List", &list, list_box_of(&list)),
+        ("Tree", &tree, tree_box_of(&tree)),
+    ];
+    for (what, widget, native) in targets {
+        let page = ui.stack(Orientation::Vertical)?;
+        let above = ui.label("上")?;
+        above.set_sizing(Sizing::new().height(Length::Fixed(300.0)));
+        let below = ui.label("下")?;
+        below.set_sizing(Sizing::new().height(Length::Fixed(600.0)));
+        page.append(&above);
+        page.append(widget);
+        page.append(&below);
+        let scroll = ui.scroll()?;
+        scroll.set_child(&page);
+        scroll.set_sizing(Sizing::fill());
+        let window = ui.window(what, 300.0, 300.0)?;
+        window.set_child(&scroll);
+        window.show();
+        settle(&scroll);
+
+        assert!(native.row_at_index(1).expect("行").grab_focus());
+        scroll.scroll_to(0.0, 250.0);
+        settle(&scroll);
+        let before = scroll.metrics().y;
+        assert!(before > 200.0, "{what}: ページを送ってから始めること");
+
+        let inner = native
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .expect("GtkScrolledWindow")
+            .vadjustment();
+        // つまみを引いたときのように、フレームごとに続けて送る。
+        for step in 1..=20 {
+            let to = f64::from(step) * 900.0;
+            inner.set_value(to);
+            tick(&native);
+            assert_eq!(scroll.metrics().y, before, "{what}: ページの位置 ({to})");
+            assert_eq!(inner.value(), to, "{what}: 行の位置");
+        }
+        let focus = native
+            .root()
+            .and_then(|root| root.focus())
+            .expect("フォーカス");
+        assert!(
+            focus.is_ancestor(&native),
+            "{what}: フォーカスは中に残ること"
+        );
+        window.close();
+    }
     Ok(())
 }
 
