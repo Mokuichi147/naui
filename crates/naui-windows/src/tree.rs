@@ -82,8 +82,8 @@ use windows_core::{IInspectable, Interface, HSTRING};
 
 use crate::layout::ListScrollTarget;
 use crate::list::{
-    hold_unselectable_press, item_content, name_tree_view_row_on_load, pressed_on_control,
-    transparent_grid, SelectionHandler,
+    hold_unselectable_press, item_content, name_tree_view_row_on_load,
+    pass_tree_view_row_drags_on_load, pressed_on_control, transparent_grid, SelectionHandler,
 };
 use crate::to_error;
 use crate::ui_thread::{HandlerCell, UiThreadCell};
@@ -1216,6 +1216,7 @@ impl Tree {
         };
         // 行の `TreeViewItem` は WinUI が作って使い回すので、中身が載るたびに名前を付ける。
         name_tree_view_row_on_load(&content);
+        pass_tree_view_row_drags_on_load(&content);
         Ok(content)
     }
 

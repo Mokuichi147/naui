@@ -15,9 +15,7 @@
 //! the rows, scrolling near the edges and expanding branches are done here. The line is
 //! an element of the window's root rather than of the list, so nothing the app or WinUI
 //! holds in the list changes. A timer runs while the drag is over a list or a tree,
-//! because the pointer may rest without any event. WinUI also raises `DragOver` only for
-//! some of the moves, often not for the last one, while a drop lands where the pointer
-//! is: the timer moves the line there too, so that it shows where the drop goes.
+//! because the pointer may rest without any event.
 //!
 //! What a drop does runs after the event is over: `ListViewBase` is still in the middle
 //! of its drag there, and the app may replace the very rows it drags.
@@ -171,8 +169,6 @@ struct Hover {
     timer: Option<DispatcherQueueTimer>,
     /// When the last `DragOver` came.
     told: Instant,
-    /// Where the pointer was when the mark was last placed.
-    place: Point,
 }
 
 type DataDrop = DropSlot<()>;
@@ -358,22 +354,10 @@ pub(crate) fn over(root: &UIElement, hwnd: HWND) -> bool {
         leave();
         return false;
     };
-    let taken = look(&at, hwnd);
-    HOVER.with_borrow_mut(|hover| {
-        if let Some(hover) = hover {
-            hover.told = Instant::now();
-        }
-    });
-    taken
-}
-
-/// Shows where the drag of rows would land at `at`. Returns whether it can be dropped
-/// there.
-fn look(at: &At, hwnd: HWND) -> bool {
-    let (hovered, taker) = find(at);
+    let (hovered, taker) = find(&at);
     match hovered {
         Some(target) => {
-            hover(target, at, hwnd);
+            hover(target, root, hwnd);
             // 断った場所や、外側のウィジェットが受けるときは、行の間に印を出さない。
             let mark = match &taker {
                 Some(Taker::Rows(landing)) => landing.mark.as_ref(),
@@ -448,10 +432,10 @@ fn after_event(f: impl FnOnce() + 'static) {
 // ---------------------------------------------------------- 上にいる間の世話
 
 /// The drag is over the rows of `target`.
-fn hover(target: Rc<dyn RowTarget>, at: &At, hwnd: HWND) {
+fn hover(target: Rc<dyn RowTarget>, root: &UIElement, hwnd: HWND) {
     let stays = HOVER.with_borrow_mut(|hover| match hover {
         Some(hover) if Rc::ptr_eq(&hover.target, &target) => {
-            hover.place = at.point;
+            hover.told = Instant::now();
             true
         }
         _ => false,
@@ -463,12 +447,11 @@ fn hover(target: Rc<dyn RowTarget>, at: &At, hwnd: HWND) {
     let timer = start_timer();
     HOVER.set(Some(Hover {
         target,
-        root: at.root.clone(),
+        root: root.clone(),
         hwnd,
         mark: None,
         timer,
         told: Instant::now(),
-        place: at.point,
     }));
 }
 
@@ -507,8 +490,7 @@ fn start_timer() -> Option<DispatcherQueueTimer> {
     Some(timer)
 }
 
-/// Looks after the rows under a drag that may be resting, or that has moved without a
-/// `DragOver`.
+/// Looks after the rows under a drag that may be resting.
 fn tick() {
     let state = HOVER.with_borrow(|hover| {
         let hover = hover.as_ref()?;
@@ -517,10 +499,9 @@ fn tick() {
             hover.root.clone(),
             hover.hwnd,
             hover.told.elapsed(),
-            hover.place,
         ))
     });
-    let Some((target, root, hwnd, silence, place)) = state else {
+    let Some((target, root, hwnd, silence)) = state else {
         return;
     };
     let at = At::new(&root, hwnd).filter(|at| {
@@ -534,8 +515,9 @@ fn tick() {
         leave();
         return;
     };
-    if target.rest(&at, TICK) || at.point != place {
-        look(&at, hwnd);
+    if target.rest(&at, TICK) {
+        let landing = target.landing(&at);
+        show_mark(landing.as_ref().and_then(|landing| landing.mark.as_ref()));
     }
 }
 

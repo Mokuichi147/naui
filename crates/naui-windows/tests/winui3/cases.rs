@@ -9086,7 +9086,7 @@ fn tree_drag_items_moves_items_and_their_state(ui: &Ui) -> Result<()> {
     );
 
     tree.set_reorder_filter(|moved| moved.to.parent != [1]);
-    let into_empty = TreePosition::new([1], 0);
+    let into_empty = TreePosition::new([1], 1);
     tree.drag_items(&[vec![0, 0]], &into_empty);
     assert_eq!(moves.borrow().len(), 1, "アプリが断った移動はしない");
     tree.move_items(&TreeMove::new([[0, 0]], into_empty));
@@ -9189,9 +9189,9 @@ fn rows_with_data_by_a_real_drag(ui: &Ui) -> Result<()> {
     })
 }
 
-/// Dragging an item of a `Tree`: the mark is where the drop will land also when WinUI
-/// raises no `DragOver` for the last move, and the space between two rows belongs to
-/// them, not to the end of the tree.
+/// Dragging an item of a `Tree`: the mark follows the pointer to the middle of a
+/// row, a drop there arrives, and the space between two rows belongs to them, not to the
+/// end of the tree.
 fn tree_items_by_a_real_drag(ui: &Ui) -> Result<()> {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTUP;
@@ -9287,14 +9287,14 @@ fn drag_tree_items(
         move |moved| moves.borrow_mut().push(moved.clone())
     });
 
-    // 項目 0 をつかみ、行 3 の上端の近くまで運ぶ。そこで印が出るまで待つ。
-    let grab = || {
-        let (top, height) = tree_row_span(tree, 0)?;
+    // 項目 `item` をつかみ、行 `to` の上端の近くまで運ぶ。そこで印が出るまで待つ。
+    let grab = |item, to| {
+        let (top, height) = tree_row_span(tree, item)?;
         let from = tree_screen_point(hwnd, top + height / 2.0)?;
         send_input(mouse_move_to(from));
         pump_until(Duration::from_millis(150), || false);
         send_input(mouse_input(MOUSEEVENTF_LEFTDOWN, 0));
-        let to = tree_screen_point(hwnd, tree_row_span(tree, 3)?.0 + 4.0)?;
+        let to = tree_screen_point(hwnd, tree_row_span(tree, to)?.0 + 4.0)?;
         const STEPS: i32 = 16;
         for step in 1..=STEPS {
             send_input(mouse_move_to(POINT {
@@ -9302,7 +9302,7 @@ fn drag_tree_items(
                 y: from.y + (to.y - from.y) * step / STEPS,
             }));
         }
-        // `DragOver` は動きの一部にしか来ないので、1 画素ずつ揺らして誘う。
+        // 止まっている間は `DragOver` が来ないので、1 画素ずつ揺らす。
         let mut nudge = 0;
         pump_until(Duration::from_secs(3), || {
             nudge ^= 1;
@@ -9320,7 +9320,7 @@ fn drag_tree_items(
         pump_until(Duration::from_millis(500), || false);
     };
 
-    grab()?;
+    grab(0, 3)?;
     if started.get() == 0 || drop_mark_span(tree).is_none() {
         println!("     (ドラッグが始まらない環境なので、確かめずに通す)");
         return None;
@@ -9339,13 +9339,22 @@ fn drag_tree_items(
     assert_eq!(*moves.borrow(), [into]);
 
     // 行と行のすき間 (行 2 の下端) は、その間を指す。木の終わりではない。
-    grab()?;
+    grab(0, 3)?;
     let (top, _) = tree_row_span(tree, 3)?;
     send_input(mouse_move_to(tree_screen_point(hwnd, top)?));
     pump_until(Duration::from_millis(200), || false);
     release(2);
     let between = TreeMove::new([[0]], TreePosition::new([], 3));
     assert_eq!(moves.borrow().last(), Some(&between));
+
+    // 下から運んできて、行の真ん中で離す。行 1 は、いまは子が 1 つある項目 3。
+    grab(4, 1)?;
+    let (top, height) = tree_row_span(tree, 1)?;
+    send_input(mouse_move_to(tree_screen_point(hwnd, top + height / 2.0)?));
+    pump_until(Duration::from_millis(200), || false);
+    release(3);
+    let into = TreeMove::new([[4]], TreePosition::new([1], 0));
+    assert_eq!(moves.borrow().last(), Some(&into));
     Some(())
 }
 
