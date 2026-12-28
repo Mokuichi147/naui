@@ -257,7 +257,7 @@ pub(crate) fn send(root: &UIElement, event: &KeyEvent, window: &KeyTarget) -> Ev
 }
 
 /// The control under `object` that has keyboard focus.
-fn focused_within(object: &DependencyObject) -> Option<DependencyObject> {
+pub(crate) fn focused_within(object: &DependencyObject) -> Option<DependencyObject> {
     let focused = object
         .cast::<Control>()
         .and_then(|control| control.FocusState())

@@ -788,55 +788,25 @@ fn note(log: &Rc<RefCell<Vec<&'static str>>>, name: &'static str) -> impl FnMut(
     move || log.borrow_mut().push(name)
 }
 
-/// Fields and the names they go by in a test.
-#[cfg(target_os = "windows")]
-type NamedFields = Vec<(naui::WeakWidget<TextInput>, &'static str)>;
-
 /// Which of the fields given to [`watch`](Self::watch) has the focus.
 #[derive(Clone, Default)]
-struct Focused {
-    /// The field `on_focus_change` last named.
-    told: Rc<Cell<&'static str>>,
-    /// The fields to ask on Windows, see [`now`](Self::now).
-    #[cfg(target_os = "windows")]
-    fields: Rc<RefCell<NamedFields>>,
-}
+struct Focused(Rc<Cell<&'static str>>);
 
 impl Focused {
     fn watch(&self, field: &TextInput, name: &'static str) {
-        #[cfg(target_os = "windows")]
-        self.fields.borrow_mut().push((field.downgrade(), name));
-        let told = self.told.clone();
+        let at = self.0.clone();
         field.on_focus_change(move |focused| {
             if focused {
-                told.set(name);
-            } else if told.get() == name {
-                told.set("");
+                at.set(name);
+            } else if at.get() == name {
+                at.set("");
             }
         });
     }
 
     /// The field with the focus, or `""`.
-    ///
-    /// On Windows `on_focus_change` does not reach fields in a sheet or a popover
-    /// (they are not under the window's root, where naui listens), so the `TextBox`es
-    /// themselves are asked.
-    #[cfg(target_os = "windows")]
     fn now(&self) -> &'static str {
-        use naui::windows::Widget as _;
-        let fields = self.fields.borrow();
-        let focused = fields.iter().find(|(field, _)| {
-            field.upgrade().is_some_and(|field| {
-                let state = field.backend().native_element().FocusState();
-                state.is_ok_and(|state| state.0 != 0)
-            })
-        });
-        focused.map_or("", |(_, name)| name)
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    fn now(&self) -> &'static str {
-        self.told.get()
+        self.0.get()
     }
 
     /// Waits until the focus is in `name`: some platforms notify a turn later.
