@@ -696,6 +696,21 @@ impl Focused {
         assert_eq!(self.0.get(), name);
         reached
     }
+
+    /// Gives the focus to `field` and waits until it is there. It asks again when the
+    /// focus was put back, as a window does that becomes active only after the first
+    /// request.
+    async fn give(&self, ui: &Ui, field: &TextInput, name: &'static str) -> Result<()> {
+        let reached = testing::wait_until(ui, || {
+            self.0.get() == name || {
+                field.request_focus();
+                false
+            }
+        })
+        .await;
+        assert_eq!(self.0.get(), name);
+        reached
+    }
 }
 
 /// `focus_next` and `focus_previous` go through the fields in order, wrap around at
@@ -726,8 +741,7 @@ async fn focus_moves_to_the_next_and_previous_field(ui: Ui) -> Result<()> {
     }
 
     window.show();
-    testing::wait_until(&ui, || first.request_focus()).await?;
-    focused.wait(&ui, "first").await?;
+    focused.give(&ui, &first, "first").await?;
     assert!(window.focus_next());
     focused.wait(&ui, "second").await?;
     assert!(window.focus_next());
@@ -798,8 +812,7 @@ async fn focus_moves_on_from_inside_a_fields_own_enter(ui: Ui) -> Result<()> {
     }
     window.set_child(&column);
 
-    testing::wait_until(&ui, || fields[0].request_focus()).await?;
-    focused.wait(&ui, "first").await?;
+    focused.give(&ui, &fields[0], "first").await?;
     fields[0].submit();
     focused.wait(&ui, "second").await?;
     testing::settle(&ui).await;
@@ -843,8 +856,7 @@ async fn focus_stays_inside_an_open_sheet(ui: Ui) -> Result<()> {
     sheet.set_child(&column);
     testing::settle(&ui).await;
     sheet.open();
-    testing::wait_until(&ui, || one.request_focus()).await?;
-    focused.wait(&ui, "one").await?;
+    focused.give(&ui, &one, "one").await?;
     assert!(window.focus_next());
     focused.wait(&ui, "two").await?;
     // Buttons of the sheet may come in between, but never the field under it.
@@ -882,12 +894,11 @@ async fn focus_stays_inside_an_open_popover(ui: Ui) -> Result<()> {
     column.append(&one);
     column.append(&two);
     popover.set_child(&column);
-    testing::wait_until(&ui, || under.request_focus()).await?;
-    focused.wait(&ui, "under").await?;
+    focused.give(&ui, &under, "under").await?;
 
     popover.open(&under);
-    testing::wait_until(&ui, || popover.is_open() && one.request_focus()).await?;
-    focused.wait(&ui, "one").await?;
+    testing::wait_until(&ui, || popover.is_open()).await?;
+    focused.give(&ui, &one, "one").await?;
     for name in ["two", "one", "two"] {
         assert!(window.focus_next(), "to {name}");
         focused.wait(&ui, name).await?;
@@ -900,8 +911,8 @@ async fn focus_stays_inside_an_open_popover(ui: Ui) -> Result<()> {
     // On iOS, closing it before it has finished appearing puts the focus back later.
     testing::settle(&ui).await;
     popover.close();
-    testing::wait_until(&ui, || !popover.is_open() && under.request_focus()).await?;
-    focused.wait(&ui, "under").await?;
+    testing::wait_until(&ui, || !popover.is_open()).await?;
+    focused.give(&ui, &under, "under").await?;
     assert!(window.focus_next());
     focused.wait(&ui, "below").await?;
     testing::settle(&ui).await;

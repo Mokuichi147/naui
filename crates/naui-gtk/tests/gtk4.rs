@@ -15059,12 +15059,16 @@ fn move_focus_follows_the_tab_order(ui: &Ui) -> Result<()> {
     assert!(window.focus_previous(), "最初の前は最後");
     assert!(focused(&last));
 
-    // 表示したあとで間に足した欄も、その場所で巡る。
+    // 表示したあとで間に足した欄も、その場所で巡る。まだ配置されていないうちも同じ。
     let added = ui.text_input("")?;
     root.insert(2, &added);
-    tick(&bin_of(&root));
     assert!(first.request_focus());
     assert!(window.focus_next());
+    assert!(focused(&added), "足した直後でも飛ばさない");
+    assert!(window.focus_next());
+    assert!(focused(&area));
+    tick(&bin_of(&root));
+    assert!(window.focus_previous());
     assert!(focused(&added));
     root.remove(2);
 
@@ -15083,6 +15087,13 @@ fn move_focus_follows_the_tab_order(ui: &Ui) -> Result<()> {
     assert!(focused(&two));
     assert!(window.focus_next());
     assert!(focused(&one), "ポップオーバーの中で回り込む");
+    let between = ui.text_input("")?;
+    inside.insert(1, &between);
+    assert!(window.focus_next());
+    assert!(
+        focused(&between),
+        "ポップオーバーの中でも、足した直後の欄を飛ばさない"
+    );
     popover.close();
     tick(&bin_of(&root));
 
