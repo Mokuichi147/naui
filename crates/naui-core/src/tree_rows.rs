@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::row_window::{keeps_hidden_selection, repeat_until_settled, SelectionGesture};
-use crate::{Result, TreeItem};
+use crate::{Result, TreeItem, TreeMove};
 
 /// The items of a tree that have a row now, from the top.
 ///
@@ -225,6 +225,22 @@ impl<T: Clone> TreeRowSource<T> {
         self.taken.borrow_mut().insert(path.to_vec())
     }
 
+    /// The items moved within the tree. Widgets passed all at once go along with their
+    /// items, and moving counts as handing none of them over again. A builder is asked
+    /// for the new paths from now on.
+    pub fn move_items(&self, moved: &TreeMove) {
+        if let Contents::Stored(rows) = &mut *self.contents.borrow_mut() {
+            *rows = std::mem::take(rows)
+                .into_iter()
+                .map(|(path, row)| (moved.new_path(&path), row))
+                .collect();
+        }
+        let taken = self.taken.take();
+        self.taken
+            .replace(taken.iter().map(|path| moved.new_path(path)).collect());
+        self.invalidate();
+    }
+
     /// Starts over as if the app had just handed over the same rows.
     pub fn hand_over_again(&self) {
         self.taken.borrow_mut().clear();
@@ -313,6 +329,25 @@ mod tests {
             merge(&[], SelectionGesture::Unknown),
             vec![vec![0], vec![2, 5]]
         );
+    }
+
+    #[test]
+    fn stored_widgets_follow_their_items() {
+        let rows: TreeRowSource<&str> = TreeRowSource::default();
+        rows.set_rows(HashMap::from([
+            (vec![0], "a"),
+            (vec![0, 0], "b"),
+            (vec![1], "c"),
+        ]));
+        assert!(rows.is_first(&[0, 0]));
+        // a を c の後ろへ。
+        rows.move_items(&TreeMove::new([[0]], crate::TreePosition::new([], 2)));
+        let row = |path: &[usize]| rows.row(path).map(|row| row.unwrap());
+        assert_eq!(row(&[0]), Some("c"));
+        assert_eq!(row(&[1]), Some("a"));
+        assert_eq!(row(&[1, 0]), Some("b"));
+        assert!(!rows.is_first(&[1, 0]), "受け取り済みの印も付いていくこと");
+        assert!(rows.is_first(&[1]));
     }
 
     #[test]

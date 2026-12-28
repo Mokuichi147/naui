@@ -19,7 +19,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use naui_core::FileEntry;
+use naui_core::{active_drag_data, finish_active_drag, DragData, DropSlot, FileEntry};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{DataTransfer, DragEvent, Element, Event, EventTarget, HtmlElement};
@@ -113,9 +113,116 @@ impl DropTarget {
 pub(crate) struct FileDrop {
     target: Rc<DropTarget>,
     listeners: RefCell<Vec<Listener>>,
+    /// `on_drop`: data dragged from a widget of this page.
+    data: Rc<DropSlot<()>>,
+    data_listeners: RefCell<Vec<Listener>>,
+}
+
+/// The `DataTransfer` type that marks rows dragged out of a naui `List` or `Tree`. A
+/// page cannot read a drag's data before the drop, so what is carried stays in
+/// `naui_core` and this only tells that there is some.
+pub(crate) const ROW_DRAG_TYPE: &str = "application/x-naui-list-rows";
+
+/// The event `drop_data` dispatches. It is not a `DragEvent`, so rows and other
+/// handlers of real drags do not see it.
+const DATA_DROP_EVENT: &str = "naui-data-drop";
+
+/// Whether rows of a naui `List` or `Tree` are being dragged.
+pub(crate) fn carries_rows(event: &DragEvent) -> bool {
+    event
+        .data_transfer()
+        .is_some_and(|data| data.types().includes(&JsValue::from_str(ROW_DRAG_TYPE), 0))
+}
+
+/// Fills in the drag that just started: the mark, and what other applications can take.
+pub(crate) fn fill_row_drag(transfer: &DataTransfer, id: u32, data: Option<&DragData>) {
+    let _ = transfer.set_data(ROW_DRAG_TYPE, &id.to_string());
+    let text = data.and_then(|data| data.text.as_deref());
+    if let Some(text) = text {
+        let _ = transfer.set_data("text/plain", text);
+    }
+    // ページの中では移し、ほかのアプリへは写しを渡す。
+    transfer.set_effect_allowed(if text.is_some() { "copyMove" } else { "move" });
+}
+
+/// Takes the drag for this target, so the targets around it do not.
+pub(crate) fn take_row_drag(event: &DragEvent) {
+    // 既定の動きを止めると、ここへ落とせるという返事になる。
+    event.prevent_default();
+    event.stop_propagation();
+    if let Some(data) = event.data_transfer() {
+        data.set_drop_effect("move");
+    }
+}
+
+/// Drops `data` onto `element` for `drop_data`. Whether a target took it.
+pub(crate) fn dispatch_data(element: &EventTarget, data: &DragData) -> bool {
+    let init = web_sys::EventInit::new();
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    let Ok(event) = Event::new_with_event_init_dict(DATA_DROP_EVENT, &init) else {
+        return false;
+    };
+    // 受け取り手は、受け取ると既定の動きを止める。
+    naui_core::with_active_drag(data, || {
+        element.dispatch_event(&event).is_ok_and(|kept| !kept)
+    })
 }
 
 impl FileDrop {
+    /// Lets `element` take data dragged from the widgets of this page.
+    pub(crate) fn set_data(
+        &self,
+        element: &EventTarget,
+        accepts: impl Fn(&DragData) -> bool + 'static,
+        f: impl FnMut(&DragData) + 'static,
+    ) {
+        let mut f = f;
+        self.data
+            .set(move |data, _| accepts(data), move |data, _| f(data));
+        if !self.data_listeners.borrow().is_empty() {
+            return;
+        }
+        let mut listeners = Vec::new();
+        for name in ACCEPT_EVENTS {
+            let target = self.data.clone();
+            let listener = Listener::attach_event(element, name, move |event| {
+                let Some((event, data)) = data_for(&event) else {
+                    return;
+                };
+                if target.accepts(&data, &()) {
+                    take_row_drag(event);
+                }
+            });
+            listeners.extend(listener.ok());
+        }
+        let target = self.data.clone();
+        let listener = Listener::attach_event(element, "drop", move |event| {
+            let Some((event, data)) = data_for(&event) else {
+                return;
+            };
+            if target.accepts(&data, &()) {
+                take_row_drag(event);
+                // 通知の中で次のドラッグの状態を見ても、もう終わっているように。
+                finish_active_drag();
+                target.deliver(&data, &());
+            }
+        });
+        listeners.extend(listener.ok());
+        let target = self.data.clone();
+        let listener = Listener::attach_event(element, DATA_DROP_EVENT, move |event| {
+            if event.default_prevented() || on_text_field(&event) {
+                return;
+            }
+            if active_drag_data().is_some_and(|data| target.deliver(&data, &())) {
+                event.prevent_default();
+                event.stop_propagation();
+            }
+        });
+        listeners.extend(listener.ok());
+        *self.data_listeners.borrow_mut() = listeners;
+    }
+
     /// Lets `element` take file drops. Setting it again replaces the previous
     /// closure; the URLs handed out so far are still revoked on the next drop.
     pub(crate) fn set(&self, element: &EventTarget, f: impl FnMut(&[FileEntry]) + 'static) {
@@ -214,8 +321,19 @@ fn carries_files(event: &DragEvent) -> bool {
         .is_some_and(|data| data.types().includes(&JsValue::from_str("Files"), 0))
 }
 
-/// Whether the drag is over a text field.
-fn on_text_field(event: &DragEvent) -> bool {
+/// The drag event and its data, when an `on_drop` may take it: rows of this page that
+/// carry data, not taken already and not aimed at a text field, which takes the text by
+/// itself.
+fn data_for(event: &Event) -> Option<(&DragEvent, DragData)> {
+    let event = event.dyn_ref::<DragEvent>()?;
+    if event.default_prevented() || !carries_rows(event) || on_text_field(event) {
+        return None;
+    }
+    Some((event, active_drag_data()?))
+}
+
+/// Whether the event was aimed at a text field.
+fn on_text_field(event: &Event) -> bool {
     let Some(target) = event.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
         return false;
     };

@@ -23,25 +23,32 @@
 //! parent.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
 use naui_core::{
-    keeps_hidden_selection, Result, SelectionGesture, SelectionMode, TreeItem, TreeRowSource,
+    finish_active_drag, keeps_hidden_selection, tree_drop_spots, DragData, Result,
+    SelectionGesture, SelectionMode, TreeDragging, TreeDropAction, TreeDropMark, TreeDropSpot,
+    TreeItem, TreeMove, TreePosition, TreeRowSource, VisibleItems,
 };
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
+use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSAnimationContext, NSApplication, NSControlTextEditingDelegate, NSEventModifierFlags,
-    NSEventType, NSOutlineView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSScrollView,
-    NSTableColumn, NSTableColumnResizingOptions, NSTableViewColumnAutoresizingStyle,
-    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSView,
+    NSAnimationContext, NSApplication, NSControlTextEditingDelegate, NSDragOperation,
+    NSDraggingInfo, NSDraggingSession, NSEventModifierFlags, NSEventType, NSOutlineView,
+    NSOutlineViewDataSource, NSOutlineViewDelegate, NSOutlineViewDropOnItemIndex,
+    NSPasteboardWriting, NSScrollView, NSTableColumn, NSTableColumnResizingOptions,
+    NSTableViewColumnAutoresizingStyle, NSTableViewDataSource, NSTableViewDelegate,
+    NSTableViewStyle, NSView,
 };
-use objc2_foundation::{NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSString};
+use objc2_foundation::{
+    NSArray, NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSPoint, NSString,
+};
 
+use crate::drag::{is_local, Prepared};
 use crate::list::{cell_view, custom_cell_view, empty_cell_view, SelectionHandler, ROW_PADDING};
 use crate::row_cell::CellOwner;
 use crate::trampoline::SharedSlot;
@@ -260,6 +267,21 @@ impl Nodes {
         self.retired.borrow_mut().extend(previous.into_values());
     }
 
+    /// Gives every object the path its item has after `moved`. The objects stay, so AppKit
+    /// keeps what it knows about their items (such as the branches it expanded under the
+    /// drag).
+    fn move_items(&self, moved: &TreeMove) {
+        let mut by_path = self.by_path.borrow_mut();
+        *by_path = by_path
+            .drain()
+            .map(|(path, object)| (moved.new_path(&path), object))
+            .collect();
+        *self.by_address.borrow_mut() = by_path
+            .iter()
+            .map(|(path, object)| (Retained::as_ptr(object) as usize, path.clone()))
+            .collect();
+    }
+
     /// AppKit has read the new items ([`Nodes::reset`]).
     fn settle(&self) {
         self.retired.borrow_mut().clear();
@@ -346,6 +368,10 @@ struct SourceState {
     followed: RefCell<Option<(Vec<usize>, Instant)>>,
     /// The mark on the cells this tree makes for widgets ([`crate::row_cell`]).
     owner: CellOwner,
+    drag: TreeDragging,
+    prepared: Prepared<Vec<Vec<usize>>>,
+    /// The tree, for moving the items when they are dropped. Set right after it is made.
+    tree: RefCell<Weak<TreeInner>>,
 }
 
 impl SourceState {
@@ -454,6 +480,18 @@ define_class!(
 
     unsafe impl NSObjectProtocol for TreeSource {}
 
+    impl TreeSource {
+        /// Hides the method that starts a drag while the items cannot be dragged. With
+        /// it, a press on a text field inside a row also selects the row, whatever the
+        /// method answers.
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, selector: Sel) -> bool {
+            let hidden = selector == sel!(outlineView:pasteboardWriterForItem:)
+                && !self.ivars().drag.can_drag();
+            !hidden && unsafe { msg_send![super(self), respondsToSelector: selector] }
+        }
+    }
+
     // NSOutlineViewDataSource / Delegate は NSTableView 側を継承している。
     unsafe impl NSTableViewDataSource for TreeSource {}
     unsafe impl NSControlTextEditingDelegate for TreeSource {}
@@ -496,6 +534,71 @@ define_class!(
                 .nodes
                 .path(Some(item))
                 .is_some_and(|path| state.child_count(&path) > 0)
+        }
+
+        /// What a row puts on the pasteboard when dragged. Rows that cannot be selected
+        /// answer `nil`, so they cannot be dragged.
+        #[unsafe(method_id(outlineView:pasteboardWriterForItem:))]
+        fn pasteboard_writer_for_item(
+            &self,
+            _outline_view: &NSOutlineView,
+            item: &AnyObject,
+        ) -> Option<Retained<ProtocolObject<dyn NSPasteboardWriting>>> {
+            self.writer_for_item(item)
+        }
+
+        #[unsafe(method(outlineView:draggingSession:willBeginAtPoint:forItems:))]
+        fn dragging_will_begin(
+            &self,
+            _outline_view: &NSOutlineView,
+            session: Option<&NSDraggingSession>,
+            _screen_point: NSPoint,
+            dragged_items: &NSArray,
+        ) {
+            self.begin_drag(session, dragged_items);
+        }
+
+        #[unsafe(method(outlineView:draggingSession:endedAtPoint:operation:))]
+        fn dragging_ended(
+            &self,
+            _outline_view: &NSOutlineView,
+            _session: Option<&NSDraggingSession>,
+            _screen_point: NSPoint,
+            _operation: NSDragOperation,
+        ) {
+            self.ivars().prepared.clear();
+            self.ivars().drag.end();
+        }
+
+        // 浮いている枝を開くことと、端でのスクロールは AppKit がする。
+        #[unsafe(method(outlineView:validateDrop:proposedItem:proposedChildIndex:))]
+        fn validate_drop(
+            &self,
+            outline_view: &NSOutlineView,
+            info: &ProtocolObject<dyn NSDraggingInfo>,
+            item: Option<&AnyObject>,
+            index: NSInteger,
+        ) -> NSDragOperation {
+            let spot = self.drop_at(outline_view, info, item, index);
+            if spot.is_none() && !(is_local(info) && crate::drag::accepted_above(outline_view)) {
+                return NSDragOperation::None;
+            }
+            crate::drag::show_feedback(outline_view, spot.is_some());
+            if let Some((spot, _)) = spot {
+                self.show_drop(outline_view, &spot);
+            }
+            NSDragOperation::Move
+        }
+
+        #[unsafe(method(outlineView:acceptDrop:item:childIndex:))]
+        fn accept_drop(
+            &self,
+            outline_view: &NSOutlineView,
+            info: &ProtocolObject<dyn NSDraggingInfo>,
+            item: Option<&AnyObject>,
+            index: NSInteger,
+        ) -> bool {
+            self.accept_items(outline_view, info, item, index)
         }
     }
 
@@ -593,6 +696,141 @@ impl TreeSource {
     fn new(mtm: MainThreadMarker, state: SourceState) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(state);
         unsafe { msg_send![super(this), init] }
+    }
+
+    fn writer_for_item(
+        &self,
+        item: &AnyObject,
+    ) -> Option<Retained<ProtocolObject<dyn NSPasteboardWriting>>> {
+        let state = self.ivars();
+        if !state.drag.can_drag() {
+            return None;
+        }
+        let path = state.nodes.path(Some(item))?;
+        let items = self.grabbed(&path);
+        // 選ばれた枝の中の項目は、枝といっしょに動く。
+        let nth = items.iter().position(|other| *other == path)?;
+        let data = self.data_of(&items);
+        if data.is_none() && !state.drag.is_reorderable() {
+            return None;
+        }
+        Some(crate::drag::writer(data.as_ref(), nth))
+    }
+
+    /// The items that go along when the user grabs the one at `path`.
+    fn grabbed(&self, path: &[usize]) -> Vec<Vec<usize>> {
+        let state = self.ivars();
+        TreeDragging::grabbed(&state.items.borrow(), &state.selection.borrow(), path)
+    }
+
+    /// The data the app attaches to `items`, asked once for each drag.
+    fn data_of(&self, items: &Vec<Vec<usize>>) -> Option<DragData> {
+        let state = self.ivars();
+        state
+            .prepared
+            .data(MainThreadMarker::from(self), items, || {
+                state.drag.rows.data_of(items)
+            })
+    }
+
+    fn begin_drag(&self, session: Option<&NSDraggingSession>, dragged: &NSArray) {
+        let state = self.ivars();
+        let Some(path) = dragged
+            .iter()
+            .find_map(|item| state.nodes.path(Some(&item)))
+        else {
+            return;
+        };
+        let items = self.grabbed(&path);
+        let data = self.data_of(&items);
+        crate::drag::match_files(session, data.as_ref(), items.len());
+        state.drag.begin_with(items, data);
+    }
+
+    /// Where a drop AppKit proposes would land and what it would do. When the item in
+    /// the middle of whose row the pointer is does not take it, the nearer edge is tried.
+    fn drop_at(
+        &self,
+        outline: &NSOutlineView,
+        info: &ProtocolObject<dyn NSDraggingInfo>,
+        item: Option<&AnyObject>,
+        index: NSInteger,
+    ) -> Option<(TreeDropSpot, TreeDropAction)> {
+        let state = self.ivars();
+        if !is_local(info) || !state.drag.takes_part() {
+            return None;
+        }
+        let path = state.nodes.path(item)?;
+        let row = item.and_then(|_| state.row_of(outline, &path));
+        let spots = match (usize::try_from(index), row) {
+            (Err(_), Some(row)) => {
+                let shown = VisibleItems::new(&state.items.borrow(), |path| {
+                    state.expanded.borrow().contains(path)
+                });
+                let rect = outline.rectOfRow(row as NSInteger);
+                let point = outline.convertPoint_fromView(info.draggingLocation(), None);
+                let fraction = (point.y - rect.origin.y) / rect.size.height.max(1.0);
+                // 中へ落とすと AppKit が決めた場所なので、端とは読ませない。
+                let fraction = fraction.clamp(0.26, 0.74);
+                tree_drop_spots(
+                    &state.items.borrow(),
+                    &shown,
+                    Some(row),
+                    fraction,
+                    path.len(),
+                )
+            }
+            (index, _) => {
+                let count = state.child_count(&path);
+                // 行の下の余白は、いちばん上の段の末尾。
+                let index = index.map_or(count, |index| index.min(count));
+                let level = path.len() + 1;
+                vec![TreeDropSpot {
+                    position: TreePosition::new(path, index),
+                    // 線は AppKit が引くので、行の番号は使わない。
+                    mark: TreeDropMark::Line { gap: 0, level },
+                }]
+            }
+        };
+        let proposals = state.drag.proposals(&state.items.borrow(), spots);
+        state.drag.choose(proposals)
+    }
+
+    /// Has AppKit draw the place `spot` stands for.
+    fn show_drop(&self, outline: &NSOutlineView, spot: &TreeDropSpot) {
+        let parent = self.ivars().node(&spot.position.parent);
+        let index = match spot.mark {
+            TreeDropMark::Row(_) => NSOutlineViewDropOnItemIndex as NSInteger,
+            TreeDropMark::Line { .. } => spot.position.index as NSInteger,
+        };
+        let parent = parent.as_deref().map(|node| node as &AnyObject);
+        unsafe { outline.setDropItem_dropChildIndex(parent, index) };
+    }
+
+    /// Takes the drop, or passes it on to the widgets around the tree.
+    fn accept_items(
+        &self,
+        outline: &NSOutlineView,
+        info: &ProtocolObject<dyn NSDraggingInfo>,
+        item: Option<&AnyObject>,
+        index: NSInteger,
+    ) -> bool {
+        let Some((spot, action)) = self.drop_at(outline, info, item, index) else {
+            return is_local(info) && crate::drag::drop_above(outline);
+        };
+        finish_active_drag();
+        match action {
+            TreeDropAction::Move(moved) => {
+                let tree = self.ivars().tree.borrow().upgrade();
+                tree.is_some_and(|inner| {
+                    Tree(inner).apply_move(&moved, true);
+                    true
+                })
+            }
+            TreeDropAction::Data(data) => {
+                self.ivars().drag.rows.target.deliver(&data, &spot.position)
+            }
+        }
     }
 
     /// Builds the view for one item.
@@ -1081,6 +1319,9 @@ impl Tree {
                 unsettled: RefCell::default(),
                 followed: RefCell::default(),
                 owner,
+                drag: TreeDragging::default(),
+                prepared: Prepared::default(),
+                tree: RefCell::default(),
             },
         );
         unsafe {
@@ -1092,7 +1333,11 @@ impl Tree {
         scroll.setHasVerticalScroller(true);
         scroll.setDocumentView(Some(&outline));
 
-        Self(Rc::new(TreeInner {
+        // データを付けるまでは、ほかのアプリへ出さない (同じアプリの中の並べ替えだけ)。
+        outline.setDraggingSourceOperationMask_forLocal(NSDragOperation::None, false);
+        outline.setDraggingSourceOperationMask_forLocal(NSDragOperation::Move, true);
+
+        let inner = Rc::new(TreeInner {
             scroll,
             outline,
             items,
@@ -1106,7 +1351,9 @@ impl Tree {
             rows,
             owner,
             source,
-        }))
+        });
+        inner.source.ivars().tree.replace(Rc::downgrade(&inner));
+        Self(inner)
     }
 
     /// Rebuilds the items. Paths change meaning, so the selection is cleared.
@@ -1212,13 +1459,22 @@ impl Tree {
         self.without_notifying(|this| {
             this.0.outline.reloadData();
             this.0.nodes.settle();
+            // 閉じた枝の中の開閉は AppKit が覚えるが、閉じた枝の中へ移ってきた項目の
+            // 分は忘れている。その枝もいったん開き、中を開いてから閉じ直す。
+            let expanded = this.0.expanded.borrow().clone();
+            let closed: BTreeSet<Vec<usize>> = expanded
+                .iter()
+                .flat_map(|path| (1..path.len()).map(|depth| path[..depth].to_vec()))
+                .filter(|path| !expanded.contains(path))
+                .collect();
             // 親が先に来る順に開く。
-            let mut expanded: Vec<_> = this.0.expanded.borrow().iter().cloned().collect();
-            expanded.sort_unstable();
-            for path in &expanded {
-                // 閉じた枝の中の開閉は AppKit が覚えている。
-                if (1..path.len()).all(|depth| this.is_expanded(&path[..depth])) {
-                    this.expand_native(path);
+            let opening: BTreeSet<_> = expanded.iter().chain(&closed).collect();
+            for path in opening {
+                this.expand_native(path);
+            }
+            for path in closed.iter().rev() {
+                if let Some(node) = this.0.source.ivars().node(path) {
+                    unsafe { this.0.outline.collapseItem(Some(&node)) };
                 }
             }
             this.0.source.restore_selection(&this.0.outline);
@@ -1401,6 +1657,210 @@ impl Tree {
     /// The inner `NSOutlineView`. Public as a backend-specific escape hatch.
     pub fn native_outline_view(&self) -> Retained<NSOutlineView> {
         self.0.outline.clone()
+    }
+
+    /// Lets the user move the items by dragging them within this tree: to another place
+    /// among their siblings, or into another branch. Off by default.
+    ///
+    /// This is `NSOutlineView`'s own drag and drop. The user drags an item, or the
+    /// selection when the item pressed is selected. Between two rows the items land
+    /// there, where AppKit draws a line, and in the middle of a row **into** it, after
+    /// its last child, where the row is highlighted. AppKit scrolls while the pointer is
+    /// near an edge, and a
+    /// collapsed branch expands while the drag rests on it ([`Tree::on_expand`] is
+    /// called). Items cannot be dropped into themselves, and those that cannot be
+    /// selected cannot be dragged. naui moves the items when they are dropped
+    /// ([`Tree::on_reorder`]).
+    ///
+    /// A leaf takes items too and becomes a branch, since an empty folder is a leaf as
+    /// well. Say which items take others with [`Tree::set_reorder_filter`].
+    pub fn set_reorderable(&self, reorderable: bool) {
+        self.changing_drag(|drag| drag.set_reorderable(reorderable));
+        self.register_for_drops();
+    }
+
+    pub fn is_reorderable(&self) -> bool {
+        self.0.source.ivars().drag.is_reorderable()
+    }
+
+    /// Decides which moves the user can make. It is asked while the drag is over the
+    /// tree, and a place it returns `false` for is not offered. Every move is allowed by
+    /// default. [`Tree::move_items`] does not ask it.
+    pub fn set_reorder_filter(&self, f: impl Fn(&TreeMove) -> bool + 'static) {
+        self.0.source.ivars().drag.set_filter(f);
+    }
+
+    /// Called after the user moved items by dragging them ([`Tree::set_reorderable`]).
+    ///
+    /// The selection and the expansion have followed the items ([`Tree::on_select`] is
+    /// not called). Move the app's data the same way with [`TreeMove::apply`]; the rows
+    /// on screen are built again once this returns, and for rows from
+    /// [`Tree::set_row_builder`] they read it.
+    pub fn on_reorder(&self, f: impl FnMut(&TreeMove) + 'static) {
+        self.0.source.ivars().drag.set_on_reorder(f);
+    }
+
+    /// Moves the items at `paths` to `to` through the same path as the user's drop
+    /// (notifies). Does nothing unless the tree is reorderable and the move is possible
+    /// and allowed ([`Tree::set_reorder_filter`]); items that cannot be selected stay
+    /// where they are.
+    pub fn drag_items(&self, paths: &[Vec<usize>], to: &TreePosition) {
+        if !self.is_reorderable() {
+            return;
+        }
+        let moved = TreeMove::new(self.draggable_items(paths), to.clone());
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved.filter(|moved| self.0.source.ivars().drag.allows(moved)) {
+            self.apply_move(&moved, true);
+        }
+    }
+
+    /// Moves items without notifying. The selection and the expansion stay on the items
+    /// they were on. Does nothing if the move is impossible ([`TreeMove::within`]).
+    pub fn move_items(&self, moved: &TreeMove) {
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved {
+            self.apply_move(&moved, false);
+        }
+    }
+
+    /// Lets the user drag items to other widgets and applications, carrying the data `f`
+    /// returns.
+    ///
+    /// `f` receives the paths of the dragged items when a drag starts: the item pressed,
+    /// or the selection when that item is selected, without those inside another one of
+    /// them. Return `None` for items that cannot leave the tree. Items that cannot be
+    /// selected cannot be dragged. Widgets of this app receive the data with
+    /// `List::on_row_drop`, [`Tree::on_item_drop`] and `on_drop`; other applications get
+    /// a copy of [`DragData::text`] and [`DragData::files`]. A tree that is also
+    /// reorderable moves the items by itself when they are dropped on it.
+    pub fn set_item_drag(&self, f: impl FnMut(&[Vec<usize>]) -> Option<DragData> + 'static) {
+        self.0.source.ivars().prepared.clear();
+        self.changing_drag(|drag| drag.rows.set_source(f));
+        crate::drag::allow_leaving(&self.0.outline);
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped on the items.
+    ///
+    /// `accepts` is asked while the drag is over the tree, with the place it would land,
+    /// and `f` runs when it is dropped. naui changes no items: put the data into the
+    /// app's own and set the items again. Items dragged from this tree itself arrive here
+    /// only while it is not [reorderable](Tree::set_reorderable). What is refused here
+    /// goes to `on_drop` of the tree and of the widgets around it.
+    pub fn on_item_drop(
+        &self,
+        accepts: impl Fn(&DragData, &TreePosition) -> bool + 'static,
+        f: impl FnMut(&DragData, &TreePosition) + 'static,
+    ) {
+        self.0.source.ivars().drag.rows.target.set(accepts, f);
+        self.register_for_drops();
+    }
+
+    /// The data dragging the items at `paths` would carry ([`Tree::set_item_drag`]), for
+    /// tests and automation. Items that cannot be selected are left out.
+    pub fn item_drag_data(&self, paths: &[Vec<usize>]) -> Option<DragData> {
+        let moved = TreeMove::new(self.draggable_items(paths), TreePosition::default());
+        (!moved.items.is_empty())
+            .then(|| self.0.source.ivars().drag.rows.data_of(&moved.items))
+            .flatten()
+    }
+
+    /// Drops `data` at `to` through the same path as the user's drop
+    /// ([`Tree::on_item_drop`]). `false` if it is refused or `to` does not exist.
+    pub fn drop_data_at(&self, data: &DragData, to: &TreePosition) -> bool {
+        let to = to.within(&self.0.items.borrow());
+        to.is_some_and(|to| self.0.source.ivars().drag.rows.target.deliver(data, &to))
+    }
+
+    /// Changes how the items are dragged. `NSOutlineView` asks what the data source
+    /// answers only when it is set, so it is set again when dragging starts or stops
+    /// being possible.
+    fn changing_drag(&self, change: impl FnOnce(&TreeDragging)) {
+        let drag = &self.0.source.ivars().drag;
+        let before = drag.can_drag();
+        change(drag);
+        if drag.can_drag() != before {
+            let source = ProtocolObject::from_ref(&*self.0.source);
+            unsafe {
+                self.0.outline.setDataSource(None);
+                self.0.outline.setDataSource(Some(source));
+            }
+        }
+    }
+
+    /// Makes the tree a destination while it can take something. While it is not, the
+    /// window looks for the widget that takes the drag.
+    fn register_for_drops(&self) {
+        let drag = &self.0.source.ivars().drag;
+        let takes_rows = drag.is_reorderable() || drag.rows.target.is_set();
+        crate::drag::register(&self.0.outline, takes_rows);
+    }
+
+    /// The items at `paths` that can be dragged.
+    fn draggable_items(&self, paths: &[Vec<usize>]) -> Vec<Vec<usize>> {
+        let items = self.0.items.borrow();
+        paths
+            .iter()
+            .filter(|path| TreeItem::selectable(&items, path))
+            .cloned()
+            .collect()
+    }
+
+    /// Moves the items and, with them, the selection and the expansion, notifies if
+    /// asked, and shows the items anew.
+    ///
+    /// The app moves its data in the notification, and rows from a builder read it, so
+    /// AppKit is told only after it. If the app replaced the items in it, they are shown
+    /// already.
+    fn apply_move(&self, moved: &TreeMove, notify: bool) {
+        let state = self.0.source.ivars();
+        let mut after = self.0.items.borrow().clone();
+        moved.apply(&mut after, |item| &mut item.children);
+        let before = self.0.expanded.borrow().clone();
+        let expanded = moved.new_expanded(&before, &after);
+        // 子がいなくなる枝は、AppKit の側でも閉じておく。覚えたままだと、また子が
+        // できたときに開いて見える。
+        if !self.is_building() {
+            self.without_notifying(|this| {
+                for path in before
+                    .iter()
+                    .filter(|path| !expanded.contains(&moved.new_path(path)))
+                {
+                    if let Some(node) = state.node(path) {
+                        unsafe { this.0.outline.collapseItem(Some(&node)) };
+                    }
+                }
+            });
+        }
+        *self.0.items.borrow_mut() = after;
+        self.0.nodes.move_items(moved);
+        self.0.rows.move_items(moved);
+        *self.0.expanded.borrow_mut() = expanded;
+        let selection = moved.new_paths(&self.0.selection.borrow());
+        *self.0.selection.borrow_mut() = selection;
+        let measured = state.measured.take();
+        state.measured.replace(
+            measured
+                .into_iter()
+                .map(|(path, height)| (moved.new_path(&path), height))
+                .collect(),
+        );
+        let unsettled = state.unsettled.take();
+        state
+            .unsettled
+            .replace(unsettled.iter().map(|path| moved.new_path(path)).collect());
+        let followed = state.followed.take();
+        state
+            .followed
+            .replace(followed.map(|(path, at)| (moved.new_path(&path), at)));
+        state.ready.take();
+        let generation = self.0.rows.generation();
+        if notify {
+            state.drag.notify(moved);
+        }
+        if self.0.rows.generation() == generation {
+            self.show_items();
+        }
     }
 
     /// Changes the expansion state and notifies once.

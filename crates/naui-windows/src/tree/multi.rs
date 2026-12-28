@@ -347,6 +347,8 @@ impl Tree {
         list_view
             .Loaded(&loaded)
             .map_err(|e| to_error("subscribe to the tree's ListView Loaded", e))?;
+        self.watch_list_drags(&list_view)?;
+        let _ = list_view.SetCanDragItems(self.0.drag.can_drag());
         Ok(list_view)
     }
 
@@ -379,6 +381,25 @@ impl Tree {
         if let Some(path) = pending {
             self.multi_scroll_to(&path);
         }
+    }
+
+    /// The path of the row shown as `object`, or whose content it is.
+    pub(super) fn multi_path_of(&self, object: &impl Interface) -> Option<Vec<usize>> {
+        let multi = self.0.multi.borrow();
+        let is_row = |row: &ListViewItem| {
+            crate::keys::same(row, object)
+                || row
+                    .Content()
+                    .is_ok_and(|content| crate::keys::same(&content, object))
+        };
+        let mut rows = multi.as_ref()?.rows.iter();
+        rows.find(|(_, row)| is_row(row))
+            .map(|(path, _)| path.clone())
+    }
+
+    /// The row of the item at `path`.
+    pub(super) fn multi_row(&self, path: &[usize]) -> Option<ListViewItem> {
+        self.0.multi.borrow().as_ref()?.rows.get(path).cloned()
     }
 
     /// Forgets the rows and shows the visible items anew.

@@ -1,7 +1,7 @@
 //! The traits shared by widgets, and macros for creating the wrapper types.
 
 use crate::sys;
-use naui_core::{FileEntry, Shortcut, Sizing};
+use naui_core::{DragData, FileEntry, Shortcut, Sizing};
 
 pub(crate) mod sealed {
     pub trait Sealed {}
@@ -9,6 +9,10 @@ pub(crate) mod sealed {
 
 /// A closure given to `on_file_drop`, as a trait object.
 pub(crate) type FileDropFn = Box<dyn FnMut(&[FileEntry])>;
+
+/// The closures given to `on_drop`, as trait objects.
+pub(crate) type DropAcceptsFn = Box<dyn Fn(&DragData) -> bool>;
+pub(crate) type DropFn = Box<dyn FnMut(&DragData)>;
 
 /// A closure given to `on_shortcut`, as a trait object.
 pub(crate) type ShortcutFn = Box<dyn FnMut()>;
@@ -143,6 +147,33 @@ pub trait AsWidget {
         self.as_widget().drop_files(files)
     }
 
+    /// Lets data dragged from a `List` or `Tree` be dropped onto the widget. See
+    /// [`Button::on_drop`](crate::Button::on_drop).
+    ///
+    /// Not callable on a `&dyn Widget` or `&dyn AsWidget`; call it on the widget
+    /// or on your own type.
+    fn on_drop(
+        &self,
+        accepts: impl Fn(&DragData) -> bool + 'static,
+        f: impl FnMut(&DragData) + 'static,
+    ) where
+        Self: Sized,
+    {
+        self.on_drop_boxed(Box::new(accepts), Box::new(f))
+    }
+
+    /// [`on_drop`](Self::on_drop) through a trait object.
+    #[doc(hidden)]
+    fn on_drop_boxed(&self, accepts: DropAcceptsFn, f: DropFn) {
+        self.as_widget().on_drop_boxed(accepts, f)
+    }
+
+    /// Drops `data` onto the widget the way the user drops rows. See
+    /// [`Button::drop_data`](crate::Button::drop_data).
+    fn drop_data(&self, data: &DragData) -> bool {
+        self.as_widget().drop_data(data)
+    }
+
     /// Runs `f` when `shortcut` is pressed while keyboard focus is inside the
     /// widget. See [`Button::on_shortcut`](crate::Button::on_shortcut).
     ///
@@ -186,7 +217,7 @@ macro_rules! impl_backend {
     };
 }
 
-/// The shared part of widgets: the [`Widget`] implementation and the eleven methods
+/// The shared part of widgets: the [`Widget`] implementation and the thirteen methods
 /// every widget has.
 macro_rules! impl_widget {
     ($t:ident) => {
@@ -243,6 +274,26 @@ macro_rules! impl_widget {
             #[inline]
             fn drop_files(&self, files: &[naui_core::FileEntry]) {
                 $t::drop_files(self, files)
+            }
+            #[inline]
+            fn on_drop(
+                &self,
+                accepts: impl Fn(&naui_core::DragData) -> bool + 'static,
+                f: impl FnMut(&naui_core::DragData) + 'static,
+            ) {
+                $t::on_drop(self, accepts, f)
+            }
+            #[inline]
+            fn on_drop_boxed(
+                &self,
+                accepts: crate::widget::DropAcceptsFn,
+                f: crate::widget::DropFn,
+            ) {
+                $t::on_drop(self, accepts, f)
+            }
+            #[inline]
+            fn drop_data(&self, data: &naui_core::DragData) -> bool {
+                $t::drop_data(self, data)
             }
             #[inline]
             fn on_shortcut(&self, shortcut: naui_core::Shortcut, f: impl FnMut() + 'static) {
@@ -352,6 +403,42 @@ macro_rules! impl_widget {
             #[inline]
             pub fn drop_files(&self, files: &[naui_core::FileEntry]) {
                 self.0.drop_files(files)
+            }
+
+            /// Lets data dragged from the rows of a [`List`](crate::List::set_row_drag)
+            /// or the items of a [`Tree`](crate::Tree::set_item_drag) of this app be
+            /// dropped onto this widget.
+            ///
+            /// `accepts` is asked while the drag is over the widget and decides whether
+            /// it can be dropped; `f` runs when it is. Moving the app's own data is up
+            /// to `f`: naui moves no rows between widgets. When widgets with this
+            /// closure are nested, the innermost one under the pointer that accepts the
+            /// data takes it. A `List` or `Tree` that takes drops among its rows is
+            /// asked first. Setting it again replaces the previous closures.
+            ///
+            /// A drop onto a text field inserts the text of the data instead, and drags
+            /// from other apps do not arrive (for files, see
+            /// [`on_file_drop`](Self::on_file_drop)). See
+            /// [Dragging rows to other widgets](crate::guide#dragging-rows-to-other-widgets).
+            #[inline]
+            pub fn on_drop(
+                &self,
+                accepts: impl Fn(&naui_core::DragData) -> bool + 'static,
+                f: impl FnMut(&naui_core::DragData) + 'static,
+            ) {
+                self.0.on_drop(accepts, f)
+            }
+
+            /// Drops `data` onto this widget the way the user drops rows: this widget's
+            /// [`on_drop`](Self::on_drop), or else the nearest enclosing widget's that
+            /// accepts it, is called before this returns. `false` if none takes it. A
+            /// drop onto a text field arrives nowhere.
+            ///
+            /// For tests and automation. See
+            /// [Testing apps](crate::guide#testing-apps).
+            #[inline]
+            pub fn drop_data(&self, data: &naui_core::DragData) -> bool {
+                self.0.drop_data(data)
             }
 
             /// Runs `f` when `shortcut` is pressed while keyboard focus is inside this

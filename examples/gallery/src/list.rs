@@ -3,14 +3,14 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use naui::{
-    Align, GridCell, Length, ListItem, ListRow, Orientation, PopupItem, Result, SelectionMode,
-    Sizing, Track, TreeItem, TreeRow, Ui,
+    Align, DragData, GridCell, Length, ListItem, ListRow, Orientation, PopupItem, Result,
+    SelectionMode, Sizing, Track, TreeItem, TreeRow, Ui,
 };
 
 use crate::parts::{self, Notice};
 
 /// List の補足表示、無効な行、単一・複数選択、行の起動と行ごとのコンテキストメニュー、
-/// 行がとても多いリスト、ListRow の任意内容の行と行クリック、Tree の開閉・選択、
+/// 行がとても多いリスト、行の並べ替えとリストのあいだのドラッグ、ListRow の任意内容の行と行クリック、Tree の開閉・選択、
 /// TreeRow のウィジェットの項目、項目がとても多い Tree。
 pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
     let pane = parts::pane(ui)?;
@@ -172,6 +172,7 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
 
     build_large_list(ui, &pane, notice)?;
     build_reorderable_list(ui, &pane, notice)?;
+    build_dragging_between(ui, &pane, notice)?;
     build_composed_list(ui, &pane)?;
     build_dynamic_rows(ui, &pane)?;
 
@@ -258,6 +259,106 @@ fn build_reorderable_list(ui: &Ui, pane: &naui::Stack, notice: &Notice) -> Resul
         }
     });
     pane.append(&list);
+    Ok(())
+}
+
+/// 2 つのリストのあいだで行を運ぶ。運んだ文字はほかのアプリへも落とせ、下の
+/// ラベルへ落とすと行が消える。どちらのリストの行かは、アプリの型で見分ける。
+fn build_dragging_between(ui: &Ui, pane: &naui::Stack, notice: &Notice) -> Result<()> {
+    parts::section(ui, pane, "Dragging between lists")?;
+
+    /// 運んでいる行。`side` は元のリスト。
+    struct Carried {
+        side: usize,
+        rows: Vec<usize>,
+    }
+
+    let tasks = Rc::new(RefCell::new([
+        vec!["Write the draft", "Ask for a review", "Fix the comments"],
+        vec!["Choose a title"],
+    ]));
+    let lists = [ui.list()?, ui.list()?];
+    let show = {
+        let lists = lists.clone();
+        let tasks = tasks.clone();
+        Rc::new(move || {
+            for (list, tasks) in lists.iter().zip(tasks.borrow().iter()) {
+                list.set_items(&ListItem::list(tasks.iter().copied()));
+            }
+        })
+    };
+    // `Carried` の行を手元のデータから抜き出す。
+    let take = {
+        let tasks = tasks.clone();
+        move |carried: &Carried| {
+            let from = &mut tasks.borrow_mut()[carried.side];
+            let mut taken: Vec<_> = carried
+                .rows
+                .iter()
+                .rev()
+                .map(|&row| from.remove(row))
+                .collect();
+            taken.reverse();
+            taken
+        }
+    };
+
+    let row = parts::row(ui)?;
+    for (side, list) in lists.iter().enumerate() {
+        list.set_selection_mode(SelectionMode::Multiple);
+        list.set_sizing(
+            Sizing::new()
+                .width(Length::Fill)
+                .height(Length::Fixed(140.0)),
+        );
+        list.set_reorderable(true);
+        list.on_reorder({
+            let tasks = tasks.clone();
+            move |moved| moved.apply(&mut tasks.borrow_mut()[side])
+        });
+        list.set_row_drag({
+            let tasks = tasks.clone();
+            move |rows| {
+                let tasks = &tasks.borrow()[side];
+                let text: Vec<_> = rows.iter().map(|&row| tasks[row]).collect();
+                let rows = rows.to_vec();
+                let data = DragData::new().text(text.join("\n"));
+                Some(data.value(Carried { side, rows }))
+            }
+        });
+        list.on_row_drop(|data, _| data.get::<Carried>().is_some(), {
+            let (tasks, take, show) = (tasks.clone(), take.clone(), show.clone());
+            let notice = notice.clone();
+            move |data, gap| {
+                let Some(carried) = data.get::<Carried>() else {
+                    return;
+                };
+                let taken = take(carried);
+                notice.show(&format!("Moved: {}", taken.join(" / ")));
+                tasks.borrow_mut()[side].splice(gap..gap, taken);
+                show();
+            }
+        });
+        row.append(list);
+    }
+    let trash = ui.label("Drop rows here to remove them.")?;
+    trash.set_sizing(
+        Sizing::new()
+            .width(Length::Fill)
+            .height(Length::Fixed(40.0)),
+    );
+    trash.on_drop(|data| data.get::<Carried>().is_some(), {
+        let (notice, show) = (notice.clone(), show.clone());
+        move |data| {
+            if let Some(carried) = data.get::<Carried>() {
+                notice.show(&format!("Removed: {}", take(carried).join(" / ")));
+                show();
+            }
+        }
+    });
+    show();
+    pane.append(&row);
+    pane.append(&trash);
     Ok(())
 }
 
@@ -368,11 +469,11 @@ fn build_dynamic_rows(ui: &Ui, pane: &naui::Stack) -> Result<()> {
     Ok(())
 }
 
-/// Tree の入れ子・開閉・選べない枝・複数選択・通知。
+/// Tree の入れ子・開閉・選べない枝・複数選択・ドラッグでの並べ替え・通知。
 fn build_tree(ui: &Ui, pane: &naui::Stack, notice: &Notice) -> Result<()> {
     parts::section(ui, pane, "Tree")?;
 
-    let items = vec![
+    let items = Rc::new(RefCell::new(vec![
         TreeItem::new("src").expanded(true).children([
             TreeItem::new("main.rs").detail("Entry point"),
             TreeItem::new("lib.rs"),
@@ -386,10 +487,10 @@ fn build_tree(ui: &Ui, pane: &naui::Stack, notice: &Notice) -> Result<()> {
             .enabled(false)
             .detail("Build output")
             .child(TreeItem::new("debug")),
-    ];
+    ]));
 
     let tree = ui.tree()?;
-    tree.set_items(&items);
+    tree.set_items(&items.borrow());
     tree.set_sizing(
         Sizing::new()
             .width(Length::Fill)
@@ -402,6 +503,7 @@ fn build_tree(ui: &Ui, pane: &naui::Stack, notice: &Notice) -> Result<()> {
         let items = items.clone();
         let this = tree.clone();
         move |_| {
+            let items = items.borrow();
             let labels: Vec<&str> = this
                 .selection()
                 .iter()
@@ -418,11 +520,23 @@ fn build_tree(ui: &Ui, pane: &naui::Stack, notice: &Notice) -> Result<()> {
         let notice = notice.clone();
         let items = items.clone();
         move |path, expanded| {
+            let items = items.borrow();
             let Some(item) = TreeItem::at(&items, path) else {
                 return;
             };
             let state = if expanded { "Expanded" } else { "Collapsed" };
             notice.show(&format!("{state} {}", item.label));
+        }
+    });
+
+    // 行をドラッグして並べ替えるか、別の枝の中へ移す。手元の項目も同じように動かす。
+    tree.set_reorderable(true);
+    tree.on_reorder({
+        let notice = notice.clone();
+        move |moved| {
+            moved.apply(&mut items.borrow_mut(), |item| &mut item.children);
+            let count = moved.items.len();
+            notice.show(&format!("Moved {count} item(s) to {:?}", moved.to.parent));
         }
     });
 

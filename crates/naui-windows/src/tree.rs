@@ -44,15 +44,23 @@
 //! the holders let go of their widgets, since an element can be in only one parent.
 //! Controls inside a row take their own presses and keys, as in `List`; the holder
 //! keeps taps on them and the movement keys typed in a text field from the row.
+//!
+//! Dragging items is in [`drag`]. `TreeView`'s own reordering is always off, because it
+//! moves the nodes without telling which items may go where.
 
+mod drag;
 mod multi;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use naui_core::{Result, SelectionMode, TreeItem, TreeRowSource, ROW_WINDOW_THRESHOLD};
+use naui_core::{
+    DragData, Result, SelectionMode, TreeDragging, TreeItem, TreeMove, TreePosition, TreeRowSource,
+    ROW_WINDOW_THRESHOLD,
+};
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     Border, FontIcon, Grid as XamlGrid, ListViewBase, PasswordBox, TextBox, TreeView,
@@ -384,6 +392,12 @@ struct TreeInner {
     multi: RefCell<Option<multi::MultiView>>,
     handler: SelectionHandler,
     expand: ExpandHandler,
+    /// Dragging the items, and what is dropped among them.
+    drag: TreeDragging,
+    /// The collapsed branch a drag rests on, and for how long.
+    resting: RefCell<Option<(Vec<usize>, Duration)>>,
+    /// The list inside the `TreeView` whose drags are watched.
+    watched_list: RefCell<Option<ListViewBase>>,
     /// Stops notifications only while selection or expansion is being changed from
     /// code.
     silent: Rc<Cell<bool>>,
@@ -440,6 +454,9 @@ impl Tree {
             multi: RefCell::new(None),
             handler: SelectionHandler::new(),
             expand: ExpandHandler::new(),
+            drag: TreeDragging::default(),
+            resting: RefCell::new(None),
+            watched_list: RefCell::new(None),
             silent: Rc::new(Cell::new(false)),
             hovered,
         }));
@@ -448,6 +465,7 @@ impl Tree {
         this.install_expand_handlers()?;
         this.install_pointer_handlers()?;
         this.install_wheel_target()?;
+        this.apply_draggable();
         Ok(this)
     }
 
@@ -793,6 +811,118 @@ impl Tree {
         self.0.expand.set(f);
     }
 
+    /// Lets the user move the items by dragging them within this tree: to another place
+    /// among their siblings, or into another branch. Off by default.
+    ///
+    /// The rows are dragged with WinUI's own item drag, which collapses the branch being
+    /// dragged ([`Tree::on_expand`] is called), except with multiple selection. The user
+    /// drags an item, or the selection when the item pressed is selected. Near the edge
+    /// of a row the items land beside it, where a line in the accent color is drawn, and
+    /// in the middle **into** it, after its last child, where the row is framed. The tree
+    /// scrolls while the pointer is held near its top or bottom edge, and a collapsed
+    /// branch expands while the drag rests on it ([`Tree::on_expand`] is called). Items
+    /// cannot be dropped into themselves, and those that cannot be selected cannot be
+    /// dragged. naui moves the items when they are dropped ([`Tree::on_reorder`]).
+    ///
+    /// A leaf takes items too and becomes a branch, since an empty folder is a leaf as
+    /// well. Say which items take others with [`Tree::set_reorder_filter`].
+    pub fn set_reorderable(&self, reorderable: bool) {
+        self.0.drag.set_reorderable(reorderable);
+        self.apply_draggable();
+    }
+
+    pub fn is_reorderable(&self) -> bool {
+        self.0.drag.is_reorderable()
+    }
+
+    /// Decides which moves the user can make. It is asked while the drag is over the
+    /// tree, and a place it returns `false` for is not offered. Every move is allowed by
+    /// default. [`Tree::move_items`] does not ask it.
+    pub fn set_reorder_filter(&self, f: impl Fn(&TreeMove) -> bool + 'static) {
+        self.0.drag.set_filter(f);
+    }
+
+    /// Called after the user moved items by dragging them ([`Tree::set_reorderable`]).
+    ///
+    /// The selection and the expansion have followed the items ([`Tree::on_select`] is
+    /// not called). Move the app's data the same way with [`TreeMove::apply`]; the rows
+    /// on screen are built again once this returns, and for rows from
+    /// [`Tree::set_row_builder`] they read it.
+    pub fn on_reorder(&self, f: impl FnMut(&TreeMove) + 'static) {
+        self.0.drag.set_on_reorder(f);
+    }
+
+    /// Moves the items at `paths` to `to` through the same path as the user's drop
+    /// (notifies). Does nothing unless the tree is reorderable and the move is possible
+    /// and allowed ([`Tree::set_reorder_filter`]); items that cannot be selected stay
+    /// where they are.
+    pub fn drag_items(&self, paths: &[Vec<usize>], to: &TreePosition) {
+        if !self.is_reorderable() {
+            return;
+        }
+        let moved = TreeMove::new(self.draggable_items(paths), to.clone());
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved.filter(|moved| self.0.drag.allows(moved)) {
+            self.apply_move(&moved, true);
+        }
+    }
+
+    /// Moves items without notifying. The selection and the expansion stay on the items
+    /// they were on. Does nothing if the move is impossible ([`TreeMove::within`]).
+    pub fn move_items(&self, moved: &TreeMove) {
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved {
+            self.apply_move(&moved, false);
+        }
+    }
+
+    /// Lets the user drag items to other widgets and applications, carrying the data `f`
+    /// returns.
+    ///
+    /// `f` receives the paths of the dragged items when a drag starts: the item pressed,
+    /// or the selection when that item is selected, without those inside another one of
+    /// them. Return `None` for items that cannot leave the tree. Items that cannot be
+    /// selected cannot be dragged. Widgets of this app receive the data with
+    /// `List::on_row_drop`, [`Tree::on_item_drop`] and `on_drop`; other applications get
+    /// a copy of [`DragData::text`] and [`DragData::files`]. A tree that is also
+    /// reorderable moves the items by itself when they are dropped on it.
+    pub fn set_item_drag(&self, f: impl FnMut(&[Vec<usize>]) -> Option<DragData> + 'static) {
+        self.0.drag.rows.set_source(f);
+        self.apply_draggable();
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped on the items.
+    ///
+    /// `accepts` is asked while the drag is over the tree, with the place it would land,
+    /// and `f` runs when it is dropped. naui changes no items: put the data into the
+    /// app's own and set the items again. Items dragged from this tree itself arrive here
+    /// only while it is not [reorderable](Tree::set_reorderable). What is refused here
+    /// goes to `on_drop` of the tree and of the widgets around it.
+    pub fn on_item_drop(
+        &self,
+        accepts: impl Fn(&DragData, &TreePosition) -> bool + 'static,
+        f: impl FnMut(&DragData, &TreePosition) + 'static,
+    ) {
+        self.0.drag.rows.target.set(accepts, f);
+        self.join_drags();
+    }
+
+    /// The data dragging the items at `paths` would carry ([`Tree::set_item_drag`]), for
+    /// tests and automation. Items that cannot be selected are left out.
+    pub fn item_drag_data(&self, paths: &[Vec<usize>]) -> Option<DragData> {
+        let moved = TreeMove::new(self.draggable_items(paths), TreePosition::default());
+        (!moved.items.is_empty())
+            .then(|| self.0.drag.rows.data_of(&moved.items))
+            .flatten()
+    }
+
+    /// Drops `data` at `to` through the same path as the user's drop
+    /// ([`Tree::on_item_drop`]). `false` if it is refused or `to` does not exist.
+    pub fn drop_data_at(&self, data: &DragData, to: &TreePosition) -> bool {
+        let to = to.within(&self.0.items.borrow());
+        to.is_some_and(|to| self.0.drag.rows.target.deliver(data, &to))
+    }
+
     /// The inner `TreeView`. Public as a backend-specific escape hatch.
     ///
     /// With multiple selection the frame shows a `ListView` instead
@@ -900,6 +1030,7 @@ impl Tree {
                 if let Some(inner) = weak.upgrade() {
                     let tree = Tree(inner);
                     tree.register_wheel_target();
+                    tree.watch_tree_view_drags();
                     let pending = tree.0.pending_scroll.borrow_mut().take();
                     if let Some(path) = pending {
                         tree.scroll_to_item(&path);

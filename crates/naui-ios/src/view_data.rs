@@ -14,6 +14,7 @@ use objc2::{define_class, ffi, msg_send, DefinedClass, MainThreadMarker, MainThr
 use objc2_foundation::NSObject;
 use objc2_ui_kit::{UIToolTipInteraction, UIView};
 
+use crate::drag::DataDrop;
 use crate::file_drop::FileDropHandler;
 use crate::layout::{Available, Size};
 
@@ -45,6 +46,7 @@ pub(crate) struct ViewData {
     pub(crate) shortcuts: RefCell<Option<Rc<ShortcutHandlers>>>,
     pub(crate) focus: RefCell<Option<Rc<FocusHandler>>>,
     pub(crate) file_drop: RefCell<Option<Rc<FileDropHandler>>>,
+    pub(crate) data_drop: RefCell<Option<Rc<DataDrop>>>,
     /// The part that stands for the whole widget to screen readers.
     pub(crate) accessible: RefCell<Option<Retained<UIView>>>,
     pub(crate) tooltip: RefCell<Option<Retained<UIToolTipInteraction>>>,

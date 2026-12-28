@@ -30,9 +30,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use naui_core::{
-    keeps_row_window, list_row_window, Align, ListItem, Orientation, Point, Result, RowMove,
-    RowSource, RowWindow, SelectionMode, Sizing, TextColor, TextStyle, ROW_WINDOW_OVERSCAN,
-    ROW_WINDOW_THRESHOLD,
+    finish_active_drag, keeps_row_window, list_row_window, Align, DragData, ListItem, Orientation,
+    Point, Result, RowDragging, RowDropAction, RowMove, RowSource, RowWindow, SelectionMode,
+    Sizing, TextColor, TextStyle, ROW_WINDOW_OVERSCAN, ROW_WINDOW_THRESHOLD,
 };
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::{JsCast, JsValue};
@@ -41,6 +41,7 @@ use web_sys::{
     KeyboardEvent, MouseEvent, ResizeObserver,
 };
 
+use crate::file_drop::{carries_rows, fill_row_drag, take_row_drag};
 use crate::widgets::{create, impl_widget, Label, Listener, Stack, ValueHandler, Widget};
 use crate::{JsCallback, SharedSlot};
 
@@ -367,18 +368,14 @@ struct ListInner {
     reorderable: Cell<bool>,
     /// The rows being dragged out of this list, from `dragstart` to the drop.
     ///
-    /// This is what a drag carries within the page; the `DataTransfer` gets only
-    /// [`ROW_DRAG_TYPE`] with this list's id.
     dragging: RefCell<Option<Vec<usize>>>,
     /// The row showing where a drop would land, and whether the line is at its bottom.
     drop_marker: RefCell<Option<(HtmlElement, bool)>>,
     /// The handler told about rows the user moved ([`List::on_reorder`]).
     reorder: ValueHandler<RowMove>,
+    /// The data the rows carry to other widgets, and the data dropped between rows.
+    row_drag: RowDragging<[usize], usize>,
 }
-
-/// The `DataTransfer` type that marks rows dragged within a naui `List`. Its data is
-/// the id of the list they come from.
-const ROW_DRAG_TYPE: &str = "application/x-naui-list-rows";
 
 impl Drop for ListInner {
     fn drop(&mut self) {
@@ -442,6 +439,7 @@ impl List {
             dragging: RefCell::new(None),
             drop_marker: RefCell::new(None),
             reorder: ValueHandler::default(),
+            row_drag: RowDragging::default(),
         }));
         this.build_select()?;
         this.listen_row_events()?;
@@ -597,11 +595,19 @@ impl List {
     /// the selection when the row pressed is selected, a line in the system's highlight
     /// color shows where the rows will land, and naui moves the rows when they are
     /// dropped ([`List::on_reorder`]). Rows that cannot be selected cannot be dragged.
-    /// Drops from other widgets, other lists and other pages are refused. A list of
+    /// Drops from other widgets go to [`List::on_row_drop`]. A list of
     /// text-only rows becomes a `<ul role="listbox">` while it is reorderable, since an
     /// `<option>` cannot be dragged.
     pub fn set_reorderable(&self, reorderable: bool) {
-        if self.0.reorderable.replace(reorderable) == reorderable {
+        self.change_dragging(|inner| inner.reorderable.set(reorderable));
+    }
+
+    /// Changes what can be dragged or dropped, and builds the rows again if that needs
+    /// another body or changes which rows can be grabbed.
+    fn change_dragging(&self, change: impl FnOnce(&ListInner)) {
+        let before = (self.can_drag(), self.uses_drag());
+        change(&self.0);
+        if (self.can_drag(), self.uses_drag()) == before {
             return;
         }
         // 選択も残す。行の意味は変わらない。
@@ -609,6 +615,17 @@ impl List {
         self.rebuild_body();
         self.write_selection(&picked);
         self.update_window();
+    }
+
+    /// Whether the user can grab a row.
+    fn can_drag(&self) -> bool {
+        self.0.reorderable.get() || self.0.row_drag.has_source()
+    }
+
+    /// Whether rows can be dragged, or anything dropped between them, which an
+    /// `<option>` can do neither of.
+    fn uses_drag(&self) -> bool {
+        self.can_drag() || self.0.row_drag.target.is_set()
     }
 
     pub fn is_reorderable(&self) -> bool {
@@ -637,6 +654,69 @@ impl List {
     /// Moves rows without notifying. The selection stays on the rows it was on.
     pub fn move_rows(&self, moved: &RowMove) {
         self.apply_move(moved, false);
+    }
+
+    /// Lets the user drag rows to other widgets and applications, carrying the data
+    /// `f` returns.
+    ///
+    /// `f` receives the dragged rows (ascending) when a drag starts: the row pressed, or
+    /// the selection when that row is selected. Return `None` for rows that cannot leave
+    /// the list. Rows that cannot be selected cannot be dragged. Widgets of this page
+    /// receive the data with [`List::on_row_drop`], `Tree::on_item_drop` and `on_drop`;
+    /// other pages and applications get [`DragData::text`]. **The browser has no way to
+    /// hand out files by path, so [`DragData::files`] reaches only this page.** A list
+    /// that is also reorderable moves the rows by itself when they are dropped on it.
+    pub fn set_row_drag(&self, f: impl FnMut(&[usize]) -> Option<DragData> + 'static) {
+        self.change_dragging(|inner| inner.row_drag.set_source(f));
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this page be dropped between the
+    /// rows.
+    ///
+    /// `accepts` is asked while the drag is over the list, with the gap it would land in
+    /// (0 above the first row, the number of rows below the last one), and `f` runs when
+    /// it is dropped. naui changes no rows: put the data into the app's own and set the
+    /// rows again. Rows dragged from this list itself arrive here only while it is not
+    /// [reorderable](List::set_reorderable). What is refused here goes to `on_drop` of
+    /// the list and of the widgets around it.
+    pub fn on_row_drop(
+        &self,
+        accepts: impl Fn(&DragData, usize) -> bool + 'static,
+        mut f: impl FnMut(&DragData, usize) + 'static,
+    ) {
+        self.change_dragging(|inner| {
+            inner.row_drag.target.set(
+                move |data, gap| accepts(data, *gap),
+                move |data, gap| f(data, *gap),
+            );
+        });
+    }
+
+    /// The data dragging `rows` would carry ([`List::set_row_drag`]), for tests and
+    /// automation. Rows that cannot be selected are left out.
+    pub fn row_drag_data(&self, rows: &[usize]) -> Option<DragData> {
+        let rows = self.draggable_rows(rows);
+        (!rows.is_empty())
+            .then(|| self.0.row_drag.data_of(&rows))
+            .flatten()
+    }
+
+    /// Drops `data` into the gap `to` through the same path as the user's drop
+    /// ([`List::on_row_drop`]). `false` if it is refused.
+    pub fn drop_data_at(&self, data: &DragData, to: usize) -> bool {
+        self.0.row_drag.target.deliver(data, &to.min(self.len()))
+    }
+
+    /// The rows of `rows` that can be dragged, ascending.
+    fn draggable_rows(&self, rows: &[usize]) -> Vec<usize> {
+        let mut rows: Vec<usize> = rows
+            .iter()
+            .copied()
+            .filter(|&row| self.is_selectable(row))
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows
     }
 
     /// Moves the rows the user dropped, and notifies.
@@ -836,6 +916,8 @@ impl List {
     /// - some row has `detail` or is a [`ListRow`] of arbitrary content
     /// - the rows come from [`List::set_row_builder`]
     /// - a height is set with [`List::set_row_height`]
+    /// - rows can be dragged or data dropped between them ([`List::set_reorderable`],
+    ///   [`List::set_row_drag`], [`List::on_row_drop`])
     ///
     /// The frame itself can be obtained from [`Widget::native_element`].
     pub fn native_select(&self) -> Option<HtmlSelectElement> {
@@ -1038,7 +1120,7 @@ impl List {
             return Ok((option, None));
         }
 
-        if self.0.reorderable.get() && row.selectable {
+        if self.can_drag() && row.selectable {
             option.set_draggable(true);
         }
         let selectable = row.selectable;
@@ -1138,7 +1220,7 @@ impl List {
         // そのどれにも当たらないときだけブラウザ標準の `<select>` を使い続ける。
         // `<option>` はドラッグできないので、並べ替えるリストも組み立てる。
         let plain = !self.0.rows.is_built()
-            && !self.0.reorderable.get()
+            && !self.uses_drag()
             && self.len() <= ROW_WINDOW_THRESHOLD
             && self.0.fixed_row_height.get().is_none()
             && !self.0.rows.any_stored(|row| !row.fits_an_option());
@@ -1556,7 +1638,7 @@ impl List {
         listeners.push(Listener::attach_event(
             root,
             "drop",
-            with_list(List::on_drop),
+            with_list(List::on_dropped),
         )?);
         listeners.push(Listener::attach_event(
             root,
@@ -1564,6 +1646,7 @@ impl List {
             with_list(|list, _| {
                 list.show_drop_marker(None);
                 list.0.dragging.take();
+                list.0.row_drag.end();
             }),
         )?);
         Ok(())
@@ -1574,65 +1657,68 @@ impl List {
         let Some((index, row)) = self.row_of_event(event) else {
             return;
         };
-        if !self.0.reorderable.get() || !self.is_selectable(index) {
+        if !self.can_drag() || !self.is_selectable(index) {
             return;
         }
         // 行の中のコントロール (入力欄の文字など) から始まったドラッグは、そのもの。
         if control_was_targeted(&row, event) {
             return;
         }
-        let Some(data) = event.data_transfer() else {
+        let Some(transfer) = event.data_transfer() else {
             return;
         };
         let selection = self.selection();
         let rows = match selection.contains(&index) {
-            true => selection
-                .into_iter()
-                .filter(|&row| self.is_selectable(row))
-                .collect(),
+            true => self.draggable_rows(&selection),
             false => vec![index],
         };
-        let _ = data.set_data(ROW_DRAG_TYPE, &self.0.id.to_string());
-        data.set_effect_allowed("move");
+        let data = self.0.row_drag.data_of(&rows);
+        if data.is_none() && !self.is_reorderable() {
+            // この行は運べない。
+            event.prevent_default();
+            return;
+        }
+        fill_row_drag(&transfer, self.0.id, data.as_ref());
+        self.0.row_drag.begin(data);
         self.0.dragging.replace(Some(rows));
     }
 
-    /// Whether the drag is one of this list's own rows, which it can take.
-    fn takes_drag(&self, event: &DragEvent) -> bool {
-        self.0.reorderable.get()
-            && self.0.dragging.borrow().is_some()
-            && event
-                .data_transfer()
-                .is_some_and(|data| data.types().includes(&JsValue::from_str(ROW_DRAG_TYPE), 0))
+    /// What dropping the drag at the event's place would do, and the gap it lands in.
+    /// `None` if it cannot be dropped there.
+    fn drop_at(&self, event: &DragEvent) -> Option<(RowDropAction, usize)> {
+        if event.default_prevented() || !carries_rows(event) || !self.uses_drag() {
+            return None;
+        }
+        let gap = self.drop_gap(f64::from(event.client_y()));
+        let dragged = self.0.dragging.borrow().clone();
+        let action = self
+            .0
+            .row_drag
+            .action(self.is_reorderable(), dragged, gap)?;
+        Some((action, gap))
     }
 
     fn on_drag_over(&self, event: &DragEvent) {
-        if !self.takes_drag(event) {
-            self.show_drop_marker(None);
-            return;
+        let drop = self.drop_at(event);
+        if drop.is_some() {
+            take_row_drag(event);
         }
-        // 既定の動きを止めると、ここへ落とせるという返事になる。
-        event.prevent_default();
-        if let Some(data) = event.data_transfer() {
-            data.set_drop_effect("move");
-        }
-        self.show_drop_marker(Some(self.drop_gap(f64::from(event.client_y()))));
+        self.show_drop_marker(drop.map(|(_, gap)| gap));
     }
 
-    fn on_drop(&self, event: &DragEvent) {
+    fn on_dropped(&self, event: &DragEvent) {
         self.show_drop_marker(None);
-        if !self.takes_drag(event) {
+        let Some((action, gap)) = self.drop_at(event) else {
             return;
-        }
-        event.prevent_default();
-        let own = event
-            .data_transfer()
-            .and_then(|data| data.get_data(ROW_DRAG_TYPE).ok())
-            .is_some_and(|id| id == self.0.id.to_string());
-        let rows = self.0.dragging.take();
-        if let Some(rows) = rows.filter(|_| own) {
-            let gap = self.drop_gap(f64::from(event.client_y()));
-            self.drop_rows(&rows, gap);
+        };
+        take_row_drag(event);
+        finish_active_drag();
+        self.0.dragging.take();
+        match action {
+            RowDropAction::Move(rows) => self.drop_rows(&rows, gap),
+            RowDropAction::Data(data) => {
+                self.0.row_drag.target.deliver(&data, &gap);
+            }
         }
     }
 

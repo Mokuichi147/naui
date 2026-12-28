@@ -1,6 +1,6 @@
 use crate::sys;
 use crate::AsWidget;
-use naui_core::{ListItem, Point, Result, RowMove, SelectionMode};
+use naui_core::{DragData, ListItem, Point, Result, RowMove, SelectionMode};
 
 /// A list of selectable rows. It scrolls by itself.
 ///
@@ -213,12 +213,13 @@ impl List {
     /// stays on the rows it was on, and [`List::on_reorder`] tells the app what moved
     /// so it can move its own data the same way. Rows that cannot be selected
     /// ([`ListItem::enabled`] `false`, [`ListRow::selectable`] `false`) cannot be
-    /// dragged, but rows can be dropped next to them. Drops from other widgets and
-    /// other apps are refused.
+    /// dragged, but rows can be dropped next to them. To let rows leave the list or
+    /// arrive from another widget, see [`List::set_row_drag`] and
+    /// [`List::on_row_drop`].
     ///
     /// Where the rows will land is shown by the platform: a line between the rows on
-    /// macOS, a gap opening between them on Windows, and a thin line in the accent
-    /// color on Linux and the Web.
+    /// macOS, a gap opening between them on Windows (a line for rows that also carry
+    /// data), and a thin line in the accent color on Linux and the Web.
     ///
     /// On Windows, Alt + Shift + Up / Down also moves the focused row, with the
     /// selection when it is in it, one place (`ListView`'s own keyboard reordering).
@@ -277,6 +278,66 @@ impl List {
     #[inline]
     pub fn move_rows(&self, moved: &RowMove) {
         self.0.move_rows(moved)
+    }
+
+    /// Lets the user drag rows to other widgets and applications, carrying the data `f`
+    /// returns.
+    ///
+    /// `f` receives the dragged rows (ascending) when a drag starts: the row pressed, or
+    /// the selection when that row is selected. Return `None` for rows that cannot leave
+    /// the list. Rows that cannot be selected cannot be dragged.
+    ///
+    /// Widgets of this app receive the data with [`List::on_row_drop`],
+    /// [`Tree::on_item_drop`](crate::Tree::on_item_drop) and `on_drop`. Other
+    /// applications get a copy of [`DragData::text`] and [`DragData::files`] (on the Web
+    /// the text only). A list that is also
+    /// [reorderable](List::set_reorderable) moves the rows by itself when they are
+    /// dropped on it.
+    ///
+    /// ```no_run
+    /// # use naui::{DragData, List};
+    /// # fn wire(todo: &List, tasks: Vec<String>) {
+    /// todo.set_row_drag(move |rows| {
+    ///     let text: Vec<&str> = rows.iter().map(|&row| tasks[row].as_str()).collect();
+    ///     Some(DragData::new().text(text.join("\n")).value(rows.to_vec()))
+    /// });
+    /// # }
+    /// ```
+    #[inline]
+    pub fn set_row_drag(&self, f: impl FnMut(&[usize]) -> Option<DragData> + 'static) {
+        self.0.set_row_drag(f)
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped between the
+    /// rows.
+    ///
+    /// `accepts` is asked while the drag is over the list, with the gap it would land in
+    /// (0 above the first row, the number of rows below the last one), and `f` runs when
+    /// it is dropped. naui changes no rows: put the data into the app's own and set the
+    /// rows again. Rows dragged from this list itself arrive here only while it is not
+    /// [reorderable](List::set_reorderable). What is refused here goes to `on_drop` of
+    /// the list and of the widgets around it.
+    #[inline]
+    pub fn on_row_drop(
+        &self,
+        accepts: impl Fn(&DragData, usize) -> bool + 'static,
+        f: impl FnMut(&DragData, usize) + 'static,
+    ) {
+        self.0.on_row_drop(accepts, f)
+    }
+
+    /// The data dragging `rows` would carry ([`List::set_row_drag`]), for tests and
+    /// automation. Rows that cannot be selected are left out.
+    #[inline]
+    pub fn row_drag_data(&self, rows: &[usize]) -> Option<DragData> {
+        self.0.row_drag_data(rows)
+    }
+
+    /// Drops `data` into the gap `to` through the same path as the user's drop
+    /// ([`List::on_row_drop`]). `false` if it is refused.
+    #[inline]
+    pub fn drop_data_at(&self, data: &DragData, to: usize) -> bool {
+        self.0.drop_data_at(data, to)
     }
 }
 

@@ -931,6 +931,18 @@ const CASES: &[Case] = &[
         "他のアプリがクリップボードを開いている間は、待ってから読み書きする",
         clipboard_waits_for_other_programs,
     ),
+    (
+        "リストの行のデータをほかのリストやウィジェットへ落とせる",
+        rows_are_dropped_on_other_widgets,
+    ),
+    (
+        "ツリーの項目を動かすと、中の項目・選択・開閉もついてくる",
+        tree_drag_items_moves_items_and_their_state,
+    ),
+    (
+        "データを運ぶ行も、実際のマウスのドラッグで並べ替えと受け取りができる",
+        rows_with_data_by_a_real_drag,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -8928,6 +8940,246 @@ fn list_reorder_by_a_real_drag(ui: &Ui) -> Result<()> {
         assert!(
             !native.AllowDrop().expect("AllowDrop"),
             "ドロップを受けるのは行を運んでいる間だけ"
+        );
+        Some(())
+    })
+}
+
+/// The rows and the gap of each drop on a list.
+type RowDrops = Rc<RefCell<Vec<(Vec<usize>, usize)>>>;
+
+/// `set_row_drag` gives the rows data, which goes to `on_row_drop` of another list or
+/// `on_drop` of the nearest widget that accepts it. The rows stay where they are.
+fn rows_are_dropped_on_other_widgets(ui: &Ui) -> Result<()> {
+    use naui_core::{DragData, ListItem, SelectionMode};
+
+    let root = ui.stack(Orientation::Vertical)?;
+    let (from, to) = (ui.list()?, ui.list()?);
+    let (label, field) = (ui.label("ごみ箱")?, ui.text_input("")?);
+    root.append(&from);
+    root.append(&to);
+    root.append(&label);
+    root.append(&field);
+    from.set_items(&[
+        ListItem::new("東京"),
+        ListItem::new("大阪"),
+        ListItem::new("那覇").enabled(false),
+    ]);
+    to.set_items(&ListItem::list(["札幌", "仙台"]));
+    from.set_selection_mode(SelectionMode::Multiple);
+
+    let native = from.native_list_view();
+    assert!(!native.CanDragItems().expect("CanDragItems"));
+    from.set_row_drag(|rows| {
+        (rows != [1]).then(|| DragData::new().text("行").value(rows.to_vec()))
+    });
+    assert!(native.CanDragItems().expect("CanDragItems"));
+    assert!(!native.CanReorderItems().expect("CanReorderItems"));
+    assert!(from.row_drag_data(&[1]).is_none(), "アプリが断った行");
+    assert!(from.row_drag_data(&[2]).is_none(), "選べない行");
+    let data = from.row_drag_data(&[2, 0]).expect("データ");
+    assert_eq!(data.get::<Vec<usize>>(), Some(&vec![0]));
+
+    assert!(!to.drop_data_at(&data, 1), "受け口が無ければ断る");
+    let drops: RowDrops = Rc::default();
+    to.on_row_drop(|_, gap| gap > 0, {
+        let drops = drops.clone();
+        move |data, gap| {
+            let rows = data.get::<Vec<usize>>().cloned().unwrap_or_default();
+            drops.borrow_mut().push((rows, gap));
+        }
+    });
+    assert!(!to.drop_data_at(&data, 0));
+    assert!(to.drop_data_at(&data, 9));
+    assert_eq!(*drops.borrow(), [(vec![0], 2)], "行の数より先は末尾");
+    assert_eq!(list_texts(&from).len(), 3, "行を動かすのはアプリの仕事");
+
+    let outside = Rc::new(Cell::new(0));
+    root.on_drop(|data| data.get::<Vec<usize>>().is_some(), {
+        let outside = outside.clone();
+        move |_| outside.set(outside.get() + 1)
+    });
+    assert!(label.drop_data(&data), "祖先が受ける");
+    assert_eq!(outside.get(), 1);
+    assert!(!label.drop_data(&DragData::new()), "断られたら false");
+    assert!(!field.drop_data(&data), "入力欄には文字として入る");
+    label.on_drop(|_| true, |_| {});
+    assert!(label.drop_data(&data));
+    assert_eq!(outside.get(), 1, "内側が先に受ける");
+    Ok(())
+}
+
+/// The texts of the items the `TreeView` shows, collapsed branches left out.
+fn tree_view_texts(tree: &naui_windows::Tree) -> Vec<String> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::TreeViewNode;
+    use windows_collections::IVector;
+
+    fn collect(nodes: &IVector<TreeViewNode>, texts: &mut Vec<String>) {
+        for index in 0..nodes.Size().expect("Size") {
+            let node = nodes.GetAt(index).expect("節");
+            texts.push(first_text(&node.Content().expect("Content")).unwrap_or_default());
+            if node.IsExpanded().expect("IsExpanded") {
+                collect(&node.Children().expect("Children"), texts);
+            }
+        }
+    }
+    let mut texts = Vec::new();
+    let roots = tree.native_tree_view().RootNodes().expect("RootNodes");
+    collect(&roots, &mut texts);
+    texts
+}
+
+/// `drag_items` moves the items like the user's drop: what is below them, the selection
+/// and the expansion go along, and `on_reorder` is told. `TreeView`'s own reordering
+/// stays off.
+fn tree_drag_items_moves_items_and_their_state(ui: &Ui) -> Result<()> {
+    use naui_core::{SelectionMode, TreeItem, TreeMove, TreePosition};
+
+    let tree = ui.tree()?;
+    tree.set_items(&[
+        TreeItem::new("src")
+            .expanded(true)
+            .children(TreeItem::list(["main.rs", "lib.rs"])),
+        TreeItem::new("docs").child("README"),
+        TreeItem::new("empty"),
+    ]);
+    let moves: Rc<RefCell<Vec<TreeMove>>> = Rc::default();
+    tree.on_reorder({
+        let moves = moves.clone();
+        move |moved| moves.borrow_mut().push(moved.clone())
+    });
+    let selections = Rc::new(Cell::new(0));
+    tree.on_select({
+        let selections = selections.clone();
+        move |_| selections.set(selections.get() + 1)
+    });
+    tree.set_selected(&[0, 1]);
+    let native = tree.native_tree_view();
+    assert!(!native.CanDragItems().expect("CanDragItems"));
+    assert!(!native.CanReorderItems().expect("CanReorderItems"));
+    let to_docs = TreePosition::new([1], 1);
+    tree.drag_items(&[vec![0]], &to_docs);
+    assert!(moves.borrow().is_empty(), "許すまでは何もしない");
+
+    tree.set_reorderable(true);
+    assert!(native.CanDragItems().expect("CanDragItems"));
+    assert!(!native.CanReorderItems().expect("CanReorderItems"));
+    tree.drag_items(&[vec![0]], &TreePosition::new([0, 1], 0));
+    assert!(moves.borrow().is_empty(), "自分の子孫へは移せない");
+    tree.drag_items(&[vec![0]], &to_docs);
+    assert_eq!(*moves.borrow(), [TreeMove::new([[0]], to_docs.clone())]);
+    assert_eq!(
+        tree_view_texts(&tree),
+        ["docs", "empty"],
+        "閉じた枝の中へ入る"
+    );
+    assert_eq!(tree.selection(), [vec![0, 1, 1]]);
+    tree.set_expanded(&[0], true);
+    assert_eq!(
+        tree_view_texts(&tree),
+        ["docs", "README", "src", "main.rs", "lib.rs", "empty"],
+        "開いたまま移る"
+    );
+
+    tree.set_reorder_filter(|moved| moved.to.parent != [1]);
+    let into_empty = TreePosition::new([1], 0);
+    tree.drag_items(&[vec![0, 0]], &into_empty);
+    assert_eq!(moves.borrow().len(), 1, "アプリが断った移動はしない");
+    tree.move_items(&TreeMove::new([[0, 0]], into_empty));
+    assert_eq!(moves.borrow().len(), 1, "move_items は通知しない");
+    tree.set_expanded(&[1], true);
+    assert_eq!(
+        tree_view_texts(&tree),
+        ["docs", "src", "main.rs", "lib.rs", "empty", "README"]
+    );
+
+    // 複数選択の `ListView` でも同じように動く。
+    tree.set_selection_mode(SelectionMode::Multiple);
+    let list = tree.native_list_view().expect("ListView");
+    assert!(list.CanDragItems().expect("CanDragItems"));
+    tree.set_selection(&[vec![0, 0]]);
+    tree.drag_items(&[vec![0, 0]], &TreePosition::new([], 0));
+    assert_eq!(tree.selection(), [vec![0]]);
+    assert_eq!(list.Items().and_then(|items| items.Size()), Ok(6));
+    assert_eq!(
+        selections.get(),
+        0,
+        "選ばれている項目は同じなので on_select は来ない"
+    );
+    Ok(())
+}
+
+/// Rows that carry data do not use `ListView`'s own reordering: the window's root takes
+/// the drop, and moves the rows or hands the data to `on_row_drop`.
+fn rows_with_data_by_a_real_drag(ui: &Ui) -> Result<()> {
+    use naui_core::{DragData, RowMove};
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
+    use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+
+    with_shown_list_for_input(ui, 8, |hwnd, list| {
+        let started = Rc::new(Cell::new(0));
+        list.set_row_drag({
+            let started = started.clone();
+            move |rows| {
+                started.set(started.get() + 1);
+                Some(DragData::new().value(rows.to_vec()))
+            }
+        });
+        let moves: Rc<RefCell<Vec<RowMove>>> = Rc::default();
+        list.on_reorder({
+            let moves = moves.clone();
+            move |moved| moves.borrow_mut().push(moved.clone())
+        });
+        let drops: RowDrops = Rc::default();
+        list.on_row_drop(|_, _| true, {
+            let drops = drops.clone();
+            move |data, gap| {
+                let rows = data.get::<Vec<usize>>().cloned().unwrap_or_default();
+                drops.borrow_mut().push((rows, gap));
+            }
+        });
+        // 行 0 を行 3 の下半分まで運ぶ。`None` は位置が取れないとき。
+        let drag = |done: &dyn Fn() -> bool| {
+            let from = row_screen_point(hwnd, list, 0, 40.0, 0.5)?;
+            let to = row_screen_point(hwnd, list, 3, 40.0, 0.8)?;
+            // SAFETY: 引数は値だけ。
+            let _ = unsafe { SetCursorPos(from.x, from.y) };
+            pump_until(Duration::from_millis(150), || false);
+            send_input(mouse_move_to(from));
+            send_input(mouse_input(MOUSEEVENTF_LEFTDOWN, 0));
+            const STEPS: i32 = 16;
+            for step in 1..=STEPS {
+                send_input(mouse_move_to(POINT {
+                    x: from.x + (to.x - from.x) * step / STEPS,
+                    y: from.y + (to.y - from.y) * step / STEPS,
+                }));
+            }
+            pump_until(Duration::from_millis(300), || false);
+            send_input(mouse_input(MOUSEEVENTF_LEFTUP, 0));
+            pump_until(Duration::from_secs(3), done);
+            Some(())
+        };
+
+        // 並べ替えられないリストでは、自分の行も `on_row_drop` へ届く。
+        drag(&|| !drops.borrow().is_empty())?;
+        if started.get() == 0 {
+            println!("     (ドラッグが始まらない環境なので、確かめずに通す)");
+            return None;
+        }
+        assert_eq!(*drops.borrow(), [(vec![0], 4)]);
+        assert!(moves.borrow().is_empty());
+
+        // 並べ替えられるリストでは、行が動いて `on_row_drop` へは来ない。
+        list.set_reorderable(true);
+        pump_until(Duration::from_millis(500), || false);
+        drag(&|| !moves.borrow().is_empty())?;
+        assert_eq!(*moves.borrow(), [RowMove::new([0], 4)]);
+        assert_eq!(drops.borrow().len(), 1);
+        assert_eq!(list_texts(list)[..4], ["行 1", "行 2", "行 3", "行 0"]);
+        assert!(
+            !list.native_list_view().AllowDrop().expect("AllowDrop"),
+            "ListView 自身の並べ替えは使わない"
         );
         Some(())
     })

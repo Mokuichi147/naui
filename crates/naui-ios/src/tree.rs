@@ -16,23 +16,27 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
-use naui_core::{Align, Result, SelectionMode, TreeItem, TreeRowSource, VisibleItems};
+use naui_core::{
+    finish_active_drag, tree_drop_spots, Align, DragData, Result, SelectionMode, TreeDragging,
+    TreeDropAction, TreeDropMark, TreeDropSpot, TreeItem, TreeMove, TreePosition, TreeRowSource,
+    VisibleItems, DRAG_EXPAND_DELAY,
+};
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol as _;
 use objc2::MainThreadMarker;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 use objc2_ui_kit::{
-    NSObjectUIAccessibility as _, UIAccessibilityExpandedStatus, UIButton, UIButtonConfiguration,
-    UIColor, UIControlEvents, UIImage, UITableView, UITableViewCell, UITableViewRowAnimation,
-    UIView,
+    NSIndexPathUIKitAdditions as _, NSObjectUIAccessibility as _, UIAccessibilityExpandedStatus,
+    UIButton, UIButtonConfiguration, UIColor, UIControlEvents, UIDropOperation, UIImage,
+    UITableView, UITableViewCell, UITableViewDropIntent, UITableViewRowAnimation, UIView,
 };
 
 use crate::button::configured_button;
 use crate::layout::{self, Available, RetainView as _};
 use crate::list::{
-    claim, path_of, text_height, CellContent, CellOwner, RowCell, RowModel, RowsView,
-    SelectionHandler, Slot, TextLines, MIN_ROW_HEIGHT, ROW_MARGIN, ROW_PADDING,
+    claim, path_of, text_height, CellContent, CellOwner, DragPlace, DropAnswer, RowCell, RowModel,
+    RowsView, SelectionHandler, Slot, TextLines, MIN_ROW_HEIGHT, ROW_MARGIN, ROW_PADDING,
 };
 use crate::trampoline::{ActionTarget, Handler};
 use crate::widgets::{impl_widget, Widget};
@@ -46,6 +50,9 @@ const DISCLOSURE: f64 = 28.0;
 /// The space before the disclosure button. With it, its chevron lines up with the
 /// content of other lists.
 const LEADING: f64 = 8.0;
+
+/// The thickness of the line showing where a drop lands.
+const DROP_LINE: f64 = 2.0;
 
 /// The widgets of items made from [`TreeRow`]s, by path.
 type Contents = HashMap<Vec<usize>, Rc<dyn Widget>>;
@@ -188,6 +195,11 @@ struct TreeInner {
     mode: Cell<SelectionMode>,
     on_select: SelectionHandler,
     on_expand: ExpandHandler,
+    drag: TreeDragging,
+    /// The line showing where a drop lands, while it is shown.
+    drop_line: RefCell<Option<Retained<UIView>>>,
+    /// The collapsed branch the drag rests on, and how often that has changed.
+    hover: RefCell<(Option<Vec<usize>>, u64)>,
 }
 
 /// A list whose nested items can be expanded and collapsed (`UITableView`).
@@ -558,6 +570,212 @@ impl RowModel for TreeInner {
             self.on_select.with(|f| f(&first));
         }
     }
+
+    fn begin_drag(&self, index: usize) -> Option<(usize, Option<DragData>)> {
+        let path = self.path_at(index).filter(|_| self.drag.can_drag())?;
+        let items = TreeDragging::grabbed(&self.items.borrow(), &self.selection.borrow(), &path);
+        let count = items.len();
+        Some((count, self.drag.begin(items)?))
+    }
+
+    fn end_drag(&self) {
+        self.drag_left();
+        self.drag.end();
+    }
+
+    fn takes_drag(&self) -> bool {
+        self.drag.takes_part()
+    }
+
+    fn drag_moved(&self, at: DragPlace) -> Option<DropAnswer> {
+        self.rest_on(self.branch_at(at.point));
+        let Some((spot, action)) = self.drop_at(at.point) else {
+            self.show_drop_line(None);
+            return None;
+        };
+        let operation = match action {
+            TreeDropAction::Move(_) => UIDropOperation::Move,
+            TreeDropAction::Data(_) => UIDropOperation::Copy,
+        };
+        // 行の中へ入るときは UIKit が行を目立たせる。間へ入るときに UIKit が開ける
+        // すき間では、どの段に入るのか分からないので、字下げした線を引く。
+        Some(match spot.mark {
+            TreeDropMark::Row(_) => {
+                self.show_drop_line(None);
+                (
+                    operation,
+                    UITableViewDropIntent::InsertIntoDestinationIndexPath,
+                )
+            }
+            TreeDropMark::Line { gap, level } => {
+                self.show_drop_line(Some((gap, level)));
+                (operation, UITableViewDropIntent::Unspecified)
+            }
+        })
+    }
+
+    fn drag_left(&self) {
+        self.rest_on(None);
+        self.show_drop_line(None);
+    }
+
+    fn drag_dropped(&self, at: DragPlace) -> bool {
+        self.drag_left();
+        let Some((spot, action)) = self.drop_at(at.point) else {
+            return false;
+        };
+        finish_active_drag();
+        match action {
+            TreeDropAction::Move(moved) => {
+                self.apply_move(&moved, true);
+                true
+            }
+            TreeDropAction::Data(data) => self.drag.rows.target.deliver(&data, &spot.position),
+        }
+    }
+}
+
+impl TreeInner {
+    fn update_dragging(&self) {
+        self.view.set_dragging(
+            self.drag.can_drag(),
+            self.drag.is_reorderable() || self.drag.rows.target.is_set(),
+        );
+    }
+
+    /// The items at `paths` that can be dragged.
+    fn draggable_items(&self, paths: &[Vec<usize>]) -> Vec<Vec<usize>> {
+        let items = self.items.borrow();
+        paths
+            .iter()
+            .filter(|path| TreeItem::selectable(&items, path))
+            .cloned()
+            .collect()
+    }
+
+    /// Moves the items and, with them, the selection and the expansion, notifies if
+    /// asked, and shows the items anew.
+    ///
+    /// The app moves its data in the notification, and rows from a builder read it, so
+    /// the rows are built only after it. If the app replaced the items in it, they are
+    /// shown already.
+    fn apply_move(&self, moved: &TreeMove, notify: bool) {
+        moved.apply(&mut self.items.borrow_mut(), |item| &mut item.children);
+        self.rows.move_items(moved);
+        let expanded = moved.new_expanded(&self.expanded.borrow(), &self.items.borrow());
+        self.expanded.replace(expanded);
+        let selection = moved.new_paths(&self.selection.borrow());
+        self.selection.replace(selection);
+        // 組み立てた行は元のパスで覚えているので、組み立て直す。
+        self.forget_built();
+        let generation = self.rows.generation();
+        if notify {
+            self.drag.notify(moved);
+        }
+        if self.rows.generation() == generation {
+            self.reload();
+        }
+    }
+
+    /// The row at `point` of the table, how far down it that is (0 to 1), and how deep
+    /// it is indented.
+    fn place_at(&self, point: CGPoint) -> (Option<usize>, f64, usize) {
+        let table = &self.native;
+        let start = match layout::is_rtl(table) {
+            true => table.bounds().size.width - point.x,
+            false => point.x,
+        };
+        let level = ((start - content_start(1)) / INDENT + 1.0).max(1.0) as usize;
+        if point.y < 0.0 && self.count() > 0 {
+            return (Some(0), 0.0, level);
+        }
+        let Some(path) = table.indexPathForRowAtPoint(point) else {
+            return (None, 0.0, level);
+        };
+        let rect = table.rectForRowAtIndexPath(&path);
+        let fraction = (point.y - rect.origin.y) / rect.size.height.max(1.0);
+        (Some(path.row() as usize), fraction, level)
+    }
+
+    /// Where a drop at `point` would land and what it would do.
+    fn drop_at(&self, point: CGPoint) -> Option<(TreeDropSpot, TreeDropAction)> {
+        let (row, fraction, level) = self.place_at(point);
+        let shown = self.shown.borrow().clone();
+        let spots = tree_drop_spots(&self.items.borrow(), &shown, row, fraction, level);
+        let proposals = self.drag.proposals(&self.items.borrow(), spots);
+        self.drag.choose(proposals)
+    }
+
+    /// The collapsed branch at `point`.
+    fn branch_at(&self, point: CGPoint) -> Option<Vec<usize>> {
+        let path = self.path_at(self.place_at(point).0?)?;
+        let collapsed = self.is_branch(&path) && !self.expanded.borrow().contains(&path);
+        collapsed.then_some(path)
+    }
+
+    /// Expands `path` once the drag has rested on it long enough.
+    fn rest_on(&self, path: Option<Vec<usize>>) {
+        let turn = {
+            let mut hover = self.hover.borrow_mut();
+            if hover.0 == path {
+                return;
+            }
+            hover.0 = path.clone();
+            hover.1 += 1;
+            hover.1
+        };
+        let Some(path) = path else {
+            return;
+        };
+        let weak = self.this.clone();
+        crate::main_thread::defer_after(self.view.mtm, DRAG_EXPAND_DELAY, move || {
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            // その間に別の行へ移っていたら開かない。
+            if inner.hover.borrow().1 == turn {
+                inner.toggle(&path, true);
+            }
+        });
+    }
+
+    /// Draws the line above row `gap`, indented as an item `level` deep, or removes it.
+    fn show_drop_line(&self, place: Option<(usize, usize)>) {
+        let Some((gap, level)) = place else {
+            if let Some(line) = self.drop_line.take() {
+                line.removeFromSuperview();
+            }
+            return;
+        };
+        let table = &self.native;
+        let line = self
+            .drop_line
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                let line = UIView::new(self.view.mtm);
+                line.setBackgroundColor(table.tintColor().as_deref());
+                line.setUserInteractionEnabled(false);
+                line
+            })
+            .clone();
+        let y = match gap.checked_sub(1) {
+            Some(above) => {
+                let rect = table.rectForRowAtIndexPath(&path_of(above));
+                rect.origin.y + rect.size.height
+            }
+            None => 0.0,
+        };
+        let start = content_start(level);
+        let width = (table.bounds().size.width - start).max(0.0);
+        let x = if layout::is_rtl(table) { 0.0 } else { start };
+        let y = (y - DROP_LINE / 2.0).max(0.0);
+        line.setFrame(CGRect::new(
+            CGPoint::new(x, y),
+            CGSize::new(width, DROP_LINE),
+        ));
+        // あとから出たセルの下に隠れないよう、毎回いちばん上へ出す。
+        table.addSubview(&line);
+    }
 }
 
 impl Tree {
@@ -579,6 +797,9 @@ impl Tree {
             mode: Cell::new(SelectionMode::Single),
             on_select: SelectionHandler::default(),
             on_expand: Handler::default(),
+            drag: TreeDragging::default(),
+            drop_line: RefCell::new(None),
+            hover: RefCell::default(),
         });
         inner
             .view
@@ -858,6 +1079,118 @@ impl Tree {
     /// Called with the item's path and its new state when its expansion changes.
     pub fn on_expand(&self, f: impl FnMut(&[usize], bool) + 'static) {
         self.0.on_expand.put(Box::new(f));
+    }
+
+    /// Lets the user move the items by dragging them within this tree: to another place
+    /// among their siblings, or into another branch. Off by default.
+    ///
+    /// This is `UITableView`'s own drag and drop: the user presses an item long and drags
+    /// it, or the selection when the item pressed is selected. Near the edge of a row the
+    /// items land beside it, where a line in the tint color is drawn, and in the middle
+    /// **into** it, after its last child, where the row is highlighted. UIKit scrolls
+    /// near an edge, and a
+    /// collapsed branch expands while the drag rests on it ([`Tree::on_expand`] is
+    /// called). Items cannot be dropped into themselves, and those that cannot be
+    /// selected cannot be dragged. naui moves the items when they are dropped
+    /// ([`Tree::on_reorder`]).
+    ///
+    /// A leaf takes items too and becomes a branch, since an empty folder is a leaf as
+    /// well. Say which items take others with [`Tree::set_reorder_filter`].
+    pub fn set_reorderable(&self, reorderable: bool) {
+        self.0.drag.set_reorderable(reorderable);
+        self.0.update_dragging();
+    }
+
+    pub fn is_reorderable(&self) -> bool {
+        self.0.drag.is_reorderable()
+    }
+
+    /// Decides which moves the user can make. It is asked while the drag is over the
+    /// tree, and a place it returns `false` for is not offered. Every move is allowed by
+    /// default. [`Tree::move_items`] does not ask it.
+    pub fn set_reorder_filter(&self, f: impl Fn(&TreeMove) -> bool + 'static) {
+        self.0.drag.set_filter(f);
+    }
+
+    /// Called after the user moved items by dragging them ([`Tree::set_reorderable`]).
+    ///
+    /// The selection and the expansion have followed the items ([`Tree::on_select`] is
+    /// not called). Move the app's data the same way with [`TreeMove::apply`]; the rows
+    /// on screen are built again once this returns, and for rows from
+    /// [`Tree::set_row_builder`] they read it.
+    pub fn on_reorder(&self, f: impl FnMut(&TreeMove) + 'static) {
+        self.0.drag.set_on_reorder(f);
+    }
+
+    /// Moves the items at `paths` to `to` through the same path as the user's drop
+    /// (notifies). Does nothing unless the tree is reorderable and the move is possible
+    /// and allowed ([`Tree::set_reorder_filter`]); items that cannot be selected stay
+    /// where they are.
+    pub fn drag_items(&self, paths: &[Vec<usize>], to: &TreePosition) {
+        if !self.is_reorderable() {
+            return;
+        }
+        let moved = TreeMove::new(self.0.draggable_items(paths), to.clone());
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved.filter(|moved| self.0.drag.allows(moved)) {
+            self.0.apply_move(&moved, true);
+        }
+    }
+
+    /// Moves items without notifying. The selection and the expansion stay on the items
+    /// they were on. Does nothing if the move is impossible ([`TreeMove::within`]).
+    pub fn move_items(&self, moved: &TreeMove) {
+        let moved = moved.within(&self.0.items.borrow());
+        if let Some(moved) = moved {
+            self.0.apply_move(&moved, false);
+        }
+    }
+
+    /// Lets the user drag items to other widgets and applications, carrying the data `f`
+    /// returns.
+    ///
+    /// `f` receives the paths of the dragged items when a drag starts: the item pressed,
+    /// or the selection when that item is selected, without those inside another one of
+    /// them. Return `None` for items that cannot leave the tree. Items that cannot be
+    /// selected cannot be dragged. Widgets of this app receive the data with
+    /// `List::on_row_drop`, [`Tree::on_item_drop`] and `on_drop`; other applications get
+    /// a copy of [`DragData::text`] and [`DragData::files`]. A tree that is also
+    /// reorderable moves the items by itself when they are dropped on it.
+    pub fn set_item_drag(&self, f: impl FnMut(&[Vec<usize>]) -> Option<DragData> + 'static) {
+        self.0.drag.rows.set_source(f);
+        self.0.update_dragging();
+    }
+
+    /// Lets data dragged from a `List` or `Tree` of this app be dropped on the items.
+    ///
+    /// `accepts` is asked while the drag is over the tree, with the place it would land,
+    /// and `f` runs when it is dropped. naui changes no items: put the data into the
+    /// app's own and set the items again. Items dragged from this tree itself arrive here
+    /// only while it is not [reorderable](Tree::set_reorderable). What is refused here
+    /// goes to `on_drop` of the tree and of the widgets around it.
+    pub fn on_item_drop(
+        &self,
+        accepts: impl Fn(&DragData, &TreePosition) -> bool + 'static,
+        f: impl FnMut(&DragData, &TreePosition) + 'static,
+    ) {
+        self.0.drag.rows.target.set(accepts, f);
+        self.0.update_dragging();
+    }
+
+    /// The data dragging the items at `paths` would carry ([`Tree::set_item_drag`]), for
+    /// tests and automation. Items that cannot be selected are left out.
+    pub fn item_drag_data(&self, paths: &[Vec<usize>]) -> Option<DragData> {
+        let moved = TreeMove::new(self.0.draggable_items(paths), TreePosition::default());
+        (!moved.items.is_empty())
+            .then(|| self.0.drag.rows.data_of(&moved.items))
+            .flatten()
+    }
+
+    /// Drops `data` at `to` through the same path as the user's drop
+    /// ([`Tree::on_item_drop`]). `false` if it is refused or `to` does not exist.
+    pub fn drop_data_at(&self, data: &DragData, to: &TreePosition) -> bool {
+        let to = to.within(&self.0.items.borrow());
+        to.is_some_and(|to| self.0.drag.rows.target.deliver(data, &to))
     }
 
     /// The table. Public as a backend-specific escape hatch.

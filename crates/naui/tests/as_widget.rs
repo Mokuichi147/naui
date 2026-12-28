@@ -16,9 +16,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use naui::{
-    testing, AsWidget, Canvas, DialogButtons, DialogResponse, EventResponse, FileEntry, GridCell,
-    Key, KeyEvent, Length, ListRow, Modifiers, Orientation, Result, Shortcut, Sizing, TableCells,
-    TableColumn, Ui, Widget, Window,
+    testing, AsWidget, Canvas, DialogButtons, DialogResponse, DragData, EventResponse, FileEntry,
+    GridCell, Key, KeyEvent, Length, ListRow, Modifiers, Orientation, Result, Shortcut, Sizing,
+    TableCells, TableColumn, Ui, Widget, Window,
 };
 
 naui::test_cases!(
@@ -448,6 +448,17 @@ async fn common_methods_reach_the_inner_widget(ui: Ui) -> Result<()> {
     // 中のウィジェットへ落としても同じ閉包が受ける (閉包は中のウィジェットに付いた)。
     canvas.drop_files(&[FileEntry::from_path("/tmp/notes.txt")]);
     testing::wait_until(&ui, || dropped.borrow().len() == 2).await?;
+
+    // on_drop / drop_data も、自前の型と中のウィジェットのどちらからでも届く。
+    let tracks = Rc::new(RefCell::new(Vec::new()));
+    probe.on_drop(|data| data.get::<u32>().is_some(), {
+        let tracks = tracks.clone();
+        move |data| tracks.borrow_mut().extend(data.get::<u32>().copied())
+    });
+    assert!(probe.drop_data(&DragData::new().value(7_u32)));
+    assert!(canvas.drop_data(&DragData::new().value(8_u32)));
+    assert!(!probe.drop_data(&DragData::new().text("7")));
+    assert_eq!(*tracks.borrow(), [7, 8]);
 
     // Web のクラスと属性も、中のウィジェットの要素へ届く。
     #[cfg(target_arch = "wasm32")]

@@ -109,7 +109,8 @@ define_class!(
                 NSString::from_str(ANY_DATA),
                 NSString::from_str(FOLDER),
             ]);
-            session.hasItemsConformingToTypeIdentifiers(&types)
+            crate::drag::carries_rows(session)
+                || session.hasItemsConformingToTypeIdentifiers(&types)
         }
 
         #[unsafe(method_id(dropInteraction:sessionDidUpdate:))]
@@ -118,7 +119,12 @@ define_class!(
             _interaction: &UIDropInteraction,
             session: &ProtocolObject<dyn UIDropSession>,
         ) -> Retained<UIDropProposal> {
-            let operation = if self.target(session).is_some() {
+            let taken = if crate::drag::carries_rows(session) {
+                crate::drag::accepted_from(self.view_under(session))
+            } else {
+                self.target(session).is_some()
+            };
+            let operation = if taken {
                 UIDropOperation::Copy
             } else {
                 UIDropOperation::Cancel
@@ -132,6 +138,10 @@ define_class!(
             _interaction: &UIDropInteraction,
             session: &ProtocolObject<dyn UIDropSession>,
         ) {
+            if crate::drag::carries_rows(session) {
+                crate::drag::drop_from(self.view_under(session));
+                return;
+            }
             let Some(target) = self.target(session) else {
                 return;
             };
@@ -146,7 +156,7 @@ define_class!(
 );
 
 impl DropDelegate {
-    /// Makes `view` a destination for file drops. The delegate is held by the caller.
+    /// Makes `view` a destination for drops of files and of rows (`drag`). The delegate is held by the caller.
     pub(crate) fn attach(view: &UIView, window: Rc<FileDropHandler>) -> Retained<Self> {
         let mtm = MainThreadMarker::from(view);
         let this = Self::alloc(mtm).set_ivars(DropState {
@@ -163,10 +173,14 @@ impl DropDelegate {
     }
 
     fn target(&self, session: &ProtocolObject<dyn UIDropSession>) -> Option<Rc<FileDropHandler>> {
+        self.ivars().view.load()?;
+        target_from(self.view_under(session), Some(self.ivars().window.clone()))
+    }
+
+    /// The deepest view under the finger.
+    fn view_under(&self, session: &ProtocolObject<dyn UIDropSession>) -> Option<Retained<UIView>> {
         let view = self.ivars().view.load()?;
-        let point = session.locationInView(&view);
-        let hit = view.hitTest_withEvent(point, None);
-        target_from(hit, Some(self.ivars().window.clone()))
+        view.hitTest_withEvent(session.locationInView(&view), None)
     }
 }
 

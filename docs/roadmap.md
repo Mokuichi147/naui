@@ -281,16 +281,15 @@ platform has.
       `GtkListView` with `GtkTreeListModel`, which would change the widget apps
       reach natively and redo the rules for rows that cannot be selected and for
       selections hidden in a collapsed branch.
-- [ ] **Dragging between widgets and out of the app.** A drag today stays
-      inside one `List` (reordering, v0.18.0) or comes in as files
-      (`on_file_drop`). Rearranging the items of a `Tree`, dragging a row to
-      another `List` or a `Tree`, onto any widget, and out to other apps as
-      files or text use the same native machinery (`NSDraggingSource`,
-      `GtkDragSource` and `GtkDropTarget`, WinUI's `CanDragItems` and
-      `DragStarting`, HTML drag and drop), and the mark a drag already carries
-      for its list is the shape they grow from.
-      Decided first: what a drag carries (rows of a known widget, or data by
-      type as a clipboard holds), and which widgets take drops.
+- [x] **Dragging between widgets and out of the app.** The items of a `Tree`
+      are rearranged by dragging (`Tree::set_reorderable`), and the rows of a
+      `List` or `Tree` go to another `List` or `Tree`, onto any widget
+      (`on_drop`), and out to other apps as files or text (text only on the
+      Web). A drag carries what the app attaches to it (`List::set_row_drag`,
+      `Tree::set_item_drag`): a value of the app's own type, told apart by that
+      type, beside the text and files other apps get. naui moves items only
+      inside one widget; between widgets it tells the app where the data was
+      dropped.
 - [x] **Printing.** All five have a print pipeline (`NSPrintOperation`,
       `UIPrintInteractionController`, `GtkPrintOperation`, Windows'
       `PrintManager` through window interop, and CSS for `window.print()`).

@@ -240,6 +240,22 @@ fn main() {
             "組み立てる行のリストも並べ替えられる",
             list_reorder_with_row_builder,
         ),
+        (
+            "行のデータがほかのウィジェットと外のアプリへ渡る",
+            rows_are_dropped_on_other_widgets,
+        ),
+        (
+            "ツリーの項目をドラッグで移すと選択と開閉がついてくる",
+            tree_drag_items_moves_items_and_their_state,
+        ),
+        (
+            "ツリーの項目の移動が NSOutlineView のドラッグを通る",
+            tree_reorder_goes_through_outline_drag_and_drop,
+        ),
+        (
+            "組み立てる項目のツリーも並べ替えられる",
+            tree_reorder_with_row_builder,
+        ),
         ("リストが選べない行を飛ばす", list_skips_disabled_rows),
         (
             "行のクリックがクロージャへ届く",
@@ -11014,12 +11030,12 @@ fn list_drag_rows_moves_rows_and_selection(ui: &Ui) -> Result<()> {
 }
 
 define_class!(
-    /// Stands in for the `NSDraggingInfo` of a drag of rows: the source of the drag and
-    /// the pasteboard.
+    /// Stands in for the `NSDraggingInfo` of a drag of rows: the source of the drag, the
+    /// pasteboard and the pointer position in the window.
     #[unsafe(super(objc2_foundation::NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NauiTestRowDraggingInfo"]
-    #[ivars = (Option<Retained<AnyObject>>, Retained<objc2_app_kit::NSPasteboard>)]
+    #[ivars = (Option<Retained<AnyObject>>, Retained<objc2_app_kit::NSPasteboard>, Cell<NSPoint>)]
     struct FakeRowDraggingInfo;
 
     unsafe impl NSObjectProtocol for FakeRowDraggingInfo {}
@@ -11034,8 +11050,25 @@ define_class!(
         fn dragging_pasteboard(&self) -> Retained<objc2_app_kit::NSPasteboard> {
             self.ivars().1.clone()
         }
+
+        #[unsafe(method(draggingLocation))]
+        fn dragging_location(&self) -> NSPoint {
+            self.ivars().2.get()
+        }
     }
 );
+
+impl FakeRowDraggingInfo {
+    fn new(source: Option<&NSView>, pasteboard: &objc2_app_kit::NSPasteboard) -> Retained<Self> {
+        let mtm = MainThreadMarker::new().expect("main thread");
+        let source = source.map(|view| {
+            let view: &AnyObject = view;
+            view.retain()
+        });
+        let info = Self::alloc(mtm).set_ivars((source, pasteboard.retain(), Cell::default()));
+        unsafe { msg_send![super(info), init] }
+    }
+}
 
 /// A drag of rows goes through `NSTableView`'s data source: only selectable rows put
 /// something on the pasteboard, only the table's own rows can be dropped (always
@@ -11079,17 +11112,9 @@ fn list_reorder_goes_through_table_drag_and_drop(ui: &Ui) -> Result<()> {
     assert!(writer(1).is_none(), "選べない行はつかめない");
     assert_eq!(table.registeredDraggedTypes().len(), 1);
 
-    let mtm = MainThreadMarker::new().expect("main thread");
     let pasteboard = NSPasteboard::pasteboardWithUniqueName();
-    let info_from = |source: Option<Retained<AnyObject>>| {
-        let info = FakeRowDraggingInfo::alloc(mtm).set_ivars((source, pasteboard.clone()));
-        let info: Retained<FakeRowDraggingInfo> = unsafe { msg_send![super(info), init] };
-        info
-    };
-    let own = info_from(Some(Retained::into_super(Retained::into_super(
-        Retained::into_super(Retained::into_super(Retained::into_super(table.clone()))),
-    ))));
-    let foreign = info_from(None);
+    let own = FakeRowDraggingInfo::new(Some(&table), &pasteboard);
+    let foreign = FakeRowDraggingInfo::new(None, &pasteboard);
     let validate = |info: &FakeRowDraggingInfo, row: NSInteger| -> NSDragOperation {
         unsafe {
             msg_send![&*source, tableView: &*table, validateDrop: info,
@@ -11170,6 +11195,410 @@ fn list_reorder_with_row_builder(ui: &Ui) -> Result<()> {
         .expect("動いた先の行が作られること");
     let label = find_label(&cell).expect("行にラベルがあること");
     assert_eq!(label, "行 1", "動いた先はアプリのデータから組み立てる");
+    Ok(())
+}
+
+/// Rows with data are dropped on another list and, where it refuses them, on the widget
+/// around it. The window hands them to the other widgets, and what other applications
+/// can take is on the pasteboard.
+fn rows_are_dropped_on_other_widgets(ui: &Ui) -> Result<()> {
+    use naui_core::DragData;
+    use objc2_app_kit::{
+        NSDragOperation, NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeString,
+        NSPasteboardWriting, NSTableViewDropOperation,
+    };
+    use objc2_foundation::{NSArray, NSIndexSet, NSInteger};
+
+    let window = ui.window("行を運ぶ", 400.0, 400.0)?;
+    let root = ui.stack(Orientation::Vertical)?;
+    let (from, to) = (ui.list()?, ui.list()?);
+    let label = ui.label("ごみ箱")?;
+    for list in [&from, &to] {
+        list.set_sizing(Sizing::fixed(300.0, 120.0));
+        root.append(list);
+    }
+    root.append(&label);
+    window.set_child(&root);
+    from.set_items(&[
+        ListItem::new("東京"),
+        ListItem::new("大阪"),
+        ListItem::new("那覇").enabled(false),
+    ]);
+    to.set_items(&ListItem::list(["札幌", "仙台"]));
+    window.show();
+    pump(0.1);
+
+    from.set_selection_mode(SelectionMode::Multiple);
+    from.set_selection(&[0, 1]);
+    let asked = Rc::new(Cell::new(0));
+    from.set_row_drag({
+        let asked = asked.clone();
+        move |rows| {
+            asked.set(asked.get() + 1);
+            let data = DragData::new().text("行").files(["/tmp/行.txt"]);
+            (rows != [1]).then(|| data.value(rows.to_vec()))
+        }
+    });
+    let table = from.native_table();
+    let source = unsafe { table.dataSource() }.expect("データソースがあること");
+    let writer = |row: NSInteger| -> Option<Retained<ProtocolObject<dyn NSPasteboardWriting>>> {
+        unsafe { msg_send![&*source, tableView: &*table, pasteboardWriterForRow: row] }
+    };
+    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let no_session: Option<&AnyObject> = None;
+    // AppKit と同じ順に、行ごとの中身を集めてから始める。
+    let begin = || {
+        let writers: Vec<_> = [0, 1].into_iter().filter_map(writer).collect();
+        assert_eq!(writers.len(), 2, "選択ごと動く");
+        assert!(writer(2).is_none(), "選べない行はつかめない");
+        pasteboard.clearContents();
+        assert!(pasteboard.writeObjects(&NSArray::from_retained_slice(&writers)));
+        let rows = NSIndexSet::indexSetWithIndexesInRange(objc2_foundation::NSRange::new(0, 2));
+        let _: () = unsafe {
+            msg_send![&*source, tableView: &*table, draggingSession: no_session,
+                willBeginAtPoint: NSPoint::ZERO, forRowIndexes: &*rows]
+        };
+    };
+    let end = || {
+        let _: () = unsafe {
+            msg_send![&*source, tableView: &*table, draggingSession: no_session,
+                endedAtPoint: NSPoint::ZERO, operation: NSDragOperation::Move]
+        };
+    };
+
+    type Drops = Rc<RefCell<Vec<(Vec<usize>, usize)>>>;
+    let rows_of = |data: &DragData| data.get::<Vec<usize>>().cloned().unwrap_or_default();
+    let (drops, outside) = (Drops::default(), Drops::default());
+    to.on_row_drop(|_, gap| gap > 0, {
+        let drops = drops.clone();
+        move |data, gap| drops.borrow_mut().push((rows_of(data), gap))
+    });
+    root.on_drop(|data| data.get::<Vec<usize>>().is_some(), {
+        let outside = outside.clone();
+        move |data| outside.borrow_mut().push((rows_of(data), 0))
+    });
+    window.on_file_drop(|_| panic!("行はファイルのドロップにならない"));
+
+    let info = FakeRowDraggingInfo::new(Some(&table), &pasteboard);
+    let target = to.native_table();
+    let sink = unsafe { target.dataSource() }.expect("データソースがあること");
+    let validate = |row: NSInteger| -> NSDragOperation {
+        unsafe {
+            msg_send![&*sink, tableView: &*target, validateDrop: &*info,
+                proposedRow: row, proposedDropOperation: NSTableViewDropOperation::Above]
+        }
+    };
+    let accept = |row: NSInteger| -> bool {
+        unsafe {
+            msg_send![&*sink, tableView: &*target, acceptDrop: &*info,
+                row: row, dropOperation: NSTableViewDropOperation::Above]
+        }
+    };
+    assert_eq!(validate(1), NSDragOperation::None, "始まるまでは受けない");
+    begin();
+    assert_eq!(
+        pasteboard
+            .stringForType(unsafe { NSPasteboardTypeString })
+            .map(|text| text.to_string())
+            .as_deref(),
+        Some("行")
+    );
+    assert!(pasteboard
+        .stringForType(unsafe { NSPasteboardTypeFileURL })
+        .is_some());
+    assert_eq!(validate(1), NSDragOperation::Move);
+    assert!(accept(1));
+    assert_eq!(*drops.borrow(), [(vec![0, 1], 1)]);
+    assert_eq!(list_texts(&from).len(), 3, "行を動かすのはアプリの仕事");
+    assert!(!accept(1), "一度だけ");
+    end();
+
+    begin();
+    assert_eq!(validate(0), NSDragOperation::Move, "外側が受ける");
+    assert!(accept(0));
+    assert_eq!(outside.borrow().len(), 1);
+    end();
+
+    // 表の外では、窓がポインターの下のウィジェットへ渡す。
+    let native = window.native_window();
+    let view = label.native_view();
+    let bounds = view.bounds();
+    info.ivars().2.set(view.convertPoint_toView(
+        NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0),
+        None,
+    ));
+    let entered = || -> NSDragOperation { unsafe { msg_send![&*native, draggingEntered: &*info] } };
+    assert_eq!(entered(), NSDragOperation::None, "終わったら受けない");
+    begin();
+    assert_eq!(entered(), NSDragOperation::Move);
+    let taken: bool = unsafe { msg_send![&*native, performDragOperation: &*info] };
+    assert!(taken);
+    assert_eq!(outside.borrow().len(), 2);
+    end();
+    assert!(asked.get() > 0);
+
+    // naui で作ったほかのアプリの行は、ただのファイルのドロップになる。
+    let files = Rc::new(Cell::new(0));
+    window.on_file_drop({
+        let files = files.clone();
+        move |dropped| files.set(files.get() + dropped.len())
+    });
+    let other = NSPasteboard::pasteboardWithUniqueName();
+    let item = objc2_app_kit::NSPasteboardItem::new();
+    for mark in ["dev.naui.list-rows", "dev.naui.list-rows.1"] {
+        item.setString_forType(&NSString::from_str("0"), &NSString::from_str(mark));
+    }
+    item.setString_forType(&NSString::from_str("file:///tmp/a.txt"), unsafe {
+        NSPasteboardTypeFileURL
+    });
+    let item: Retained<ProtocolObject<dyn objc2_app_kit::NSPasteboardWriting>> =
+        ProtocolObject::from_retained(item);
+    assert!(other.writeObjects(&NSArray::from_retained_slice(&[item])));
+    let foreign = FakeRowDraggingInfo::new(None, &other);
+    foreign.ivars().2.set(info.ivars().2.get());
+    let operation: NSDragOperation = unsafe { msg_send![&*native, draggingEntered: &*foreign] };
+    assert_eq!(operation, NSDragOperation::Copy);
+    let taken: bool = unsafe { msg_send![&*native, performDragOperation: &*foreign] };
+    assert!(taken);
+    assert_eq!(files.get(), 1);
+
+    // コードからの入口。
+    let data = from.row_drag_data(&[2, 0]).expect("データ");
+    assert_eq!(data.get::<Vec<usize>>(), Some(&vec![0]));
+    assert!(!to.drop_data_at(&data, 0) && to.drop_data_at(&data, 9));
+    assert_eq!(drops.borrow()[1], (vec![0], 2));
+    assert!(label.drop_data(&data));
+    assert_eq!(outside.borrow().len(), 3);
+    assert!(!label.drop_data(&DragData::new()), "断られたら false");
+    window.close();
+    Ok(())
+}
+
+/// A shown tree: src(main.rs, lib.rs) expanded, docs(README), empty.
+fn shown_drag_tree(ui: &Ui) -> Result<(naui_macos::Window, naui_macos::Tree)> {
+    let window = ui.window("ツリーのドラッグ", 360.0, 320.0)?;
+    let tree = ui.tree()?;
+    tree.set_sizing(Sizing::fill());
+    tree.set_items(&[
+        TreeItem::new("src")
+            .expanded(true)
+            .children(TreeItem::list(["main.rs", "lib.rs"])),
+        TreeItem::new("docs").child("README"),
+        TreeItem::new("empty"),
+    ]);
+    window.set_child(&tree);
+    window.show();
+    pump(0.1);
+    Ok((window, tree))
+}
+
+/// The texts of the rows AppKit shows.
+fn shown_tree_texts(tree: &naui_macos::Tree) -> Vec<String> {
+    let outline = tree.native_outline_view();
+    (0..outline.numberOfRows())
+        .map(|row| {
+            outline
+                .viewAtColumn_row_makeIfNecessary(0, row, true)
+                .and_then(|cell| find_label(&cell))
+                .expect("行に文字があること")
+        })
+        .collect()
+}
+
+/// `drag_items` moves the items like the user's drop: what is below them, the selection
+/// and the expansion go along, and `on_reorder` is told.
+fn tree_drag_items_moves_items_and_their_state(ui: &Ui) -> Result<()> {
+    use naui_core::{TreeMove, TreePosition};
+
+    let (window, tree) = shown_drag_tree(ui)?;
+    let moves: Rc<RefCell<Vec<TreeMove>>> = Rc::default();
+    tree.on_reorder({
+        let moves = moves.clone();
+        move |moved| moves.borrow_mut().push(moved.clone())
+    });
+    tree.on_select(|_| panic!("選ばれている項目は同じなので来ない"));
+    tree.on_expand(|_, _| panic!("開閉は動いた項目についていくだけ"));
+    tree.set_selected(&[0, 1]);
+    let to_docs = TreePosition::new([1], 1);
+    tree.drag_items(&[vec![0]], &to_docs);
+    assert!(moves.borrow().is_empty(), "許すまでは何もしない");
+
+    tree.set_reorderable(true);
+    tree.drag_items(&[vec![0]], &TreePosition::new([0, 1], 0));
+    assert!(moves.borrow().is_empty(), "自分の子孫へは移せない");
+    tree.drag_items(&[vec![0]], &to_docs);
+    assert_eq!(*moves.borrow(), [TreeMove::new([[0]], to_docs.clone())]);
+    assert_eq!(
+        shown_tree_texts(&tree),
+        ["docs", "empty"],
+        "閉じた枝の中へ入る"
+    );
+    assert_eq!(tree.selection(), [vec![0, 1, 1]]);
+    tree.set_expanded(&[0], true);
+    assert_eq!(
+        shown_tree_texts(&tree),
+        ["docs", "README", "src", "main.rs", "lib.rs", "empty"],
+        "開いたまま移る"
+    );
+    assert_eq!(tree.native_outline_view().selectedRow(), 4);
+
+    tree.set_reorder_filter(|moved| moved.to.parent != [1]);
+    let into_empty = TreePosition::new([1], 0);
+    tree.drag_items(&[vec![0, 0]], &into_empty);
+    assert_eq!(moves.borrow().len(), 1, "アプリが断った移動はしない");
+    tree.move_items(&TreeMove::new([[0, 0]], into_empty));
+    assert_eq!(moves.borrow().len(), 1, "move_items は通知しない");
+    tree.set_expanded(&[1], true);
+    assert_eq!(
+        shown_tree_texts(&tree),
+        ["docs", "src", "main.rs", "lib.rs", "empty", "README"]
+    );
+
+    // 子のいなくなった枝は閉じた扱いになり、また子ができても開かない。
+    tree.move_items(&TreeMove::new([[1, 0]], TreePosition::new([], 0)));
+    assert!(!tree.is_expanded(&[2]));
+    tree.move_items(&TreeMove::new([[0]], TreePosition::new([2], 0)));
+    assert_eq!(
+        shown_tree_texts(&tree),
+        ["docs", "src", "main.rs", "lib.rs", "empty"]
+    );
+    window.close();
+    Ok(())
+}
+
+/// A drag of items goes through `NSOutlineView`'s data source: AppKit proposes a place,
+/// and naui takes it, points it at the nearer edge of the row, or refuses it.
+fn tree_reorder_goes_through_outline_drag_and_drop(ui: &Ui) -> Result<()> {
+    use naui_core::{TreeMove, TreePosition};
+    use objc2_app_kit::{NSDragOperation, NSPasteboard};
+    use objc2_foundation::{NSArray, NSInteger};
+
+    let (window, tree) = shown_drag_tree(ui)?;
+    let moves: Rc<RefCell<Vec<TreeMove>>> = Rc::default();
+    tree.on_reorder({
+        let moves = moves.clone();
+        move |moved| moves.borrow_mut().push(moved.clone())
+    });
+    let outline = tree.native_outline_view();
+    let source = unsafe { outline.dataSource() }.expect("データソースがあること");
+    let item = |row: NSInteger| outline.itemAtRow(row).expect("項目");
+    let writer = |row: NSInteger| -> Option<Retained<AnyObject>> {
+        unsafe { msg_send![&*source, outlineView: &*outline, pasteboardWriterForItem: &*item(row)] }
+    };
+    assert!(writer(0).is_none(), "許すまではつかめない");
+    assert!(outline.registeredDraggedTypes().is_empty());
+    tree.set_reorderable(true);
+    assert!(writer(0).is_some());
+    assert_eq!(outline.registeredDraggedTypes().len(), 1);
+
+    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    let info = FakeRowDraggingInfo::new(Some(&outline), &pasteboard);
+    let no_session: Option<&AnyObject> = None;
+    let begin = |row: NSInteger| {
+        let items = NSArray::from_retained_slice(&[item(row)]);
+        let _: () = unsafe {
+            msg_send![&*source, outlineView: &*outline, draggingSession: no_session,
+                willBeginAtPoint: NSPoint::ZERO, forItems: &*items]
+        };
+    };
+    let validate = |item: Option<&AnyObject>, index: NSInteger| -> NSDragOperation {
+        unsafe {
+            msg_send![&*source, outlineView: &*outline, validateDrop: &*info,
+                proposedItem: item, proposedChildIndex: index]
+        }
+    };
+    let accept = |item: Option<&AnyObject>, index: NSInteger| -> bool {
+        unsafe {
+            msg_send![&*source, outlineView: &*outline, acceptDrop: &*info,
+                item: item, childIndex: index]
+        }
+    };
+
+    // 行は src, main.rs, lib.rs, docs, empty。
+    assert_eq!(
+        validate(None, 0),
+        NSDragOperation::None,
+        "始まるまでは受けない"
+    );
+    begin(0);
+    assert_eq!(
+        validate(Some(&item(0)), 1),
+        NSDragOperation::None,
+        "自分の子孫へは落とせない"
+    );
+    assert!(!accept(Some(&item(0)), 1));
+    assert_eq!(validate(Some(&item(3)), -1), NSDragOperation::Move);
+    assert!(accept(Some(&item(3)), -1), "枝の中へ");
+    assert_eq!(
+        moves.borrow()[0],
+        TreeMove::new([[0]], TreePosition::new([1], 1))
+    );
+    assert_eq!(shown_tree_texts(&tree), ["docs", "empty"]);
+
+    begin(0);
+    assert!(accept(None, 2), "行の間へ");
+    assert_eq!(shown_tree_texts(&tree), ["empty", "docs"]);
+    begin(0);
+    assert!(accept(None, -1), "下の余白は末尾");
+    assert_eq!(shown_tree_texts(&tree), ["docs", "empty"]);
+
+    // 中へ入れられない項目の上では、近いほうの端に入る。
+    tree.set_reorder_filter(|moved| moved.to.parent.is_empty());
+    let rect = outline.rectOfRow(0);
+    info.ivars().2.set(outline.convertPoint_toView(
+        NSPoint::new(20.0, rect.origin.y + rect.size.height * 0.3),
+        None,
+    ));
+    begin(1);
+    assert_eq!(validate(Some(&item(0)), -1), NSDragOperation::Move);
+    assert!(accept(Some(&item(0)), -1));
+    assert_eq!(shown_tree_texts(&tree), ["empty", "docs"]);
+    window.close();
+    Ok(())
+}
+
+/// Rows from a builder: the app moves its data in `on_reorder`, and the rows built
+/// afterwards read it.
+fn tree_reorder_with_row_builder(ui: &Ui) -> Result<()> {
+    use naui_core::TreePosition;
+
+    let window = ui.window("組み立てる項目", 320.0, 240.0)?;
+    let data: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(
+        (0..500).map(|i| format!("項目 {i}")).collect(),
+    ));
+    let shape: Vec<TreeItem> = (0..500).map(|_| TreeItem::new("")).collect();
+    let tree = ui.tree()?;
+    tree.set_sizing(Sizing::fill());
+    tree.set_row_builder(&shape, {
+        let (data, ui) = (data.clone(), ui.clone());
+        move |path| Ok(TreeRow::new(&ui.label(&data.borrow()[path[0]])?))
+    });
+    tree.on_reorder({
+        let data = data.clone();
+        move |moved| {
+            let mut data = data.borrow_mut();
+            let from = moved.items[0][0];
+            let text = data.remove(from);
+            data.insert(moved.new_path(&[from])[0], text);
+        }
+    });
+    tree.set_reorderable(true);
+    window.set_child(&tree);
+    window.show();
+    pump(0.1);
+    tree.set_selected(&[0]);
+    tree.drag_items(&[vec![0]], &TreePosition::new([], 400));
+    pump(0.1);
+    assert_eq!(tree.selection(), [vec![399]]);
+    let outline = tree.native_outline_view();
+    let text = |row| {
+        outline
+            .viewAtColumn_row_makeIfNecessary(0, row, true)
+            .and_then(|cell| find_label(&cell))
+    };
+    assert_eq!(text(0).as_deref(), Some("項目 1"));
+    assert_eq!(text(399).as_deref(), Some("項目 0"));
+    window.close();
     Ok(())
 }
 
