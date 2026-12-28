@@ -40,6 +40,7 @@ crates/
   naui-webview   A web view on NativeHost: WKWebView, WebKitGTK, WebView2, <iframe> (optional)
   naui-code-editor  A code editor on NativeHost: NSTextView, GtkSourceView, TextBox, <textarea> (optional)
   naui-wgpu      A wgpu drawing surface placed through NativeHost (optional)
+  naui-extras    Tags and badges built from each platform's own pieces (optional)
 examples/
   counter        Minimal sample
   i18n           Translating an app with Fluent
@@ -54,6 +55,7 @@ examples/
   webview        A small browser with naui-webview
   code-editor    A small code editor with naui-code-editor
   wgpu           2D and 3D drawing with naui-wgpu (package wgpu-demo)
+  extras         Tags and badges with naui-extras
   opener         Files and URLs opened with a single-instance app, with a .app and a .desktop file
 tools/
   ios-sim-runner.sh  Cargo runner that starts executables in the iOS Simulator
@@ -216,6 +218,16 @@ cargo test -p naui-wgpu --test ui
 cargo test --target wasm32-unknown-unknown -p naui-wgpu --test ui
 ```
 
+`naui-extras`'s `tests/ui.rs` puts tags and badges in a real window on each
+platform and checks that the host fits the colored part, that more room does not
+stretch it, that the text is not cut off unless the room is too narrow, and that
+the size and the colors follow a change of text, count, tone and theme.
+
+```sh
+cargo test -p naui-extras
+cargo test --target wasm32-unknown-unknown -p naui-extras --test ui
+```
+
 API compatibility with other targets can be checked with `cargo check`.
 
 ```sh
@@ -256,7 +268,7 @@ the jobs they cannot affect. The rules live in `.github/scripts/ci-changes.sh`:
   `.github/scripts/gallery-smoke.ps1` → Windows, `examples/gallery/web/` → Web.
 - A change only to `docs/`, Markdown files at the root, `LICENSE-*`, `tools/` (except
   `tools/ios-sim-runner.sh`, which runs the iOS job) or `release.yml` runs nothing.
-- Anything else (`naui-core`, `naui`, `naui-app`, `naui-charts`, `naui-wgpu`, `examples/`,
+- Anything else (`naui-core`, `naui`, `naui-app`, `naui-charts`, `naui-wgpu`, `naui-extras`, `examples/`,
   `Cargo.toml`, `Cargo.lock`, `ci.yml`, and any path the script does not know)
   runs every job.
 
