@@ -832,6 +832,10 @@ fn main() {
             list_drag_rows_moves_rows_and_selection,
         ),
         (
+            "スクロールしたリストとツリーの行を並べ替えても、スクロール位置が変わらない",
+            reordering_rows_keeps_the_scroll_position,
+        ),
+        (
             "リストの行の並べ替えが GtkDragSource と GtkDropTarget を通る",
             list_reorder_goes_through_drag_source_and_drop_target,
         ),
@@ -8017,6 +8021,75 @@ fn scroll_list_to(native: &gtk::ListBox, value: f64) {
     let scroller = scroller_of(native).expect("GtkScrolledWindow");
     scroller.vadjustment().set_value(value);
     tick(native);
+}
+
+/// The rows are built again after a move. The list or the tree stays where it was
+/// scrolled to, also when it has the keyboard focus.
+fn reordering_rows_keeps_the_scroll_position(ui: &Ui) -> Result<()> {
+    use naui_core::TreePosition;
+
+    let labels: Vec<String> = (0..60).map(|index| format!("行 {index}")).collect();
+    let items = ListItem::list(labels.iter().cloned());
+    let nodes: Vec<TreeItem> = labels.iter().cloned().map(TreeItem::new).collect();
+    // フォーカスが外にあるとき、画面の外へ出た先頭の行にあるとき、動かす行にあるとき。
+    for focused in ["外", "先頭の行", "動かす行"] {
+        for in_tree in [false, true] {
+            let list = ui.list()?;
+            let tree = ui.tree()?;
+            list.set_items(&items);
+            tree.set_items(&nodes);
+            list.set_reorderable(true);
+            tree.set_reorderable(true);
+            let widget: &dyn Widget = if in_tree { &tree } else { &list };
+            let root = ui.stack(Orientation::Vertical)?;
+            let outside = ui.button("外")?;
+            root.append(&outside);
+            root.append(widget);
+            list.set_sizing(Sizing::fill());
+            tree.set_sizing(Sizing::fill());
+            let window = ui.window("並べ替えとスクロール", 300.0, 260.0)?;
+            window.set_child(&root);
+            window.show();
+            let native: gtk::ListBox = widget.native_widget().downcast().expect("GtkListBox");
+            tick(&native);
+            tick(&native);
+            match focused {
+                "先頭の行" => native.row_at_index(0).expect("先頭の行").grab_focus(),
+                _ => outside.request_focus(),
+            };
+            scroll_list_to(&native, 900.0);
+            tick(&native);
+            let row = native.row_at_y(1).expect("組み立てた先頭の行");
+            let row_height = f64::from(row.height()).max(1.0);
+            let moved = (900.0 / row_height) as usize + 2;
+            let scroller = scroller_of(&native).expect("GtkScrolledWindow");
+            if focused == "動かす行" {
+                let at = scroller
+                    .compute_point(&native, &gtk::graphene::Point::new(10.0, 40.0))
+                    .expect("同じ窓の中");
+                let row = native.row_at_y(at.y() as i32).expect("見えている行");
+                assert!(row.grab_focus());
+                tick(&native);
+            }
+            let adjustment = scroller.vadjustment();
+            assert_eq!(adjustment.value(), 900.0, "{focused}");
+            if in_tree {
+                tree.drag_items(&[vec![moved]], &TreePosition::new([], moved + 3));
+            } else {
+                list.drag_rows(&[moved], moved + 3);
+            }
+            for _ in 0..3 {
+                assert_eq!(
+                    adjustment.value(),
+                    900.0,
+                    "フォーカス: {focused}、Tree: {in_tree}"
+                );
+                tick(&native);
+            }
+            window.close();
+        }
+    }
+    Ok(())
 }
 
 /// Replacing the rows from inside the function that builds a row leaves only the new

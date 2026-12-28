@@ -1445,12 +1445,21 @@ pub(crate) fn grab_focus_in_place(row: &gtk::ListBoxRow) {
             .filter_map(|widget| widget.downcast().ok())
             .filter(|viewport: &gtk::Viewport| viewport.is_scroll_to_focus())
             .collect();
+    // `GtkListBox` も、フォーカスを受けた行の位置へ自分でスクロールを合わせる。
+    let list = row.parent().and_downcast::<gtk::ListBox>();
+    let adjustment = list.as_ref().and_then(|list| list.adjustment());
+    if let Some(list) = &list {
+        list.set_adjustment(None::<&gtk::Adjustment>);
+    }
     for viewport in &viewports {
         viewport.set_scroll_to_focus(false);
     }
     row.grab_focus();
     for viewport in &viewports {
         viewport.set_scroll_to_focus(true);
+    }
+    if let Some(list) = &list {
+        list.set_adjustment(adjustment.as_ref());
     }
 }
 
