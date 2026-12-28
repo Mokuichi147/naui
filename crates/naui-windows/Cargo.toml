@@ -75,6 +75,8 @@ windows = { version = "0.62", features = [
     "Win32_Storage_Xps_Printing",
     "Win32_System_Registry",
     "Win32_System_Com",
+    # 他のアプリが開いている間のクリップボードの形式を調べる。
+    "Win32_System_DataExchange",
     "Win32_System_Threading",
     # HWND の窓から印刷ダイアログを出す。
     "Win32_System_WinRT_Printing",

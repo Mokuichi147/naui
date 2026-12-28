@@ -32,7 +32,8 @@ use naui_winui3::Microsoft::UI::Xaml::{
     HorizontalAlignment, RoutedEventHandler, Style, UIElement, VerticalAlignment, Visibility,
 };
 use windows::Foundation::{IPropertyValue, PropertyValue};
-use windows::Win32::Foundation::E_NOINTERFACE;
+use windows::Win32::Foundation::{CLIPBRD_E_CANT_OPEN, E_NOINTERFACE};
+use windows::Win32::System::DataExchange::{CloseClipboard, OpenClipboard};
 use windows_core::{Interface, HSTRING};
 
 /// One test case.
@@ -925,6 +926,10 @@ const CASES: &[Case] = &[
     (
         "選んだ行にポインターがあるまま枝を閉じて開いても落ちない",
         tree_selected_row_under_the_pointer_survives_collapsing,
+    ),
+    (
+        "他のアプリがクリップボードを開いている間は、待ってから読み書きする",
+        clipboard_waits_for_other_programs,
     ),
     (
         "リストの行のデータをほかのリストやウィジェットへ落とせる",
@@ -15819,6 +15824,90 @@ fn read_clipboard_image(ui: &Ui) -> Option<naui_core::Bitmap> {
     result.expect("読んだ結果が届く")
 }
 
+/// Calls `f` until it does not fail because another program has the clipboard open.
+/// The clipboard history of Windows opens it right after every write, and only one
+/// program at a time can. Any other error fails the case.
+fn when_clipboard_is_free<T>(mut f: impl FnMut() -> windows_core::Result<T>) -> T {
+    let mut result = None;
+    pump_until(Duration::from_secs(5), || {
+        let tried = f();
+        let busy = matches!(&tried, Err(error) if error.code() == CLIPBRD_E_CANT_OPEN);
+        result = Some(tried);
+        !busy
+    });
+    result.expect("呼んだ").expect("クリップボードを使える")
+}
+
+/// Has the clipboard open on another thread for a while, like another program does.
+/// Returns once it is open.
+fn hold_clipboard(time: Duration) -> std::thread::JoinHandle<()> {
+    let (opened, wait) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        // SAFETY: 窓を渡さずに開き、同じスレッドで閉じる。
+        unsafe {
+            while OpenClipboard(None).is_err() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let _ = opened.send(());
+            std::thread::sleep(time);
+            let _ = CloseClipboard();
+        }
+    });
+    wait.recv().expect("開けた");
+    holder
+}
+
+/// Another program having the clipboard open must not look like an empty clipboard
+/// or make a write fail.
+fn clipboard_waits_for_other_programs(ui: &Ui) -> Result<()> {
+    const HELD: Duration = Duration::from_millis(200);
+    let read_text = || {
+        let read = Rc::new(RefCell::new(None));
+        ui.clipboard().read_text({
+            let read = read.clone();
+            move |text| *read.borrow_mut() = Some(text)
+        });
+        pump_until(Duration::from_secs(5), || read.borrow().is_some());
+        let text = read.borrow_mut().take();
+        text.expect("読んだ結果が届く")
+    };
+    with_saved_clipboard(ui, || {
+        let results = Rc::new(RefCell::new(Vec::new()));
+        let note = |name: &'static str| {
+            let results = results.clone();
+            move |result: Result<()>| results.borrow_mut().push((name, result.is_ok()))
+        };
+
+        // 開かれている間に 2 つ書くと、待ってから、後に書いたほうが残る。
+        let holder = hold_clipboard(HELD);
+        ui.clipboard().set_text("先", note("先"));
+        ui.clipboard().set_text("後", note("後"));
+        pump_until(Duration::from_secs(5), || results.borrow().len() == 2);
+        holder.join().expect("閉じた");
+        assert_eq!(*results.borrow(), [("先", true), ("後", true)]);
+        assert_eq!(read_text().as_deref(), Some("後"), "後の書き込みが残る");
+
+        let holder = hold_clipboard(HELD);
+        assert_eq!(read_text().as_deref(), Some("後"), "文字列を待って読む");
+        holder.join().expect("閉じた");
+
+        results.borrow_mut().clear();
+        let rgba = [255, 0, 0, 128, 0, 0, 255, 255];
+        let image = Bitmap::from_pixels(2, 1, &rgba).expect("画素");
+        let holder = hold_clipboard(HELD);
+        ui.clipboard().set_image(&image, note("画像"));
+        pump_until(Duration::from_secs(5), || results.borrow().len() == 1);
+        holder.join().expect("閉じた");
+        assert_eq!(*results.borrow(), [("画像", true)]);
+
+        let holder = hold_clipboard(HELD);
+        let read = read_clipboard_image(ui).expect("画像を待って読む");
+        holder.join().expect("閉じた");
+        assert_eq!(read.mime(), Some("image/png"), "PNG 形式から読む");
+    });
+    Ok(())
+}
+
 fn clipboard_round_trips_image_pixels(ui: &Ui) -> Result<()> {
     with_saved_clipboard(ui, || {
         // 2 x 1: 半分透けた赤と、不透明な青。Bitmap (CF_DIBV5) からは透明度が
@@ -15838,21 +15927,26 @@ fn clipboard_round_trips_image_pixels(ui: &Ui) -> Result<()> {
         let result = written.borrow_mut().take();
         result.expect("書き込みの結果が届く").expect("書き込めた");
 
-        // ほかのアプリと同じく WinRT から見ても画像が置いてある。
-        let content =
-            windows::ApplicationModel::DataTransfer::Clipboard::GetContent().expect("中身を読める");
+        // ほかのアプリと同じく WinRT から見ても画像が置いてある。履歴などが開いている
+        // 間は、中身が空に見えるので、形式がそろうまで見る。
+        let has = |format: &HSTRING| {
+            windows::ApplicationModel::DataTransfer::Clipboard::GetContent()
+                .and_then(|content| content.Contains(format))
+                .expect("形式を調べられる")
+        };
         let bitmap =
             windows::ApplicationModel::DataTransfer::StandardDataFormats::Bitmap().expect("形式名");
-        assert!(
-            content.Contains(&bitmap).expect("形式を調べられる"),
-            "Bitmap がある"
-        );
-        assert!(
-            content
-                .Contains(&HSTRING::from("PNG"))
-                .expect("形式を調べられる"),
-            "ペイントやブラウザーが読む PNG 形式もある"
-        );
+        let mut found = false;
+        pump_until(Duration::from_secs(5), || {
+            found = has(&bitmap);
+            found
+        });
+        assert!(found, "Bitmap がある");
+        pump_until(Duration::from_secs(5), || {
+            found = has(&HSTRING::from("PNG"));
+            found
+        });
+        assert!(found, "ペイントやブラウザーが読む PNG 形式もある");
 
         let read = read_clipboard_image(ui).expect("画像を読める");
         assert_eq!(read.size(), (2, 1));
@@ -15914,8 +16008,8 @@ fn clipboard_prefers_the_png_format(ui: &Ui) -> Result<()> {
                     .expect("参照"),
             )
             .expect("置ける");
-        WinClipboard::SetContent(&package).expect("書き込める");
-        let _ = WinClipboard::Flush();
+        when_clipboard_is_free(|| WinClipboard::SetContent(&package));
+        when_clipboard_is_free(WinClipboard::Flush);
 
         let read = read_clipboard_image(ui).expect("読める");
         assert_eq!(read.size(), (2, 1));
@@ -15941,7 +16035,7 @@ fn clipboard_reads_a_bmp_image(ui: &Ui) -> Result<()> {
         package
             .SetBitmap(&RandomAccessStreamReference::CreateFromStream(&stream).expect("参照"))
             .expect("置ける");
-        WinClipboard::SetContent(&package).expect("書き込める");
+        when_clipboard_is_free(|| WinClipboard::SetContent(&package));
 
         let read = read_clipboard_image(ui).expect("BMP でも読める");
         assert_eq!(read.size(), (2, 1));
