@@ -38,8 +38,9 @@ const INDENT: f64 = 16.0;
 /// selection surface are laid out to match `TreeViewItem`'s (see `multi`).
 const TEXT_START: f64 = 44.0;
 
-/// The frame's border and padding above the first row.
-const FRAME_INSET: f32 = 5.0;
+/// How far from a row a drop still counts as at its edge: the frame's border and padding
+/// above the first row, and more than the space `TreeViewItem` leaves between two rows.
+const ROW_REACH: f32 = 5.0;
 
 impl Tree {
     /// Lets the user drag the rows if they can be reordered or carry data.
@@ -243,14 +244,23 @@ impl Tree {
         None
     }
 
+    /// The item whose row is at `at` or next to it, and that row.
+    ///
+    /// `TreeViewItem` keeps clear of its neighbors and of the frame's sides, and there is
+    /// no row under the pointer in that space.
+    fn row_near(&self, at: &At) -> Option<(Vec<usize>, UIElement)> {
+        let frame = self.native_element();
+        self.row_under(at).or_else(|| {
+            [0.0, ROW_REACH, -ROW_REACH]
+                .into_iter()
+                .find_map(|dy| self.row_under(&at.across(&frame, dy)?))
+        })
+    }
+
     /// Where a drop at `at` would land and what it would do.
     fn drop_at(&self, at: &At, rows: &VisibleItems) -> Option<(TreeDropSpot, TreeDropAction)> {
-        let under = self.row_under(at).or_else(|| {
-            // 枠の上の余白は、いちばん上に見えている行の上端とみなす。
-            let inset = at.within(&self.native_element())?.Y < FRAME_INSET;
-            self.row_under(&at.below(FRAME_INSET).filter(|_| inset)?)
-        });
-        let (row, fraction, level) = match &under {
+        let near = self.row_near(at);
+        let (row, fraction, level) = match &near {
             Some((path, row)) => {
                 let point = at.within(row)?;
                 let height = f64::from(height_of(row)).max(1.0);
@@ -298,7 +308,7 @@ impl Tree {
 
     /// The collapsed branch at `at` that a resting drag expands.
     fn branch_at(&self, at: &At) -> Option<Vec<usize>> {
-        let (path, _) = self.row_under(at)?;
+        let (path, _) = self.row_near(at)?;
         let branch =
             TreeItem::at(&self.0.items.borrow(), &path).is_some_and(|item| !item.is_leaf());
         // つかんだ枝は WinUI が閉じた直後で、その上から動かないうちに開き直さない。

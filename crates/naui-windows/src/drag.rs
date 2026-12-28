@@ -15,7 +15,9 @@
 //! the rows, scrolling near the edges and expanding branches are done here. The line is
 //! an element of the window's root rather than of the list, so nothing the app or WinUI
 //! holds in the list changes. A timer runs while the drag is over a list or a tree,
-//! because the pointer may rest without any event.
+//! because the pointer may rest without any event. WinUI also raises `DragOver` only for
+//! some of the moves, often not for the last one, while a drop lands where the pointer
+//! is: the timer moves the line there too, so that it shows where the drop goes.
 //!
 //! What a drop does runs after the event is over: `ListViewBase` is still in the middle
 //! of its drag there, and the app may replace the very rows it drags.
@@ -92,10 +94,22 @@ impl At {
         })
     }
 
-    /// The place `dy` below this one.
-    pub(crate) fn below(&self, dy: f32) -> Option<Self> {
+    /// The place `dy` below this one, halfway across `element`.
+    pub(crate) fn across(&self, element: &UIElement, dy: f32) -> Option<Self> {
+        let width = element
+            .cast::<FrameworkElement>()
+            .and_then(|element| element.ActualWidth())
+            .ok()?;
+        let middle = Point {
+            X: width as f32 / 2.0,
+            Y: 0.0,
+        };
+        let middle = element
+            .TransformToVisual(None)
+            .and_then(|transform| transform.TransformPoint(middle))
+            .ok()?;
         let point = Point {
-            X: self.point.X,
+            X: middle.X,
             Y: self.point.Y + dy,
         };
         Self::from_point(&self.root, point)
@@ -157,6 +171,8 @@ struct Hover {
     timer: Option<DispatcherQueueTimer>,
     /// When the last `DragOver` came.
     told: Instant,
+    /// Where the pointer was when the mark was last placed.
+    place: Point,
 }
 
 type DataDrop = DropSlot<()>;
@@ -342,10 +358,22 @@ pub(crate) fn over(root: &UIElement, hwnd: HWND) -> bool {
         leave();
         return false;
     };
-    let (hovered, taker) = find(&at);
+    let taken = look(&at, hwnd);
+    HOVER.with_borrow_mut(|hover| {
+        if let Some(hover) = hover {
+            hover.told = Instant::now();
+        }
+    });
+    taken
+}
+
+/// Shows where the drag of rows would land at `at`. Returns whether it can be dropped
+/// there.
+fn look(at: &At, hwnd: HWND) -> bool {
+    let (hovered, taker) = find(at);
     match hovered {
         Some(target) => {
-            hover(target, root, hwnd);
+            hover(target, at, hwnd);
             // 断った場所や、外側のウィジェットが受けるときは、行の間に印を出さない。
             let mark = match &taker {
                 Some(Taker::Rows(landing)) => landing.mark.as_ref(),
@@ -420,10 +448,10 @@ fn after_event(f: impl FnOnce() + 'static) {
 // ---------------------------------------------------------- 上にいる間の世話
 
 /// The drag is over the rows of `target`.
-fn hover(target: Rc<dyn RowTarget>, root: &UIElement, hwnd: HWND) {
+fn hover(target: Rc<dyn RowTarget>, at: &At, hwnd: HWND) {
     let stays = HOVER.with_borrow_mut(|hover| match hover {
         Some(hover) if Rc::ptr_eq(&hover.target, &target) => {
-            hover.told = Instant::now();
+            hover.place = at.point;
             true
         }
         _ => false,
@@ -435,11 +463,12 @@ fn hover(target: Rc<dyn RowTarget>, root: &UIElement, hwnd: HWND) {
     let timer = start_timer();
     HOVER.set(Some(Hover {
         target,
-        root: root.clone(),
+        root: at.root.clone(),
         hwnd,
         mark: None,
         timer,
         told: Instant::now(),
+        place: at.point,
     }));
 }
 
@@ -478,7 +507,8 @@ fn start_timer() -> Option<DispatcherQueueTimer> {
     Some(timer)
 }
 
-/// Looks after the rows under a drag that may be resting.
+/// Looks after the rows under a drag that may be resting, or that has moved without a
+/// `DragOver`.
 fn tick() {
     let state = HOVER.with_borrow(|hover| {
         let hover = hover.as_ref()?;
@@ -487,9 +517,10 @@ fn tick() {
             hover.root.clone(),
             hover.hwnd,
             hover.told.elapsed(),
+            hover.place,
         ))
     });
-    let Some((target, root, hwnd, silence)) = state else {
+    let Some((target, root, hwnd, silence, place)) = state else {
         return;
     };
     let at = At::new(&root, hwnd).filter(|at| {
@@ -503,9 +534,8 @@ fn tick() {
         leave();
         return;
     };
-    if target.rest(&at, TICK) {
-        let landing = target.landing(&at);
-        show_mark(landing.as_ref().and_then(|landing| landing.mark.as_ref()));
+    if target.rest(&at, TICK) || at.point != place {
+        look(&at, hwnd);
     }
 }
 
