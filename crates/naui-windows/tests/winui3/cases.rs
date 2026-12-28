@@ -785,6 +785,30 @@ const CASES: &[Case] = &[
         sheet_keys_skip_the_window_shortcuts,
     ),
     (
+        "シートとダイアログの中の欄にも on_focus_change が 1 回ずつ届く",
+        crate::popup_focus::sheet_and_dialog_fields_are_told,
+    ),
+    (
+        "ポップオーバーの中の欄にも on_focus_change が 1 回ずつ届く",
+        crate::popup_focus::popover_fields_are_told,
+    ),
+    (
+        "シートの上のポップオーバーでも on_focus_change が 1 回ずつ届く",
+        crate::popup_focus::a_popover_over_a_sheet_is_told,
+    ),
+    (
+        "文字入力系の 6 つの on_focus_change がシートとポップオーバーの中でも届く",
+        crate::popup_focus::every_field_is_told_in_popups,
+    ),
+    (
+        "シートとポップオーバーから外して捨てた欄の on_focus_change の通知先が解放される",
+        crate::popup_focus::fields_leave_nothing_in_popups,
+    ),
+    (
+        "シートとポップオーバーの中の Tab で on_focus_change が届く",
+        crate::popup_focus::tab_in_popups_tells_the_fields,
+    ),
+    (
         "OS の優先言語を読め、WM_SETTINGCHANGE の intl で変わると知らせる",
         preferred_languages_follow_settingchange,
     ),
@@ -11460,7 +11484,7 @@ fn focus_change_handler_is_freed_with_the_widget(ui: &Ui) -> Result<()> {
 }
 
 /// The maximum time to wait for a focus move to arrive.
-const FOCUS_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const FOCUS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Focus moves (`GotFocus` / `LostFocus`) arrive asynchronously, so messages are
 /// pumped while waiting.
@@ -12698,7 +12722,7 @@ const KEY_INPUT_TIMEOUT: Duration = Duration::from_secs(3);
 /// If the foreground window does not belong to this process, it sends nothing and
 /// returns `false` (so as not to type into another app). The case then passes without
 /// checking.
-fn type_keys(keys: &[windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY]) -> bool {
+pub(crate) fn type_keys(keys: &[windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY]) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
     };
@@ -12749,7 +12773,9 @@ fn foreground_is_ours() -> bool {
 
 /// Brings the window to the front for real input. `None` if it does not get there, and
 /// the case then passes without checking.
-fn bring_to_front(window: &naui_windows::Window) -> Option<windows::Win32::Foundation::HWND> {
+pub(crate) fn bring_to_front(
+    window: &naui_windows::Window,
+) -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::UI::WindowsAndMessaging::{
         SetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE,
     };

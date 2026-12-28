@@ -26,7 +26,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
     ContentDialog, ContentDialogButton, ContentDialogClosingEventArgs, ContentDialogResult,
     Control, Orientation as XamlOrientation, StackPanel, TextBlock,
 };
-use naui_winui3::Microsoft::UI::Xaml::{UIElement, Visibility};
+use naui_winui3::Microsoft::UI::Xaml::{RoutedEventHandler, UIElement, Visibility};
 use windows::Foundation::TypedEventHandler;
 use windows_core::{Interface, HSTRING};
 
@@ -127,7 +127,27 @@ impl Dialog {
         this.set_title(title);
         this.apply_buttons()?;
         this.install_closing_handler()?;
+        this.watch_focus()
+            .map_err(|e| to_error("watch the focus in the dialog", e))?;
         Ok(this)
+    }
+
+    /// Lets the widgets inside get `on_focus_change`. The handlers do not hold the
+    /// dialog.
+    fn watch_focus(&self) -> windows_core::Result<()> {
+        crate::focus::watch_popup(&self.0.native.cast()?)?;
+        // `Closing` ではまだ中にフォーカスがあるので、画面から外れたところで見る。
+        let unloaded = RoutedEventHandler::new(|sender, _| {
+            let dialog = sender
+                .as_ref()
+                .and_then(|sender| sender.cast::<UIElement>().ok());
+            if let Some(dialog) = dialog {
+                crate::focus::popup_closed(&dialog);
+            }
+            Ok(())
+        });
+        self.0.native.Unloaded(&unloaded)?;
+        Ok(())
     }
 
     /// Receives closing in one place.

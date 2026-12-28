@@ -36,6 +36,9 @@ mod cases;
 #[cfg(target_os = "windows")]
 #[path = "winui3/moved_child.rs"]
 mod moved_child;
+#[cfg(target_os = "windows")]
+#[path = "winui3/popup_focus.rs"]
+mod popup_focus;
 
 fn main() {
     #[cfg(all(target_os = "windows", feature = "self-contained"))]
