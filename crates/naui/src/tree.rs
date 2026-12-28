@@ -1,6 +1,6 @@
 use crate::sys;
 use crate::Widget;
-use naui_core::{SelectionMode, TreeItem};
+use naui_core::{Result, SelectionMode, TreeItem};
 
 /// A list whose nested items can be expanded and collapsed. It scrolls by itself.
 ///
@@ -19,6 +19,10 @@ use naui_core::{SelectionMode, TreeItem};
 /// screen in a long `List`.
 ///
 /// Items hold either strings ([`Tree::set_items`]) or widgets ([`Tree::set_rows`]).
+/// However they are passed, the rows inside a branch are made when it is expanded, and
+/// with more than [`ROW_WINDOW_THRESHOLD`](crate::ROW_WINDOW_THRESHOLD) items the
+/// contents of the rows on screen only. To create the widgets too as their rows come on
+/// screen, use [`Tree::set_row_builder`].
 #[derive(Clone)]
 pub struct Tree(pub(crate) sys::Tree);
 
@@ -43,8 +47,9 @@ impl Tree {
     /// leaves it alone and its row stays empty.
     ///
     /// Controls inside a row receive their own clicks: pressing one neither selects
-    /// the item nor expands or collapses it. Every row is built when it is
-    /// passed, including those inside collapsed branches.
+    /// the item nor expands or collapses it. The widgets are created by the app
+    /// for every item, including those inside collapsed branches; with many items use
+    /// [`Tree::set_row_builder`].
     ///
     /// ```no_run
     /// # use naui::{Tree, TreeRow, Ui};
@@ -60,6 +65,49 @@ impl Tree {
     pub fn set_rows(&self, rows: &[TreeRow]) {
         self.0
             .set_rows(&rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>())
+    }
+
+    /// Rebuilds the items with widgets **built when their row becomes visible**.
+    ///
+    /// `items` is the shape of the tree (nesting, [`TreeItem::expanded`],
+    /// [`TreeItem::enabled`]); its text is not shown. `build` receives the path of an item
+    /// and returns the row, of which only the widget is used. It is called for the rows on
+    /// screen (and a few before and after), never for items inside collapsed branches, so
+    /// the widgets may be recreated every time: keep per-item state in the app's data.
+    /// Paths change meaning, so the selection is cleared.
+    ///
+    /// ```no_run
+    /// # use naui::{Tree, TreeItem, TreeRow, Ui};
+    /// # fn fill(ui: &Ui, tree: &Tree, folders: Vec<(String, Vec<String>)>) {
+    /// let shape: Vec<TreeItem> = folders
+    ///     .iter()
+    ///     .map(|(_, files)| TreeItem::new("").children(files.iter().map(|_| TreeItem::new(""))))
+    ///     .collect();
+    /// let ui = ui.clone();
+    /// tree.set_row_builder(&shape, move |path| {
+    ///     let (name, files) = &folders[path[0]];
+    ///     let text = path.get(1).map_or(name, |&file| &files[file]);
+    ///     Ok(TreeRow::new(&ui.label(text)?))
+    /// });
+    /// # }
+    /// ```
+    #[inline]
+    pub fn set_row_builder(
+        &self,
+        items: &[TreeItem],
+        mut build: impl FnMut(&[usize]) -> Result<TreeRow> + 'static,
+    ) {
+        self.0
+            .set_row_builder(items, move |path| build(path).map(|row| row.0))
+    }
+
+    /// Builds the visible rows again. The items, their expansion and the selection stay.
+    ///
+    /// Use it when what the function passed to [`Tree::set_row_builder`] returns has
+    /// changed.
+    #[inline]
+    pub fn refresh(&self) {
+        self.0.refresh()
     }
 
     /// The total number of items, descendants included.
@@ -254,7 +302,8 @@ impl TreeRow {
 
     /// Sets whether it is shown expanded from the start (collapsed by default).
     ///
-    /// This takes effect only when [`Tree::set_rows`] is called; after that, the widget
+    /// This takes effect only when [`Tree::set_rows`] is called (a row returned to
+    /// [`Tree::set_row_builder`] follows the items passed with it); after that, the widget
     /// owns the expansion state.
     #[inline]
     pub fn expanded(self, expanded: bool) -> Self {

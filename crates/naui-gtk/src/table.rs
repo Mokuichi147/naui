@@ -1194,7 +1194,7 @@ impl Table {
                 false => self.first_visible_row().saturating_sub(window.start),
             };
             if let Some(row) = self.0.list.row_at_index(offset as i32) {
-                self.grab_focus_in_place(&row);
+                crate::list::grab_focus_in_place(&row);
             }
         }
     }
@@ -1219,21 +1219,6 @@ impl Table {
             .filter(|row| row.parent().as_ref() == Some(self.0.list.upcast_ref()))?;
         let offset = usize::try_from(row.index()).ok()?;
         Some(self.0.built_start.get() + offset)
-    }
-
-    /// Moves the focus to a row just built, without scrolling.
-    ///
-    /// The row has no position yet, and `GtkViewport` would scroll to where it believes
-    /// the focused widget is (`scroll-to-focus`), jumping to the top of the list.
-    fn grab_focus_in_place(&self, row: &gtk::ListBoxRow) {
-        let viewport = self.0.scroller.child().and_downcast::<gtk::Viewport>();
-        if let Some(viewport) = &viewport {
-            viewport.set_scroll_to_focus(false);
-        }
-        row.grab_focus();
-        if let Some(viewport) = &viewport {
-            viewport.set_scroll_to_focus(true);
-        }
     }
 
     /// Computes the range of rows to build from the current scroll position.

@@ -10,8 +10,12 @@
 //! expansion to Rust closures".
 //!
 //! `NSOutlineView` identifies items by **object identity**, so one `NSObject` is
-//! created per path (a sequence of child indices like `[0, 2]`), and [`Nodes`]
-//! allows lookups in both directions.
+//! created per path (a sequence of child indices like `[0, 2]`) when it is first asked
+//! for, and [`Nodes`] allows lookups in both directions.
+//!
+//! AppKit asks for the view of a row only when the row comes on screen, so nothing else
+//! limits the rows here. The widgets [`Tree::set_row_builder`] builds live as long as the
+//! cell they are in.
 //!
 //! Items made from widgets ([`TreeRow`]) are put in cells the same way as `List`
 //! rows ([`crate::row_cell`]): the tree takes each widget when it is handed over, and a
@@ -21,20 +25,24 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use naui_core::{keeps_hidden_selection, SelectionGesture, SelectionMode, TreeItem};
+use dispatch2::{DispatchQueue, MainThreadBound};
+use naui_core::{
+    keeps_hidden_selection, Result, SelectionGesture, SelectionMode, TreeItem, TreeRowSource,
+};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSApplication, NSControlTextEditingDelegate, NSEventModifierFlags, NSEventType, NSOutlineView,
-    NSOutlineViewDataSource, NSOutlineViewDelegate, NSScrollView, NSTableColumn,
-    NSTableColumnResizingOptions, NSTableViewColumnAutoresizingStyle, NSTableViewDataSource,
-    NSTableViewDelegate, NSTableViewStyle, NSView,
+    NSAnimationContext, NSApplication, NSControlTextEditingDelegate, NSEventModifierFlags,
+    NSEventType, NSOutlineView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSScrollView,
+    NSTableColumn, NSTableColumnResizingOptions, NSTableViewColumnAutoresizingStyle,
+    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSView,
 };
 use objc2_foundation::{NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSString};
 
-use crate::list::{cell_view, custom_cell_view, SelectionHandler, ROW_PADDING};
+use crate::list::{cell_view, custom_cell_view, empty_cell_view, SelectionHandler, ROW_PADDING};
 use crate::row_cell::CellOwner;
 use crate::trampoline::SharedSlot;
 use crate::widgets::Widget;
@@ -55,6 +63,11 @@ const ITEM_KEY: &str = "NSObject";
 /// too, AppKit would warn about "re-entering inside the delegate" (it will become an
 /// assertion in the future). There are only two kinds of rows, so the heights are
 /// measured here.
+///
+/// Rows of widgets built when they come on screen ([`Tree::set_row_builder`]) are not
+/// built to answer a height either: AppKit asks for the heights of many more rows than it
+/// shows. The first item's height is the estimate for all of them, and a row found to
+/// differ once built is corrected right after ([`TreeSource::queue_height`]).
 #[derive(Clone, Copy)]
 struct RowHeights {
     single: f64,
@@ -82,7 +95,7 @@ impl RowHeights {
 }
 
 /// The widgets of items made from [`TreeRow`]s, by path.
-type Contents = HashMap<Vec<usize>, Box<dyn Widget>>;
+type Contents = HashMap<Vec<usize>, Rc<dyn Widget>>;
 
 /// One item to put in a tree, with a widget as its content.
 ///
@@ -186,7 +199,7 @@ impl TreeRow {
     fn collect(rows: &[TreeRow], path: &mut Vec<usize>, out: &mut Contents) {
         for (index, row) in rows.iter().enumerate() {
             path.push(index);
-            out.insert(path.clone(), row.content.boxed_clone());
+            out.insert(path.clone(), Rc::from(row.content.boxed_clone()));
             TreeRow::collect(&row.children, path, out);
             path.pop();
         }
@@ -221,6 +234,9 @@ impl ExpandHandler {
     }
 }
 
+/// How long AppKit may take to scroll to a row selected with a key (about 0.2 s).
+const KEY_SCROLL: Duration = Duration::from_millis(500);
+
 /// The mapping between paths and the objects passed to `NSOutlineView`.
 ///
 /// `NSOutlineView` remembers expansion state and selection assuming "the same item
@@ -231,16 +247,22 @@ struct Nodes {
     by_path: RefCell<HashMap<Vec<usize>, Retained<NSObject>>>,
     /// Paths looked up by object address. Maps items received by the delegate back.
     by_address: RefCell<HashMap<usize, Vec<usize>>>,
+    /// The objects of the previous items, kept until AppKit has read the new ones.
+    retired: RefCell<Vec<Retained<NSObject>>>,
 }
 
 impl Nodes {
-    /// Rebuilds it to match the shape of the tree.
-    fn reset(&self, items: &[TreeItem]) {
-        self.by_path.borrow_mut().clear();
+    /// Forgets the objects of the previous items. AppKit may still ask about them until
+    /// it reloads; they no longer map to a path.
+    fn reset(&self) {
         self.by_address.borrow_mut().clear();
-        TreeItem::walk(items, |path, _| {
-            self.object(path);
-        });
+        let previous = std::mem::take(&mut *self.by_path.borrow_mut());
+        self.retired.borrow_mut().extend(previous.into_values());
+    }
+
+    /// AppKit has read the new items ([`Nodes::reset`]).
+    fn settle(&self) {
+        self.retired.borrow_mut().clear();
     }
 
     /// The object for the path, created if absent.
@@ -256,11 +278,6 @@ impl Nodes {
             .borrow_mut()
             .insert(path.to_vec(), object.clone());
         object
-    }
-
-    /// Looks up only objects already created.
-    fn find(&self, path: &[usize]) -> Option<Retained<NSObject>> {
-        self.by_path.borrow().get(path).cloned()
     }
 
     /// Maps an item passed by AppKit back to a path.
@@ -311,8 +328,22 @@ struct SourceState {
     mode: Rc<Cell<SelectionMode>>,
     /// Row heights. Measured once at creation.
     heights: RowHeights,
-    /// The widgets of items made from [`TreeRow`]s, by path.
-    contents: Rc<RefCell<Contents>>,
+    /// Where the content of the rows comes from: the items' text or widgets.
+    rows: Rc<TreeRowSource<Rc<dyn Widget>>>,
+    /// Whether the app's function is building a row right now. AppKit is then in the
+    /// middle of asking for that row, so it must not be reloaded.
+    building: Rc<Cell<bool>>,
+    /// The first item's widget, built to estimate the row height, until its row shows it.
+    ready: RefCell<Option<Rc<dyn Widget>>>,
+    /// The height assumed for rows not built yet. Only for built rows.
+    estimate: Cell<f64>,
+    /// The heights of the built rows that turned out to differ from the estimate.
+    measured: RefCell<HashMap<Vec<usize>, f64>>,
+    /// The rows whose new height AppKit has yet to be told.
+    unsettled: RefCell<Vec<Vec<usize>>>,
+    /// The item the user last selected with a key, and when. AppKit is still scrolling to
+    /// it while the heights of the rows on the way are corrected.
+    followed: RefCell<Option<(Vec<usize>, Instant)>>,
     /// The mark on the cells this tree makes for widgets ([`crate::row_cell`]).
     owner: CellOwner,
 }
@@ -327,11 +358,80 @@ impl SourceState {
         };
     }
 
+    /// The object of the item at the path. `None` if there is no such item.
+    fn node(&self, path: &[usize]) -> Option<Retained<NSObject>> {
+        TreeItem::at(&self.items.borrow(), path)?;
+        Some(self.nodes.object(path))
+    }
+
+    /// The row of the item at the path. `None` if it has none (an ancestor is collapsed).
+    fn row_of(&self, outline: &NSOutlineView, path: &[usize]) -> Option<usize> {
+        let node = self.node(path)?;
+        usize::try_from(unsafe { outline.rowForItem(Some(&node)) }).ok()
+    }
+
     /// Whether the item at the path has a row now (all its ancestors are expanded).
     fn is_shown(&self, outline: &NSOutlineView, path: &[usize]) -> bool {
-        self.nodes
-            .find(path)
-            .is_some_and(|node| unsafe { outline.rowForItem(Some(&node)) } >= 0)
+        self.row_of(outline, path).is_some()
+    }
+
+    /// The widget of the item at the path, building it if the app passed a function.
+    ///
+    /// `None` if the items were replaced while building it. A widget that could not be
+    /// built is `Some(None)`: its row stays empty.
+    fn build(&self, path: &[usize]) -> Option<Option<Rc<dyn Widget>>> {
+        let generation = self.rows.generation();
+        let was_building = self.building.replace(true);
+        let content = self.rows.row(path);
+        self.building.set(was_building);
+        if self.rows.generation() != generation {
+            return None;
+        }
+        let content = content.and_then(Result::ok);
+        // アプリが行を渡し直してから初めて組み立てた行は、中身をいまの親から
+        // 引き取る。AppKit が出し直すための組み立てでは引き取らない。
+        if let Some(content) = content.as_ref().filter(|_| self.rows.is_built()) {
+            if self.rows.is_first(path) {
+                crate::row_cell::claim(&content.native_view(), self.owner);
+            }
+        }
+        Some(content)
+    }
+
+    /// The height of a row showing `content`. A widget the app has moved elsewhere
+    /// leaves an empty row of one line.
+    ///
+    /// `fittingSize` reads only the constraints inside the widget, so it does not depend
+    /// on the cell it is in.
+    fn height_of(&self, content: &dyn Widget) -> f64 {
+        let view = content.native_view();
+        let single = self.heights.single;
+        match self.owner.may_take(&view) {
+            true => (view.fittingSize().height + ROW_PADDING * 2.0).max(single),
+            false => single,
+        }
+    }
+
+    /// Forgets the heights of the built rows and builds the first item to estimate them
+    /// anew. Its widget is kept for when its row is shown.
+    fn estimate_height(&self) {
+        self.measured.borrow_mut().clear();
+        self.unsettled.borrow_mut().clear();
+        self.ready.take();
+        self.estimate.set(self.heights.single);
+        if !self.rows.is_built() || self.items.borrow().is_empty() {
+            return;
+        }
+        if let Some(Some(content)) = self.build(&[0]) {
+            self.estimate.set(self.height_of(&*content));
+            self.ready.replace(Some(content));
+        }
+    }
+
+    /// The height a built row is taken to have.
+    fn built_height(&self, path: &[usize]) -> f64 {
+        let measured = self.measured.borrow().get(path).copied();
+        measured.unwrap_or(self.estimate.get())
     }
 
     /// The number of children of the item the path points at. The empty path points at
@@ -403,12 +503,12 @@ define_class!(
         #[unsafe(method_id(outlineView:viewForTableColumn:item:))]
         fn view_for_item(
             &self,
-            _outline_view: &NSOutlineView,
+            outline_view: &NSOutlineView,
             _column: Option<&NSTableColumn>,
             item: &AnyObject,
         ) -> Option<Retained<NSView>> {
             // `?` は method_id の本体では使えないので、中身は関数へ分ける。
-            self.build_cell(MainThreadMarker::from(self), item)
+            self.build_cell(MainThreadMarker::from(self), outline_view, item)
         }
 
         // 高さは AppKit に測らせず、こちらが答える ([`RowHeights`])。
@@ -442,6 +542,7 @@ define_class!(
             let Ok(outline) = object.downcast::<NSOutlineView>() else {
                 return;
             };
+            self.follow_key(&outline);
             if self.take_native_selection(&outline) {
                 let first = state
                     .selection
@@ -495,12 +596,37 @@ impl TreeSource {
     }
 
     /// Builds the view for one item.
-    fn build_cell(&self, mtm: MainThreadMarker, item: &AnyObject) -> Option<Retained<NSView>> {
+    fn build_cell(
+        &self,
+        mtm: MainThreadMarker,
+        outline: &NSOutlineView,
+        item: &AnyObject,
+    ) -> Option<Retained<NSView>> {
         let state = self.ivars();
         let path = state.nodes.path(Some(item))?;
-        if let Some(content) = state.contents.borrow().get(&path) {
-            let height = self.content_height(item);
-            return Some(custom_cell_view(mtm, &**content, height, state.owner));
+        if state.rows.holds_widgets() {
+            let ready = match path.as_slice() {
+                [0] => state.ready.take(),
+                _ => None,
+            };
+            let content = match ready {
+                Some(content) => Some(content),
+                None => state.build(&path)?,
+            };
+            let Some(content) = content else {
+                return Some(empty_cell_view(mtm, state.owner));
+            };
+            let height = state.height_of(&*content);
+            if state.rows.is_built() && (height - state.built_height(&path)).abs() >= 0.5 {
+                state.measured.borrow_mut().insert(path.clone(), height);
+                self.queue_height(outline, path);
+            }
+            let cell = custom_cell_view(mtm, &*content, Some(height), state.owner);
+            // 組み立てた中身は、ほかに持つ者がいない。セルが画面にあるあいだ生かす。
+            if state.rows.is_built() {
+                crate::row_cell::keep_in_cell(&cell, content);
+            }
+            return Some(cell);
         }
         let items = state.items.borrow();
         let node = TreeItem::at(&items, &path)?;
@@ -509,22 +635,118 @@ impl TreeSource {
         Some(cell_view(mtm, &node.label, node.detail.as_deref(), enabled))
     }
 
+    /// Tells AppKit the new height of a row once it has finished asking for the row.
+    /// Changing heights from inside the delegate is a re-entrancy.
+    fn queue_height(&self, outline: &NSOutlineView, path: Vec<usize>) {
+        let mut unsettled = self.ivars().unsettled.borrow_mut();
+        unsettled.push(path);
+        if unsettled.len() > 1 {
+            return;
+        }
+        drop(unsettled);
+        let mtm = MainThreadMarker::from(self);
+        let bound = MainThreadBound::new((self.retain(), outline.retain()), mtm);
+        DispatchQueue::main().exec_async(move || {
+            // メインキューの仕事はメインスレッドで走る。
+            let mtm = MainThreadMarker::new().expect("called outside the main queue");
+            let (source, outline) = bound.into_inner(mtm);
+            source.settle_heights(&outline);
+        });
+    }
+
+    /// Remembers the item selected with a key, to finish the scroll that correcting
+    /// heights interrupts.
+    fn follow_key(&self, outline: &NSOutlineView) {
+        let state = self.ivars();
+        let event = NSApplication::sharedApplication(MainThreadMarker::from(self)).currentEvent();
+        let by_key = event.is_some_and(|event| event.r#type() == NSEventType::KeyDown);
+        let item = by_key
+            .then(|| outline.itemAtRow(outline.selectedRow()))
+            .flatten();
+        let path = item.and_then(|item| state.nodes.path(Some(&item)));
+        *state.followed.borrow_mut() = path.map(|path| (path, Instant::now()));
+    }
+
+    /// Tells AppKit the heights waiting in [`SourceState::unsettled`].
+    ///
+    /// The rows the user sees stay where they are on screen: when a row scrolled in at
+    /// the top turns out taller, it grows upwards.
+    fn settle_heights(&self, outline: &NSOutlineView) {
+        let state = self.ivars();
+        let rows = NSMutableIndexSet::new();
+        for path in state.unsettled.take() {
+            if let Some(row) = state.row_of(outline, &path) {
+                rows.addIndex(row);
+            }
+        }
+        if rows.count() == 0 {
+            return;
+        }
+        // 高さの変わらない行のうち一番上のものを基準にする。全部変わるなら先頭の行。
+        let visible = outline.rowsInRect(outline.visibleRect());
+        let anchor = (visible.location..visible.end())
+            .find(|row| !rows.containsIndex(*row))
+            .or((visible.length > 0).then_some(visible.location));
+        let top = |row: usize| outline.rectOfRow(row as NSInteger).origin.y;
+        let before = anchor.map(top);
+        // 見積もりとの差を直すだけなので、動かして見せない。
+        NSAnimationContext::beginGrouping();
+        NSAnimationContext::currentContext().setDuration(0.0);
+        outline.noteHeightOfRowsWithIndexesChanged(&rows);
+        NSAnimationContext::endGrouping();
+        let shift = anchor
+            .map(top)
+            .zip(before)
+            .map_or(0.0, |(now, was)| now - was);
+        if let Some(scroll) = outline.enclosingScrollView().filter(|_| shift != 0.0) {
+            let clip = scroll.contentView();
+            let origin = clip.bounds().origin;
+            clip.scrollToPoint(objc2_foundation::NSPoint::new(origin.x, origin.y + shift));
+            scroll.reflectScrolledClipView(&clip);
+        }
+        // 矢印キーのスクロールは AppKit が動かして見せていて、上で止めてしまう。行き先も
+        // 見積もりの高さで決めている。後からホイールで離れたときは引き戻さない。
+        let followed = state.followed.borrow().clone();
+        if let Some((path, _)) = followed.filter(|(_, at)| at.elapsed() < KEY_SCROLL) {
+            if let Some(row) = state.row_of(outline, &path) {
+                outline.scrollRowToVisible(row as NSInteger);
+            }
+        }
+    }
+
+    /// Scrolls until the whole row is visible. The rows around it may be built only
+    /// now, and their heights move it.
+    fn reveal(&self, outline: &NSOutlineView, path: &[usize]) {
+        let state = self.ivars();
+        // 並べるたびに新しい行が見えることがある。ふつうは 2 回で落ち着く。
+        for _ in 0..8 {
+            let Some(row) = state.row_of(outline, path) else {
+                return;
+            };
+            outline.scrollRowToVisible(row as NSInteger);
+            outline.layoutSubtreeIfNeeded();
+            if state.unsettled.borrow().is_empty() {
+                return;
+            }
+            self.settle_heights(outline);
+        }
+    }
+
     /// The height of the row of an item made from a widget. `None` for text items.
     ///
-    /// It is measured from the widget each time AppKit asks, rather than by AppKit from
-    /// the cell ([`RowHeights`] explains why). `fittingSize` reads only the constraints
-    /// inside the widget, so it does not depend on the cell it is in. A widget the app
-    /// has moved elsewhere leaves an empty row of one line.
+    /// For widgets that already exist it is measured each time AppKit asks, rather than by
+    /// AppKit from the cell ([`RowHeights`] explains why).
     fn content_height(&self, item: &AnyObject) -> Option<f64> {
         let state = self.ivars();
-        let path = state.nodes.path(Some(item))?;
-        let contents = state.contents.borrow();
-        let view = contents.get(&path)?.native_view();
-        let single = state.heights.single;
-        if !state.owner.may_take(&view) {
-            return Some(single);
+        if !state.rows.holds_widgets() {
+            return None;
         }
-        Some((view.fittingSize().height + ROW_PADDING * 2.0).max(single))
+        let path = state.nodes.path(Some(item))?;
+        if state.rows.is_built() {
+            return Some(state.built_height(&path));
+        }
+        let content = state.rows.row(&path)?.ok()?;
+        Some(state.height_of(&*content))
     }
 
     /// Whether the item has secondary text (= becomes two lines).
@@ -580,7 +802,7 @@ impl TreeSource {
     /// selection.
     fn restore_selection(&self, outline: &NSOutlineView) {
         let state = self.ivars();
-        let wanted = selection_rows(outline, &state.nodes, &state.selection.borrow());
+        let wanted = selection_rows(outline, state, &state.selection.borrow());
         let current = outline.selectedRowIndexes();
         if current.isEqualToIndexSet(&wanted) {
             return;
@@ -717,17 +939,13 @@ fn selected_paths(outline: &NSOutlineView, nodes: &Nodes) -> Vec<Vec<usize>> {
 /// The rows of the selected items that are visible now. Hidden ones have no row.
 fn selection_rows(
     outline: &NSOutlineView,
-    nodes: &Nodes,
+    state: &SourceState,
     selection: &[Vec<usize>],
 ) -> Retained<NSIndexSet> {
     let set = NSMutableIndexSet::new();
     for path in selection {
-        let Some(node) = nodes.find(path) else {
-            continue;
-        };
-        let row = unsafe { outline.rowForItem(Some(&node)) };
-        if row >= 0 {
-            set.addIndex(row as usize);
+        if let Some(row) = state.row_of(outline, path) {
+            set.addIndex(row);
         }
     }
     Retained::into_super(set)
@@ -775,8 +993,8 @@ struct TreeInner {
     /// The selection as seen by naui (the same as [`SourceState::selection`]).
     selection: Rc<RefCell<Vec<Vec<usize>>>>,
     mode: Rc<Cell<SelectionMode>>,
-    /// The widgets of items made from [`TreeRow`]s (the same as [`SourceState::contents`]).
-    contents: Rc<RefCell<Contents>>,
+    /// Where the content of the rows comes from (the same as [`SourceState::rows`]).
+    rows: Rc<TreeRowSource<Rc<dyn Widget>>>,
     owner: CellOwner,
     /// Delegates and data sources are weak references, so they are held.
     source: Retained<TreeSource>,
@@ -837,7 +1055,8 @@ impl Tree {
         let silent = Rc::new(Cell::new(false));
         let selection: Rc<RefCell<Vec<Vec<usize>>>> = Rc::new(RefCell::new(Vec::new()));
         let mode = Rc::new(Cell::new(SelectionMode::Single));
-        let contents: Rc<RefCell<Contents>> = Rc::default();
+        let rows: Rc<TreeRowSource<Rc<dyn Widget>>> = Rc::default();
+        let heights = RowHeights::measure(mtm);
         let owner = CellOwner::new();
         let source = TreeSource::new(
             mtm,
@@ -853,8 +1072,14 @@ impl Tree {
                 silent: silent.clone(),
                 selection: selection.clone(),
                 mode: mode.clone(),
-                heights: RowHeights::measure(mtm),
-                contents: contents.clone(),
+                heights,
+                rows: rows.clone(),
+                building: Rc::default(),
+                ready: RefCell::new(None),
+                estimate: Cell::new(heights.single),
+                measured: RefCell::default(),
+                unsettled: RefCell::default(),
+                followed: RefCell::default(),
                 owner,
             },
         );
@@ -878,7 +1103,7 @@ impl Tree {
             silent,
             selection,
             mode,
-            contents,
+            rows,
             owner,
             source,
         }))
@@ -888,7 +1113,8 @@ impl Tree {
     ///
     /// Expansion returns to what [`TreeItem::expanded`] says.
     pub fn set_items(&self, items: &[TreeItem]) {
-        self.load(items, Contents::new());
+        self.0.rows.set_text();
+        self.load(items);
     }
 
     /// Rebuilds the items with widgets as their content. Paths change meaning, so the
@@ -903,25 +1129,122 @@ impl Tree {
         for content in contents.values() {
             crate::row_cell::claim(&content.native_view(), self.0.owner);
         }
-        self.load(&TreeRow::skeleton(rows), contents);
+        self.0.rows.set_rows(contents);
+        self.load(&TreeRow::skeleton(rows));
     }
 
-    /// Replaces the items and their widgets, and shows them anew.
-    fn load(&self, items: &[TreeItem], contents: Contents) {
-        *self.0.contents.borrow_mut() = contents;
+    /// Rebuilds the items with widgets **built when their row becomes visible**.
+    ///
+    /// `items` is the shape of the tree (nesting, [`TreeItem::expanded`],
+    /// [`TreeItem::enabled`]); its text is not shown. `build` receives the path of an item
+    /// and returns the row, of which only the widget is used. It is called for the rows on
+    /// screen (and a few before and after), never for items inside collapsed branches, so
+    /// the widgets may be recreated every time: keep per-item state in the app's data.
+    /// Paths change meaning, so the selection is cleared.
+    ///
+    /// ```no_run
+    /// # use naui_core::TreeItem;
+    /// # use naui_macos::{Tree, TreeRow, Ui};
+    /// # fn fill(ui: &Ui, tree: &Tree, folders: Vec<(String, Vec<String>)>) {
+    /// let shape: Vec<TreeItem> = folders
+    ///     .iter()
+    ///     .map(|(_, files)| TreeItem::new("").children(files.iter().map(|_| TreeItem::new(""))))
+    ///     .collect();
+    /// let ui = ui.clone();
+    /// tree.set_row_builder(&shape, move |path| {
+    ///     let (name, files) = &folders[path[0]];
+    ///     let text = path.get(1).map_or(name, |&file| &files[file]);
+    ///     Ok(TreeRow::new(&ui.label(text)?))
+    /// });
+    /// # }
+    /// ```
+    pub fn set_row_builder(
+        &self,
+        items: &[TreeItem],
+        mut build: impl FnMut(&[usize]) -> Result<TreeRow> + 'static,
+    ) {
+        self.0
+            .rows
+            .set_builder(move |path| build(path).map(|row| Rc::from(row.content)));
+        self.load(items);
+    }
+
+    /// Builds the visible rows again. The items, their expansion and the selection stay.
+    ///
+    /// Use it when what the function passed to [`Tree::set_row_builder`] returns has
+    /// changed.
+    pub fn refresh(&self) {
+        self.0.rows.hand_over_again();
+        self.0.source.ivars().estimate_height();
+        self.show_items();
+    }
+
+    /// Replaces the items and shows them anew. Where their content comes from has been
+    /// set already.
+    fn load(&self, items: &[TreeItem]) {
         *self.0.items.borrow_mut() = items.to_vec();
-        self.0.nodes.reset(items);
-        self.0.expanded.borrow_mut().clear();
+        self.0.nodes.reset();
         self.0.selection.borrow_mut().clear();
+        let mut expanded = HashSet::new();
+        TreeItem::walk(items, |path, item| {
+            if item.expanded && !item.is_leaf() {
+                // 開くと祖先も開く ([`Tree::set_expanded`] と同じ)。
+                expanded.extend((1..=path.len()).map(|depth| path[..depth].to_vec()));
+            }
+        });
+        *self.0.expanded.borrow_mut() = expanded;
+        let generation = self.0.rows.generation();
+        self.0.source.ivars().estimate_height();
+        // 見積もりのための組み立ての中で差し替えられたら、そちらがもう見せている。
+        if self.0.rows.generation() == generation {
+            self.show_items();
+        }
+    }
+
+    /// Makes AppKit read the items again, and applies the expansion and the selection
+    /// naui remembers.
+    fn show_items(&self) {
+        // AppKit が行を聞いている最中には読み直せない (再入の警告になる)。
+        if self.is_building() {
+            self.after_building(Tree::show_items);
+            return;
+        }
         self.without_notifying(|this| {
             this.0.outline.reloadData();
-            unsafe { this.0.outline.deselectAll(None) };
-            // 親が先に来るので、そのまま上から開いていける。
-            TreeItem::walk(items, |path, item| {
-                if item.expanded && !item.is_leaf() {
-                    this.apply_expanded(path, true);
+            this.0.nodes.settle();
+            // 親が先に来る順に開く。
+            let mut expanded: Vec<_> = this.0.expanded.borrow().iter().cloned().collect();
+            expanded.sort_unstable();
+            for path in &expanded {
+                // 閉じた枝の中の開閉は AppKit が覚えている。
+                if (1..path.len()).all(|depth| this.is_expanded(&path[..depth])) {
+                    this.expand_native(path);
                 }
-            });
+            }
+            this.0.source.restore_selection(&this.0.outline);
+        });
+    }
+
+    /// Whether the app's function that builds a row is running.
+    fn is_building(&self) -> bool {
+        self.0.source.ivars().building.get()
+    }
+
+    /// Runs `f` once the row being built is finished, unless the items have been replaced
+    /// by then.
+    fn after_building(&self, f: impl FnOnce(&Tree) + 'static) {
+        let mtm = MainThreadMarker::from(&*self.0.outline);
+        let generation = self.0.rows.generation();
+        let bound = MainThreadBound::new((Rc::downgrade(&self.0), f), mtm);
+        DispatchQueue::main().exec_async(move || {
+            // メインキューの仕事はメインスレッドで走る。
+            let mtm = MainThreadMarker::new().expect("called outside the main queue");
+            let (inner, f) = bound.into_inner(mtm);
+            if let Some(inner) = inner.upgrade() {
+                if inner.rows.generation() == generation {
+                    f(&Tree(inner));
+                }
+            }
         });
     }
 
@@ -968,17 +1291,16 @@ impl Tree {
         if TreeItem::at(&self.0.items.borrow(), path).is_none() {
             return;
         }
+        if self.is_building() {
+            let path = path.to_vec();
+            self.after_building(move |tree| tree.scroll_to_item(&path));
+            return;
+        }
         // 開くと AppKit が開閉を知らせてくるので、ここでは通知を止める。
         self.without_notifying(|this| {
             this.apply_expanded(&path[..path.len().saturating_sub(1)], true)
         });
-        let Some(node) = self.0.nodes.find(path) else {
-            return;
-        };
-        let row = unsafe { self.0.outline.rowForItem(Some(&node)) };
-        if row >= 0 {
-            self.0.outline.scrollRowToVisible(row);
-        }
+        self.0.source.reveal(&self.0.outline, path);
     }
 
     /// Selects one item without notifying.
@@ -1061,13 +1383,8 @@ impl Tree {
     /// Collapses every branch without notifying.
     pub fn collapse_all(&self) {
         self.without_notifying(|this| {
-            let items = this.0.items.borrow().clone();
-            let mut branches = Vec::new();
-            TreeItem::walk(&items, |path, item| {
-                if !item.is_leaf() {
-                    branches.push(path.to_vec());
-                }
-            });
+            let mut branches: Vec<_> = this.0.expanded.borrow().iter().cloned().collect();
+            branches.sort_unstable();
             // 子から先に閉じる。親を先に閉じると、その中の枝は
             // AppKit から見えないままになり、開き直したときに戻ってしまう。
             for path in branches.iter().rev() {
@@ -1097,17 +1414,38 @@ impl Tree {
     /// Applies expansion to the native side. When expanding, collapsed ancestors are
     /// also expanded, from the top down.
     fn apply_expanded(&self, path: &[usize], expanded: bool) {
-        if expanded {
-            for depth in 1..=path.len() {
-                let prefix = &path[..depth];
-                if let Some(node) = self.0.nodes.find(prefix) {
-                    unsafe { self.0.outline.expandItem(Some(&node)) };
-                    self.0.expanded.borrow_mut().insert(prefix.to_vec());
+        if TreeItem::at(&self.0.items.borrow(), path).is_none() {
+            return;
+        }
+        {
+            let mut set = self.0.expanded.borrow_mut();
+            match expanded {
+                true => set.extend((1..=path.len()).map(|depth| path[..depth].to_vec())),
+                false => {
+                    set.remove(path);
                 }
             }
-        } else if let Some(node) = self.0.nodes.find(path) {
+        }
+        if self.is_building() {
+            let path = path.to_vec();
+            self.after_building(move |tree| {
+                tree.without_notifying(|this| this.apply_expanded(&path, expanded));
+            });
+            return;
+        }
+        if expanded {
+            for depth in 1..=path.len() {
+                self.expand_native(&path[..depth]);
+            }
+        } else if let Some(node) = self.0.source.ivars().node(path) {
             unsafe { self.0.outline.collapseItem(Some(&node)) };
-            self.0.expanded.borrow_mut().remove(path);
+        }
+    }
+
+    /// Expands one item on the native side.
+    fn expand_native(&self, path: &[usize]) {
+        if let Some(node) = self.0.source.ivars().node(path) {
+            unsafe { self.0.outline.expandItem(Some(&node)) };
         }
     }
 
@@ -1124,6 +1462,10 @@ impl Tree {
             self.apply_expanded(&path[..path.len() - 1], true);
         }
         *self.0.selection.borrow_mut() = picked;
+        if self.is_building() {
+            self.after_building(|tree| tree.0.source.restore_selection(&tree.0.outline));
+            return;
+        }
         self.0.source.restore_selection(&self.0.outline);
     }
 

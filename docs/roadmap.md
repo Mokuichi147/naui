@@ -262,19 +262,25 @@ platform has.
       `gdk_toplevel_set_icon_list` on Linux and `<link rel="icon">` on the Web.
       iOS takes the icon only from the bundle. What the packages need is in
       [The app icon](distribution/app-icon.md).
-- [ ] **Building only the `Tree` rows on screen.** `Tree` builds every item
-      when it is passed, including the widgets of every `TreeRow` and items
+- [x] **Building only the `Tree` rows on screen.** `Tree` built every item
+      when it was passed, including the widgets of every `TreeRow` and items
       inside collapsed branches, while `List` and `Table` build only the rows
       on screen (`List::set_row_builder`); it was left out of `TreeRow` in
-      v0.20.0. The native trees already ask for items as they are shown
-      (`NSOutlineView`'s data source, `GtkTreeListModel` creating children on
-      expansion, WinUI's `TreeViewNode::HasUnrealizedChildren` with the
-      `Expanding` event), and the Web builds its own rows as `List` does.
-      Decided first: whether rows are built per visible row through naui-core's
-      window, as in `List`, or a branch's children only when it is first
-      expanded, and how either fits paths (`&[usize]`) and the selection of
-      items not built yet. It comes before the dragging below, which drags
-      `Tree` rows.
+      v0.20.0.
+      Done with `Tree::set_row_builder` and `Tree::refresh`. The shape of the
+      tree (`&[TreeItem]`) is still passed whole, and only the rows' content is
+      built per visible row, as in `List`. Building a branch's children when it
+      is first expanded was not enough by itself, since the roots are always
+      visible and one open branch can hold every item; and `len`, `expand_all`
+      and selecting or scrolling to a path need the shape without asking the
+      app. So paths and the selection work the same for items not built yet.
+      `set_items` and `set_rows` go through the same code. naui-core lists the
+      visible items (`VisibleItems`); the Web and Linux then use the same window
+      as `List`, and `NSOutlineView`, `UITableView` and WinUI's `TreeView` ask
+      for rows by themselves. Linux stays on `GtkListBox` rather than moving to
+      `GtkListView` with `GtkTreeListModel`, which would change the widget apps
+      reach natively and redo the rules for rows that cannot be selected and for
+      selections hidden in a collapsed branch.
 - [ ] **Dragging between widgets and out of the app.** A drag today stays
       inside one `List` (reordering, v0.18.0) or comes in as files
       (`on_file_drop`). Rearranging the items of a `Tree`, dragging a row to

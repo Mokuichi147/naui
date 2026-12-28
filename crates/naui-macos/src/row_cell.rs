@@ -20,8 +20,9 @@
 //! a row that scrolled away, or one replaced by `reloadData`, still holds the widget
 //! in a cell that is no longer in the table.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
+use std::rc::Rc;
 
 use objc2::ffi::{
     objc_getAssociatedObject, objc_setAssociatedObject, OBJC_ASSOCIATION_RETAIN_NONATOMIC,
@@ -31,6 +32,8 @@ use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSTableCellView, NSView};
 use objc2_foundation::NSNumber;
+
+use crate::widgets::Widget;
 
 /// Which table made a cell.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -53,7 +56,7 @@ impl CellOwner {
             None => self.is_last_taker_of(view),
             Some(parent) => parent
                 .downcast_ref::<WidgetCell>()
-                .is_some_and(|cell| cell.ivars().get() == self.0),
+                .is_some_and(|cell| cell.ivars().owner == self.0),
         }
     }
 
@@ -104,12 +107,25 @@ pub(crate) fn claim(view: &NSView, owner: CellOwner) {
     }
 }
 
+/// Keeps `content` alive as long as `cell`, which shows it. For a widget the tree built
+/// and nobody else holds.
+pub(crate) fn keep_in_cell(cell: &NSView, content: Rc<dyn Widget>) {
+    if let Some(cell) = cell.downcast_ref::<WidgetCell>() {
+        cell.ivars().content.replace(Some(content));
+    }
+}
+
+pub(crate) struct WidgetCellIvars {
+    owner: u64,
+    content: RefCell<Option<Rc<dyn Widget>>>,
+}
+
 define_class!(
     /// An `NSTableCellView` that remembers which table made it.
     #[unsafe(super(NSTableCellView))]
     #[thread_kind = MainThreadOnly]
     #[name = "NauiWidgetCell"]
-    #[ivars = Cell<u64>]
+    #[ivars = WidgetCellIvars]
     pub(crate) struct WidgetCell;
 
     unsafe impl NSObjectProtocol for WidgetCell {}
@@ -117,7 +133,10 @@ define_class!(
 
 impl WidgetCell {
     pub(crate) fn with_owner(mtm: MainThreadMarker, owner: CellOwner) -> Retained<NSTableCellView> {
-        let this = Self::alloc(mtm).set_ivars(Cell::new(owner.0));
+        let this = Self::alloc(mtm).set_ivars(WidgetCellIvars {
+            owner: owner.0,
+            content: RefCell::new(None),
+        });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         Retained::into_super(this)
     }
