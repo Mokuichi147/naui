@@ -21,9 +21,10 @@ use naui_core::{LayoutDirection, PopoverPosition, Result};
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Xaml::Controls::Flyout;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::FlyoutPlacementMode;
-use naui_winui3::Microsoft::UI::Xaml::FrameworkElement;
+use naui_winui3::Microsoft::UI::Xaml::Media::VisualTreeHelper;
+use naui_winui3::Microsoft::UI::Xaml::{DependencyObject, FrameworkElement, UIElement};
 use windows::Foundation::EventHandler;
-use windows_core::{IInspectable, Interface};
+use windows_core::{IInspectable, Interface, Weak};
 
 use crate::list::ActivationHandler;
 use crate::to_error;
@@ -54,9 +55,37 @@ struct PopoverInner {
     /// the same element is ignored there, so showing waits for the next turn.
     in_closed: Cell<bool>,
     on_close: ActivationHandler,
+    /// The `FlyoutPresenter` whose focus is watched. `Flyout` creates it when it is first
+    /// shown, and uses it again afterwards.
+    presenter: RefCell<Option<Weak<UIElement>>>,
 }
 
 impl PopoverInner {
+    /// Lets the widgets inside get `on_focus_change`. Called on `Opened`: there is no
+    /// presenter yet on `Opening`.
+    fn watch_focus(&self) {
+        let content = self.flyout.Content().and_then(|content| content.cast());
+        let Some(presenter) = content.ok().and_then(presenter_of) else {
+            return;
+        };
+        let current = self.presenter.borrow().as_ref().and_then(Weak::upgrade);
+        if !current.is_some_and(|current| crate::keys::same(&current, &presenter)) {
+            if crate::focus::watch_popup(&presenter).is_err() {
+                return;
+            }
+            *self.presenter.borrow_mut() = presenter.downgrade().ok();
+        }
+        crate::focus::popup_opened(&presenter);
+    }
+
+    /// Reports that the focus is no longer in it.
+    fn focus_left(&self) {
+        let presenter = self.presenter.borrow().as_ref().and_then(Weak::upgrade);
+        if let Some(presenter) = presenter {
+            crate::focus::popup_closed(&presenter);
+        }
+    }
+
     /// Shows it beside `anchor` with `ShowAt`. Only while it is neither shown nor
     /// closing. Gives up being open when that is not possible.
     fn show(&self) {
@@ -136,13 +165,28 @@ impl Popover {
             queued: Cell::new(false),
             in_closed: Cell::new(false),
             on_close: ActivationHandler::new(),
+            presenter: RefCell::new(None),
         }));
         this.apply_placement();
+
+        let state = UiThreadCell::new(Rc::downgrade(&this.0));
+        let opened = EventHandler::<IInspectable>::new(move |_, _| {
+            let inner = state.try_with_mut(|weak| weak.upgrade()).flatten();
+            if let Some(inner) = inner {
+                inner.watch_focus();
+            }
+            Ok(())
+        });
+        this.0
+            .flyout
+            .Opened(&opened)
+            .map_err(|e| to_error("subscribe to the Flyout opening", e))?;
 
         let state = UiThreadCell::new(Rc::downgrade(&this.0));
         let closed = EventHandler::<IInspectable>::new(move |_, _| {
             let inner = state.try_with_mut(|weak| weak.upgrade()).flatten();
             if let Some(inner) = inner {
+                inner.focus_left();
                 inner.in_closed.set(true);
                 Self::closed(&inner);
                 inner.in_closed.set(false);
@@ -303,6 +347,18 @@ impl Popover {
     /// The `Flyout` itself. Public as a backend-specific escape hatch.
     pub fn native_flyout(&self) -> Flyout {
         self.0.flyout.clone()
+    }
+}
+
+/// The `FlyoutPresenter` around a shown flyout's `content`.
+fn presenter_of(content: DependencyObject) -> Option<UIElement> {
+    let mut current = VisualTreeHelper::GetParent(&content).ok()?;
+    loop {
+        let class = current.cast::<IInspectable>().ok()?.GetRuntimeClassName();
+        if class.is_ok_and(|class| class == "Microsoft.UI.Xaml.Controls.FlyoutPresenter") {
+            return current.cast().ok();
+        }
+        current = VisualTreeHelper::GetParent(&current).ok()?;
     }
 }
 
