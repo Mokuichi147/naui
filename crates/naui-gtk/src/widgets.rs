@@ -44,6 +44,16 @@ macro_rules! impl_widget {
         crate::widgets::impl_widget!($t, after_sizing: |_: &$t| {});
     };
     ($t:ty, after_sizing: $after:expr) => {
+        crate::widgets::impl_widget!(
+            $t, after_sizing: $after, after_accessible_label: |_: &$t, _: Option<&str>| {}
+        );
+    };
+    ($t:ty, after_accessible_label: $named:expr) => {
+        crate::widgets::impl_widget!(
+            $t, after_sizing: |_: &$t| {}, after_accessible_label: $named
+        );
+    };
+    ($t:ty, after_sizing: $after:expr, after_accessible_label: $named:expr) => {
         impl Widget for $t {
             fn native_widget(&self) -> gtk::Widget {
                 self.0.native.clone().upcast()
@@ -56,19 +66,24 @@ macro_rules! impl_widget {
             }
         }
 
-        crate::widgets::impl_sizing!($t, after_sizing: $after);
+        crate::widgets::impl_sizing!(
+            $t, after_sizing: $after, after_accessible_label: $named
+        );
     };
 }
 
 /// Adds only size specification to types that implement `Widget` by hand.
 ///
 /// `after_sizing` is for widgets whose own work depends on the `Sizing`: it runs at the end
-/// of every `set_sizing`, once the new one is in effect.
+/// of every `set_sizing`, once the new one is in effect. `after_accessible_label` is the
+/// same for `set_accessible_label`, for widgets that have to remember the name.
 macro_rules! impl_sizing {
     ($t:ty) => {
-        crate::widgets::impl_sizing!($t, after_sizing: |_: &$t| {});
+        crate::widgets::impl_sizing!(
+            $t, after_sizing: |_: &$t| {}, after_accessible_label: |_: &$t, _: Option<&str>| {}
+        );
     };
-    ($t:ty, after_sizing: $after:expr) => {
+    ($t:ty, after_sizing: $after:expr, after_accessible_label: $named:expr) => {
         impl $t {
             /// Sets the size. Each call discards the previous setting.
             ///
@@ -121,6 +136,8 @@ macro_rules! impl_sizing {
                     &<$t as Widget>::native_widget(self),
                     text,
                 );
+                let after: fn(&$t, Option<&str>) = $named;
+                after(self, text);
             }
 
             /// Called with the files dropped onto this widget from a file manager or
@@ -243,6 +260,8 @@ struct LabelInner {
     bin: SizeBin,
     /// The formatted content being shown. `None` while showing plain text.
     rich: RefCell<Option<RichText>>,
+    /// The name given with `set_accessible_label`, which `GtkLabel` does not keep.
+    accessible_label: RefCell<Option<String>>,
     on_link: LinkHandler,
     /// The subscriptions to the theme, made when a run first needs a color from it.
     theme: RefCell<Option<ThemeWatch>>,
@@ -268,7 +287,9 @@ impl Drop for LabelInner {
 /// Non-editable text (`GtkLabel`).
 #[derive(Clone)]
 pub struct Label(Rc<LabelInner>);
-impl_widget!(Label);
+impl_widget!(Label, after_accessible_label: |label: &Label, text: Option<&str>| {
+    *label.0.accessible_label.borrow_mut() = text.map(str::to_string);
+});
 
 impl Label {
     pub(crate) fn new(text: &str) -> Self {
@@ -280,6 +301,7 @@ impl Label {
             native,
             bin,
             rich: RefCell::new(None),
+            accessible_label: RefCell::new(None),
             on_link: LinkHandler::default(),
             theme: RefCell::new(None),
         });
@@ -313,6 +335,7 @@ impl Label {
         }
         self.0.rich.borrow_mut().take();
         self.0.native.set_text(text);
+        self.0.restore_accessible_label();
     }
 
     /// Shows text that mixes bold, colors and links (Pango markup).
@@ -436,6 +459,15 @@ impl LabelInner {
         let markup = rich_text_markup(rich);
         if self.native.label() != markup.as_str() || !self.native.uses_markup() {
             self.native.set_markup(&markup);
+            self.restore_accessible_label();
+        }
+    }
+
+    /// Puts back the name the app gave. To be called after every change of the text:
+    /// `GtkLabel` writes the new text to the same property.
+    fn restore_accessible_label(&self) {
+        if let Some(name) = self.accessible_label.borrow().as_deref() {
+            crate::interaction::set_accessible_label(self.native.upcast_ref(), Some(name));
         }
     }
 

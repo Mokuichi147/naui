@@ -618,6 +618,14 @@ fn main() {
             read_only_and_min_size,
         ),
         (
+            "ラベルに付けた読み上げの名前を外すと、今の文字に戻る",
+            label_name_goes_back_to_its_text,
+        ),
+        (
+            "ラベルに付けた読み上げの名前は、文字を変えても残る",
+            label_keeps_its_accessible_name,
+        ),
+        (
             "一覧・表・ツリーで指定した行まで送れる",
             rows_can_be_scrolled_into_view,
         ),
@@ -16898,6 +16906,87 @@ fn read_only_and_min_size(ui: &Ui) -> Result<()> {
     let content = window.native_window().content().expect("中身");
     let (min_width, _, _, _) = content.measure(gtk::Orientation::Horizontal, -1);
     assert!(min_width >= 240, "中身は 240 より狭くならない: {min_width}");
+    Ok(())
+}
+
+/// Whether the name reported to assistive technology is `expected`.
+fn accessible_name_is(widget: &gtk::Widget, expected: &str) -> bool {
+    use glib::translate::{IntoGlib, ToGlibPtr};
+
+    let accessible = widget.upcast_ref::<gtk::Accessible>();
+    let expected = std::ffi::CString::new(expected).expect("NUL を含まない名前");
+    // 値まで読む束縛が無いので、GTK のテスト用の関数を直に呼ぶ。一致すれば NULL が返る。
+    unsafe {
+        let mismatch = gtk::ffi::gtk_test_accessible_check_property(
+            accessible.to_glib_none().0,
+            gtk::AccessibleProperty::Label.into_glib(),
+            expected.as_ptr(),
+        );
+        let matches = mismatch.is_null();
+        glib::ffi::g_free(mismatch.cast());
+        matches
+    }
+}
+
+/// Removing the name leaves the text as the name, not an empty one.
+fn label_name_goes_back_to_its_text(ui: &Ui) -> Result<()> {
+    // `GTK_A11Y=none` では読み上げの属性そのものが持たれない。
+    if std::env::var("GTK_A11Y").as_deref() == Ok("none") {
+        return Ok(());
+    }
+    let label = ui.label("文字")?;
+    let native = label.native_widget();
+    assert!(accessible_name_is(&native, "文字"), "初めは文字が名前");
+    label.set_accessible_label(None);
+    assert!(accessible_name_is(&native, "文字"), "付けずに外しても同じ");
+    label.set_accessible_label(Some("名前"));
+    assert!(accessible_name_is(&native, "名前"));
+    label.set_accessible_label(None);
+    assert!(accessible_name_is(&native, "文字"), "外すと文字に戻る");
+
+    // 付けている間に文字が変わっていれば、今の文字になる。印は名前に入らない。
+    label.set_accessible_label(Some("名前"));
+    label.set_rich_text(&RichText::new().bold("a & b"));
+    label.set_accessible_label(None);
+    assert!(accessible_name_is(&native, "a & b"), "今の文字に戻る");
+    label.set_text("最後");
+    assert!(
+        accessible_name_is(&native, "最後"),
+        "外したあとは文字に従う"
+    );
+    Ok(())
+}
+
+/// `GtkLabel` writes its text over the name each time the text changes, so the name the
+/// app gave has to be put back.
+fn label_keeps_its_accessible_name(ui: &Ui) -> Result<()> {
+    if std::env::var("GTK_A11Y").as_deref() == Ok("none") {
+        return Ok(());
+    }
+    let label = ui.label("文字")?;
+    let native = label.native_widget();
+    label.set_accessible_label(Some("名前"));
+    let mut lost = Vec::new();
+    let mut check = |path: &'static str| {
+        if !accessible_name_is(&native, "名前") {
+            lost.push(path);
+            // 次の経路だけを見られるように付け直す。
+            label.set_accessible_label(Some("名前"));
+        }
+    };
+    label.set_text("次の文字");
+    check("set_text");
+    label.set_rich_text(&RichText::new().bold("太字").text("の文"));
+    check("set_rich_text");
+    label.set_rich_text(&RichText::new().link("リンク", "https://example.com"));
+    check("リンク");
+    label.set_rich_text(&RichText::new().text("飾りなし"));
+    check("飾りのない RichText");
+    label.set_text("<b>印</b>");
+    check("印に見える文字");
+    label.set_rich_text(&RichText::new().bold("印"));
+    check("書いた文字列が同じ RichText");
+    assert!(lost.is_empty(), "名前が文字に置き換わった経路: {lost:?}");
     Ok(())
 }
 
