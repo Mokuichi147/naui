@@ -9086,7 +9086,7 @@ fn tree_drag_items_moves_items_and_their_state(ui: &Ui) -> Result<()> {
     );
 
     tree.set_reorder_filter(|moved| moved.to.parent != [1]);
-    let into_empty = TreePosition::new([1], 1);
+    let into_empty = TreePosition::new([1], 0);
     tree.drag_items(&[vec![0, 0]], &into_empty);
     assert_eq!(moves.borrow().len(), 1, "アプリが断った移動はしない");
     tree.move_items(&TreeMove::new([[0, 0]], into_empty));
@@ -9353,7 +9353,7 @@ fn drag_tree_items(
     send_input(mouse_move_to(tree_screen_point(hwnd, top + height / 2.0)?));
     pump_until(Duration::from_millis(200), || false);
     release(3);
-    let into = TreeMove::new([[4]], TreePosition::new([1], 0));
+    let into = TreeMove::new([[4]], TreePosition::new([1], 1));
     assert_eq!(moves.borrow().last(), Some(&into));
     Some(())
 }
