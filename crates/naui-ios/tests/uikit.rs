@@ -30,8 +30,7 @@ mod ios {
         Align, Breakpoint, DragData, EventResponse, GridCell, Key, KeyEvent, Length, ListItem,
         MenuItem, MenuSpec, Modifiers, Orientation, Padding, Result, RowMove, SelectionMode,
         Shortcut, SidebarItem, SidebarSection, Sizing, TextColor, ToolbarIcon, ToolbarItem, Track,
-        TreeItem,
-        TreeMove, TreePosition,
+        TreeItem, TreeMove, TreePosition,
     };
     use naui_ios::{TreeRow, Ui, Widget, Window};
     use objc2::{

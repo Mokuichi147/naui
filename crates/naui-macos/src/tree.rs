@@ -1849,6 +1849,10 @@ impl Tree {
         state
             .unsettled
             .replace(unsettled.iter().map(|path| moved.new_path(path)).collect());
+        let followed = state.followed.take();
+        state
+            .followed
+            .replace(followed.map(|(path, at)| (moved.new_path(&path), at)));
         state.ready.take();
         let generation = self.0.rows.generation();
         if notify {

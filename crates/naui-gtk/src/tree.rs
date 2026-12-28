@@ -1314,7 +1314,7 @@ impl Tree {
             .and_then(|path| self.shown().index_of(&path))
             .and_then(|index| self.native_row(index));
         if let Some(row) = row {
-            self.grab_focus_in_place(&row);
+            crate::list::grab_focus_in_place(&row);
         }
     }
 
