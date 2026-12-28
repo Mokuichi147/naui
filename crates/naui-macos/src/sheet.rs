@@ -91,7 +91,7 @@ impl SheetWindow {
             focus: FocusState::default(),
             cancel: Box::new(cancel),
         });
-        unsafe {
+        let this: Retained<Self> = unsafe {
             msg_send![
                 super(this),
                 initWithContentRect: NSRect::new(NSPoint::ZERO, NSSize::new(320.0, 120.0)),
@@ -99,7 +99,9 @@ impl SheetWindow {
                 backing: NSBackingStoreType::Buffered,
                 defer: false,
             ]
-        }
+        };
+        crate::focus::follow_added_views(&this);
+        this
     }
 
     /// The focus state, for `on_focus_change` on the content.

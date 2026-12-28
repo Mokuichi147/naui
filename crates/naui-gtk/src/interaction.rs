@@ -59,6 +59,22 @@ fn grab_first(widget: &gtk::Widget) -> bool {
     false
 }
 
+/// Moves the focus to the next or previous control of the window (`TabForward` or
+/// `TabBackward`). `true` if it moved to another control.
+///
+/// This is what `GtkWindow`'s `move-focus` (Tab) calls. It wraps around at the ends by
+/// itself, and an open dialog or popover keeps the focus inside.
+pub(crate) fn move_focus(window: &gtk::Window, direction: gtk::DirectionType) -> bool {
+    if !window.is_mapped() {
+        return false;
+    }
+    let before = gtk::prelude::RootExt::focus(window);
+    window.child_focus(direction);
+    let after = gtk::prelude::RootExt::focus(window);
+    // 移れるものが 1 つだけなら同じところへ回り込む。戻り値は当てにせず見比べる。
+    after.is_some() && after != before
+}
+
 /// The description shown when the pointer hovers over it. `None` removes it.
 pub(crate) fn set_tooltip(widget: &gtk::Widget, text: Option<&str>) {
     widget.set_tooltip_text(text);

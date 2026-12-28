@@ -2,8 +2,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use naui::{
-    Align, Breakpoint, GridCell, Length, ListItem, Orientation, Padding, Pane, Result,
-    ScrollMetrics, ScrollPolicy, Sizing, TextColor, Track, Ui,
+    Align, Breakpoint, EventResponse, GridCell, Key, Length, ListItem, Orientation, Padding, Pane,
+    Result, ScrollMetrics, ScrollPolicy, Sizing, TextColor, Track, Ui,
 };
 
 use crate::parts::{self, Notice};
@@ -13,7 +13,7 @@ use crate::parts::{self, Notice};
 ///
 /// 並べ方の違いが目で見えるよう、マスや端にはボタンを置く。ボタンの文字が
 /// そのマスの指定 (固定幅・Fill・またがり) を表す。
-pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
+pub(crate) fn build(ui: &Ui, window: &naui::Window, notice: &Notice) -> Result<naui::Stack> {
     let pane = parts::pane(ui)?;
 
     // Horizontal は横へ順番に並べる。隠したものは Stack の中で場所を空けない
@@ -93,7 +93,7 @@ pub(crate) fn build(ui: &Ui, notice: &Notice) -> Result<naui::Stack> {
     pane.append(&arranged);
 
     build_dynamic_children(ui, &pane)?;
-    build_focus(ui, &pane)?;
+    build_focus(ui, window, &pane)?;
 
     parts::section(ui, &pane, "Grid")?;
     let grid = ui.grid()?;
@@ -441,7 +441,9 @@ fn build_scroll(ui: &Ui, pane: &naui::Stack) -> Result<()> {
 }
 
 /// フォーカスとツールチップ。ボタンにポインターを重ねると説明が出る。
-fn build_focus(ui: &Ui, pane: &naui::Stack) -> Result<()> {
+///
+/// 下の 3 つの欄は、Enter で次へ、Shift + Enter で前へ移る (Tab と同じ順)。
+fn build_focus(ui: &Ui, window: &naui::Window, pane: &naui::Stack) -> Result<()> {
     parts::section(ui, pane, "Focus")?;
     let actions = parts::row(ui)?;
     let field = ui.text_input("")?;
@@ -458,6 +460,39 @@ fn build_focus(ui: &Ui, pane: &naui::Stack) -> Result<()> {
     actions.append(&focus);
     actions.append(&field);
     pane.append(&actions);
+
+    let fields = parts::row(ui)?;
+    for hint in [
+        "Enter: next field",
+        "Shift+Enter: previous",
+        "Same order as Tab",
+    ] {
+        let field = ui.text_input("")?;
+        field.set_placeholder(hint);
+        field.set_sizing(Sizing::new().width(Length::Fixed(180.0)));
+        field.on_submit({
+            let window = window.downgrade();
+            move |_| {
+                if let Some(window) = window.upgrade() {
+                    window.focus_next();
+                }
+            }
+        });
+        field.on_key_down({
+            let window = window.downgrade();
+            move |event| {
+                if event.key != Key::Enter || !event.modifiers.shift {
+                    return EventResponse::Continue;
+                }
+                if let Some(window) = window.upgrade() {
+                    window.focus_previous();
+                }
+                EventResponse::Handled
+            }
+        });
+        fields.append(&field);
+    }
+    pane.append(&fields);
     Ok(())
 }
 

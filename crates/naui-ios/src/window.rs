@@ -639,6 +639,38 @@ impl Window {
         }
     }
 
+    /// Moves the focus to the next control in the Tab order, the way Tab does.
+    /// `true` if it moved to another control.
+    ///
+    /// UIKit has no call for this, so naui goes through the views that can take the focus,
+    /// in the order of each container's children.
+    pub fn focus_next(&self) -> bool {
+        self.move_focus(true)
+    }
+
+    fn move_focus(&self, forward: bool) -> bool {
+        if !self.is_shown() {
+            return false;
+        }
+        // 上に出ているシートやポップオーバーは、別のビューコントローラ。その上の
+        // 別の窓までは行かない。
+        let mut top: Retained<UIViewController> = Retained::into_super(self.0.root.clone());
+        while let Some(next) = top.presentedViewController() {
+            if next.isBeingDismissed() || next.downcast_ref::<RootController>().is_some() {
+                break;
+            }
+            top = next;
+        }
+        top.viewIfLoaded()
+            .is_some_and(|view| crate::interaction::move_focus(&view, forward))
+    }
+
+    /// Moves the focus to the previous control in the Tab order, the way Shift + Tab
+    /// does. `true` if it moved to another control.
+    pub fn focus_previous(&self) -> bool {
+        self.move_focus(false)
+    }
+
     /// The title shown in the navigation bar.
     pub fn set_title(&self, title: &str) {
         *self.0.title.borrow_mut() = title.to_string();
