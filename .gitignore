@@ -10,3 +10,4 @@ examples/charts/web/pkg/
 examples/markdown/web/pkg/
 examples/webview/web/pkg/
 examples/wgpu/web/pkg/
+examples/extras/web/pkg/

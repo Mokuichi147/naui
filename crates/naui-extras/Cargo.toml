@@ -1,0 +1,98 @@
+[package]
+name = "naui-extras"
+description = "Widgets no platform has, for naui: tags and badges built from each platform's own text element on macOS, iOS, Linux, Windows and the Web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["gui", "tag", "badge", "naui", "widgets"]
+categories = ["gui"]
+readme = "README.md"
+
+# 組み立てる部品が環境ごとに違うので、他の環境の文書も作らせる。
+[package.metadata.docs.rs]
+default-target = "x86_64-unknown-linux-gnu"
+targets = ["aarch64-apple-darwin", "aarch64-apple-ios", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
+
+[dependencies]
+naui.workspace = true
+
+# macOS: 層で色を付ける NSView と NSTextField。naui-macos と同じ objc2 の系列に揃える。
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSGeometry",
+    "NSObject",
+    "NSString",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColor"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = [
+    "std",
+    "CALayer",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "objc2-quartz-core",
+    "NSAccessibility",
+    "NSAccessibilityConstants",
+    "NSAccessibilityProtocols",
+    "NSActionCell",
+    "NSCell",
+    "NSColor",
+    "NSColorSpace",
+    "NSControl",
+    "NSFont",
+    "NSFontDescriptor",
+    "NSLayoutConstraint",
+    "NSResponder",
+    "NSText",
+    "NSTextField",
+    "NSTextFieldCell",
+    "NSUserInterfaceLayout",
+    "NSView",
+] }
+
+# iOS: UIView と UILabel。naui-ios と同じ objc2 の系列に揃える。
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "objc2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "objc2-core-foundation"] }
+objc2-ui-kit = "0.3"
+
+# Linux: CSS のクラスを付けた GtkLabel。naui-gtk と同じ gtk4 の系列に揃える。
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+gtk = { version = "0.9.7", package = "gtk4", features = ["v4_10"] }
+
+# Windows: TextBlock を囲んだ Border。型は naui の NativeHost が受け取る naui-winui3 の
+# 投影のものなので、このクレートの版は naui と一緒に上がる。
+[target.'cfg(target_os = "windows")'.dependencies]
+naui-winui3.workspace = true
+windows-core = "0.62"
+
+# Web: CSS で飾った <span>。
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "CssStyleDeclaration",
+    "Document",
+    "DomRect",
+    "Element",
+    "HtmlElement",
+    "Window",
+] }
+
+# naui::test_cases! が書く入口を使う (Rust 標準のテストハーネスは使わない)。
+[[test]]
+name = "ui"
+harness = false
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"

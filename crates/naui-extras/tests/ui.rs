@@ -1,0 +1,357 @@
+//! Tags and badges in a real window on every platform: their size, what a change of
+//! text, count or tone does to it, and what assistive technology is told.
+//!
+//! ```sh
+//! cargo test -p naui-extras --test ui                                  # macOS, Linux, Windows
+//! cargo test -p naui-extras --test ui --target aarch64-apple-ios-sim   # iOS, in the simulator
+//! cargo test -p naui-extras --test ui --target wasm32-unknown-unknown  # the Web, in a browser
+//! ```
+
+use naui::{
+    testing, Align, AsWidget, GridCell, Length, Orientation, Result, Sizing, Stack, Theme, Ui,
+    Window,
+};
+use naui_extras::{Badge, Tag, Tone};
+
+naui::test_cases!(
+    marks_fit_their_text,
+    room_does_not_stretch_a_mark,
+    a_narrow_parent_cuts_a_tag_off,
+    a_change_is_measured_again,
+    a_badge_turns_into_a_dot_and_back,
+    every_tone_is_painted_differently,
+    the_paint_follows_the_theme,
+    a_label_replaces_the_text_for_assistive_technology,
+    clones_share_the_widget,
+);
+
+fn shown(ui: &Ui) -> Result<(Window, Stack)> {
+    let window = ui.window("naui-extras", 480.0, 360.0)?;
+    let column = ui.stack(Orientation::Vertical)?;
+    column.set_spacing(8.0);
+    column.set_sizing(Sizing::fill());
+    window.set_child(&column);
+    window.show();
+    Ok((window, column))
+}
+
+/// Within a pixel, for rounding.
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1.0
+}
+
+/// Whether the host is laid out as large as the colored part.
+fn fits(host: (f64, f64), mark: (f64, f64)) -> bool {
+    mark.0 > 0.0 && near(host.0, mark.0) && near(host.1, mark.1)
+}
+
+/// The host is as large as the colored part, a longer text is wider, and a badge of
+/// one digit is round.
+async fn marks_fit_their_text(ui: Ui) -> Result<()> {
+    let (window, column) = shown(&ui)?;
+    let row = ui.stack(Orientation::Horizontal)?;
+    row.set_align(Align::Center);
+    let short = Tag::new(&ui, "a")?;
+    let long = Tag::new(&ui, "a longer tag")?;
+    let one = Badge::new(&ui, 1)?;
+    let many = Badge::new(&ui, 1000)?;
+    let dot = Badge::dot(&ui)?;
+    row.append(&short);
+    row.append(&long);
+    row.append(&one);
+    row.append(&many);
+    row.append(&dot);
+    column.append(&row);
+
+    let marks = || {
+        [
+            (short.host().size(), short.__mark_size()),
+            (long.host().size(), long.__mark_size()),
+            (one.host().size(), one.__mark_size()),
+            (many.host().size(), many.__mark_size()),
+            (dot.host().size(), dot.__mark_size()),
+        ]
+    };
+    let waited = testing::wait_until(&ui, || {
+        marks().into_iter().all(|(host, mark)| fits(host, mark))
+    })
+    .await;
+    assert!(waited.is_ok(), "(host, mark): {:?}", marks());
+
+    // 大きさが合っていても、文字が切れていることがある。
+    for (name, cut_off) in [
+        ("short", short.__is_cut_off()),
+        ("long", long.__is_cut_off()),
+        ("one", one.__is_cut_off()),
+        ("many", many.__is_cut_off()),
+    ] {
+        assert!(!cut_off, "{name} shows its whole text");
+    }
+    assert!(long.__mark_size().0 > short.__mark_size().0 + 10.0);
+    let round = one.__mark_size();
+    assert!(near(round.0, round.1), "one digit is round: {round:?}");
+    assert!(many.__mark_size().0 > round.0 + 5.0);
+    assert_eq!(many.__shown_text(), "99+");
+    let dot = dot.__mark_size();
+    assert!(near(dot.0, dot.1) && dot.1 < round.1, "a dot: {dot:?}");
+    window.close();
+    Ok(())
+}
+
+/// A parent that gives more room than a mark needs does not stretch the colored part.
+async fn room_does_not_stretch_a_mark(ui: Ui) -> Result<()> {
+    let (window, column) = shown(&ui)?;
+    let natural = Tag::new(&ui, "tag")?;
+    let filling = Tag::new(&ui, "tag")?;
+    filling.set_sizing(Sizing::fill_width().height(Length::Fixed(60.0)));
+    let badge = Badge::new(&ui, 7)?;
+    badge.set_sizing(Sizing::fixed(120.0, 60.0));
+    column.append(&natural);
+    column.append(&filling);
+    column.append(&badge);
+
+    // 交差軸いっぱいに伸ばす Stack と、広いセル。
+    let stretched = ui.stack(Orientation::Vertical)?;
+    stretched.set_align(Align::Fill);
+    stretched.set_sizing(Sizing::fill_width());
+    let in_stack = Tag::new(&ui, "tag")?;
+    stretched.append(&in_stack);
+    column.append(&stretched);
+    let grid = ui.grid()?;
+    let in_grid = Tag::new(&ui, "tag")?;
+    grid.attach(
+        &ui.label("a much wider cell above the tag")?,
+        GridCell::new(0, 0),
+    );
+    grid.attach(&in_grid, GridCell::new(0, 1));
+    column.append(&grid);
+
+    let state = || {
+        (
+            (natural.host().size(), natural.__mark_size()),
+            (filling.host().size(), filling.__mark_size()),
+            (badge.host().size(), badge.__mark_size()),
+            in_stack.__mark_size(),
+            in_grid.__mark_size(),
+        )
+    };
+    let waited = testing::wait_until(&ui, || {
+        let (natural, filling, badge, in_stack, in_grid) = state();
+        let same = |mark: (f64, f64)| near(mark.0, natural.1 .0) && near(mark.1, natural.1 .1);
+        fits(natural.0, natural.1)
+            && filling.0 .0 > 300.0
+            && near(filling.0 .1, 60.0)
+            && same(filling.1)
+            && near(badge.0 .0, 120.0)
+            && badge.1 .0 > 0.0
+            && near(badge.1 .0, badge.1 .1)
+            && badge.1 .1 < 40.0
+            && same(in_stack)
+            && same(in_grid)
+    })
+    .await;
+    assert!(waited.is_ok(), "{:?}", state());
+    window.close();
+    Ok(())
+}
+
+/// A tag in less room than its text needs stays inside it.
+async fn a_narrow_parent_cuts_a_tag_off(ui: Ui) -> Result<()> {
+    let (window, column) = shown(&ui)?;
+    let tag = Tag::new(&ui, "a tag much longer than the room it is given")?;
+    tag.set_sizing(Sizing::new().width(Length::Fixed(80.0)));
+    column.append(&tag);
+    let waited = testing::wait_until(&ui, || {
+        let (host, mark) = (tag.host().size(), tag.__mark_size());
+        near(host.0, 80.0) && mark.0 > 40.0 && mark.0 <= 81.0 && tag.__is_cut_off()
+    })
+    .await;
+    assert!(
+        waited.is_ok(),
+        "{:?} in {:?}",
+        tag.__mark_size(),
+        tag.host().size()
+    );
+    window.close();
+    Ok(())
+}
+
+/// A new text or count is measured again, and what comes after it moves.
+async fn a_change_is_measured_again(ui: Ui) -> Result<()> {
+    let (window, column) = shown(&ui)?;
+    let row = ui.stack(Orientation::Horizontal)?;
+    let tag = Tag::new(&ui, "a")?;
+    let badge = Badge::new(&ui, 1)?;
+    row.append(&tag);
+    row.append(&badge);
+    let grid = ui.grid()?;
+    let in_grid = Tag::new(&ui, "a")?;
+    grid.attach(&in_grid, GridCell::new(0, 0));
+    grid.attach(&ui.label("after")?, GridCell::new(1, 0));
+    column.append(&row);
+    column.append(&grid);
+    let all_fit = || {
+        fits(tag.host().size(), tag.__mark_size())
+            && fits(badge.host().size(), badge.__mark_size())
+            && fits(in_grid.host().size(), in_grid.__mark_size())
+    };
+    testing::wait_until(&ui, all_fit).await?;
+    let before = (tag.__mark_size().0, badge.__mark_size().0);
+
+    tag.set_text("changed to something longer");
+    in_grid.set_text("changed to something longer");
+    badge.set_count(Some(42));
+    assert_eq!(tag.text(), "changed to something longer");
+    assert_eq!(tag.__shown_text(), tag.text());
+    assert_eq!(badge.__shown_text(), "42");
+    let waited = testing::wait_until(&ui, || {
+        all_fit()
+            && tag.__mark_size().0 > before.0 + 40.0
+            && in_grid.__mark_size().0 > before.0 + 40.0
+            && badge.__mark_size().0 > before.1 + 2.0
+            && !(tag.__is_cut_off() || in_grid.__is_cut_off() || badge.__is_cut_off())
+    })
+    .await;
+    assert!(
+        waited.is_ok(),
+        "from {before:?} to {:?}, {:?} and {:?}",
+        (tag.host().size(), tag.__mark_size()),
+        (in_grid.host().size(), in_grid.__mark_size()),
+        (badge.host().size(), badge.__mark_size()),
+    );
+
+    tag.set_text("a");
+    let waited = testing::wait_until(&ui, || all_fit() && near(tag.__mark_size().0, before.0));
+    assert!(waited.await.is_ok(), "back to {:?}", tag.__mark_size());
+    window.close();
+    Ok(())
+}
+
+/// The size follows the shape, and the largest count shown can be raised.
+async fn a_badge_turns_into_a_dot_and_back(ui: Ui) -> Result<()> {
+    let (window, column) = shown(&ui)?;
+    let badge = Badge::new(&ui, 5)?;
+    column.append(&badge);
+    let fitted = || fits(badge.host().size(), badge.__mark_size());
+    testing::wait_until(&ui, fitted).await?;
+    let counted = badge.__mark_size();
+
+    badge.set_count(None);
+    assert_eq!(badge.count(), None);
+    assert_eq!(badge.__shown_text(), "");
+    testing::wait_until(&ui, || fitted() && badge.__mark_size().1 < counted.1).await?;
+
+    badge.set_count(Some(120));
+    assert_eq!(badge.__shown_text(), "99+");
+    badge.set_max(999);
+    assert_eq!(badge.count(), Some(120));
+    assert_eq!(badge.__shown_text(), "120");
+    testing::wait_until(&ui, || fitted() && near(badge.__mark_size().1, counted.1)).await?;
+    window.close();
+    Ok(())
+}
+
+/// Each tone has a color of its own in all three shapes.
+async fn every_tone_is_painted_differently(ui: Ui) -> Result<()> {
+    let (window, column) = shown(&ui)?;
+    let tag = Tag::new(&ui, "tone")?;
+    let badge = Badge::new(&ui, 1)?;
+    let dot = Badge::dot(&ui)?;
+    assert_eq!(tag.tone(), Tone::Neutral);
+    assert_eq!(badge.tone(), Tone::Accent);
+    column.append(&tag);
+    column.append(&badge);
+    column.append(&dot);
+    testing::wait_until(&ui, || badge.__mark_size().0 > 0.0).await?;
+
+    let mut seen: [Vec<String>; 3] = Default::default();
+    for &tone in Tone::ALL {
+        tag.set_tone(tone);
+        badge.set_tone(tone);
+        dot.set_tone(tone);
+        assert_eq!((tag.tone(), badge.tone()), (tone, tone));
+        testing::settle(&ui).await;
+        for (seen, paint) in seen
+            .iter_mut()
+            .zip([tag.__paint(), badge.__paint(), dot.__paint()])
+        {
+            assert!(!paint.is_empty(), "{tone:?} is painted");
+            assert!(
+                !seen.contains(&paint),
+                "{tone:?} looks like another: {paint}"
+            );
+            seen.push(paint);
+        }
+    }
+    // GTK からは背景の色を読めないので、CSS がそのまま読めたことを見る。
+    #[cfg(all(
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ))]
+    assert_eq!(naui_extras::__css_errors(), 0);
+    // 色を替えても、文字はそのまま。
+    assert_eq!(tag.__shown_text(), "tone");
+    assert_eq!(badge.__shown_text(), "1");
+    window.close();
+    Ok(())
+}
+
+/// The colors change with the appearance while the widget is shown.
+async fn the_paint_follows_the_theme(ui: Ui) -> Result<()> {
+    let (window, column) = shown(&ui)?;
+    // iOS の systemGray は明暗で同じ色、GTK から読める文字の色は Success で同じなので、
+    // 両方を見る。
+    let gray = Badge::new(&ui, 1)?;
+    gray.set_tone(Tone::Neutral);
+    let green = Badge::new(&ui, 1)?;
+    green.set_tone(Tone::Success);
+    column.append(&gray);
+    column.append(&green);
+    let paint = || format!("{} / {}", gray.__paint(), green.__paint());
+    ui.set_theme(Theme::Light)?;
+    testing::settle(&ui).await;
+    let light = paint();
+    ui.set_theme(Theme::Dark)?;
+    let waited = testing::wait_until(&ui, || paint() != light).await;
+    let dark = paint();
+    ui.set_theme(Theme::System)?;
+    assert!(waited.is_ok(), "still {dark} in the dark appearance");
+    window.close();
+    Ok(())
+}
+
+/// The description is told instead of the text until it is taken away.
+async fn a_label_replaces_the_text_for_assistive_technology(ui: Ui) -> Result<()> {
+    let badge = Badge::new(&ui, 3)?;
+    assert_eq!(badge.__described_as(), None, "the number itself is read");
+    badge.set_label(Some("3 unread messages"));
+    assert_eq!(badge.__described_as().as_deref(), Some("3 unread messages"));
+    // 件数や形を替えても、付けた説明は残る。
+    badge.set_count(None);
+    assert_eq!(badge.__described_as().as_deref(), Some("3 unread messages"));
+    // どのウィジェットにもある方のメソッドも、同じところへ届く。
+    AsWidget::set_accessible_label(&badge, Some("New"));
+    assert_eq!(badge.__described_as().as_deref(), Some("New"));
+    badge.set_label(None);
+    assert_eq!(badge.__described_as(), None);
+    Ok(())
+}
+
+/// A clone changes the widget it was made from.
+async fn clones_share_the_widget(ui: Ui) -> Result<()> {
+    let badge = Badge::new(&ui, 1)?;
+    let clone = badge.clone();
+    clone.set_count(Some(8));
+    clone.set_tone(Tone::Danger);
+    assert_eq!(badge.count(), Some(8));
+    assert_eq!(badge.tone(), Tone::Danger);
+    assert_eq!(badge.__shown_text(), "8");
+    let tag = Tag::new(&ui, "one\ntwo")?;
+    assert_eq!(tag.text(), "one two");
+    let clone = tag.clone();
+    clone.set_text("three");
+    assert_eq!(tag.text(), "three");
+    clone.set_visible(false);
+    assert!(!tag.is_visible());
+    Ok(())
+}

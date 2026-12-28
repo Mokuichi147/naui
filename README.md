@@ -144,6 +144,7 @@ python3 -m http.server 8080
 | Drawing | `Canvas` (line, bar and scatter charts on it: [naui-charts](crates/naui-charts)), `NativeHost` (a native view made by another crate, such as a web view: [naui-webview](crates/naui-webview); a code editor: [naui-code-editor](crates/naui-code-editor); a wgpu surface on it: [naui-wgpu](crates/naui-wgpu)). Pages drawn the same way are printed with `Window::print` |
 | Overlays | `PopupMenu`, `Popover`, `Dialog`, `Sheet`, `Toast` |
 | Navigation | `Tabs`, `Navbar`, `Dock`, `Menu`, `Breadcrumbs`, `Pagination`, `Link` |
+| Not native anywhere | `Tag`, `Badge`, in a separate crate: [naui-extras](crates/naui-extras) |
 
 Which control each widget becomes on each platform is listed in
 [widget implementations](docs/widgets.md), and platform-specific caveats in the
@@ -170,6 +171,7 @@ The guides below are currently written in Japanese.
 - [naui-webview](crates/naui-webview): a web view on `NativeHost` (WKWebView, WebKitGTK, WebView2, `<iframe>`) ([`examples/webview`](examples/webview))
 - [naui-code-editor](crates/naui-code-editor): a code editor on `NativeHost` (NSTextView, GtkSourceView, TextBox, `<textarea>`) with syntax highlighting on macOS and Linux ([`examples/code-editor`](examples/code-editor))
 - [naui-wgpu](crates/naui-wgpu): a wgpu drawing surface placed among native widgets through `NativeHost`, for 2D and 3D drawing on the GPU ([`examples/wgpu`](examples/wgpu))
+- [naui-extras](crates/naui-extras): widgets no platform has (tags and badges), built from each platform's own text element ([`examples/extras`](examples/extras))
 - [Roadmap](docs/roadmap.md): missing features and priorities
 - [API reference (docs.rs)](https://docs.rs/naui)
 
