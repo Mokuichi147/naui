@@ -19,7 +19,7 @@ use naui::{
     testing, CloseResponse, DateTime, DesktopNotification, DialogButtons, DialogResponse, DragData,
     EventResponse, FileEntry, Key, KeyEvent, ListItem, MenuItem, MenuSpec, Modifiers,
     NotificationPermission, Orientation, Point, PointerButton, PointerEvent, PointerPhase, Result,
-    Shortcut, TreeItem, TreeMove, TreePosition, Ui, Window,
+    Shortcut, TextInput, TreeItem, TreeMove, TreePosition, Ui, Window,
 };
 
 naui::test_cases!(
@@ -38,6 +38,10 @@ naui::test_cases!(
     open_url_is_recorded_instead_of_opened,
     desktop_notifications_are_kept_instead_of_sent,
     shortcuts_go_from_the_focus_outward,
+    focus_moves_to_the_next_and_previous_field,
+    focus_moves_on_from_inside_a_fields_own_enter,
+    focus_stays_inside_an_open_sheet,
+    focus_stays_inside_an_open_popover,
     a_page_goes_over_the_root_and_back,
     switching_away_from_a_window_is_reported,
     a_window_may_close_when_it_becomes_active,
@@ -782,6 +786,288 @@ fn primary() -> Modifiers {
 fn note(log: &Rc<RefCell<Vec<&'static str>>>, name: &'static str) -> impl FnMut() + 'static {
     let log = log.clone();
     move || log.borrow_mut().push(name)
+}
+
+/// Fields and the names they go by in a test.
+#[cfg(target_os = "windows")]
+type NamedFields = Vec<(naui::WeakWidget<TextInput>, &'static str)>;
+
+/// Which of the fields given to [`watch`](Self::watch) has the focus.
+#[derive(Clone, Default)]
+struct Focused {
+    /// The field `on_focus_change` last named.
+    told: Rc<Cell<&'static str>>,
+    /// The fields to ask on Windows, see [`now`](Self::now).
+    #[cfg(target_os = "windows")]
+    fields: Rc<RefCell<NamedFields>>,
+}
+
+impl Focused {
+    fn watch(&self, field: &TextInput, name: &'static str) {
+        #[cfg(target_os = "windows")]
+        self.fields.borrow_mut().push((field.downgrade(), name));
+        let told = self.told.clone();
+        field.on_focus_change(move |focused| {
+            if focused {
+                told.set(name);
+            } else if told.get() == name {
+                told.set("");
+            }
+        });
+    }
+
+    /// The field with the focus, or `""`.
+    ///
+    /// On Windows `on_focus_change` does not reach fields in a sheet or a popover
+    /// (they are not under the window's root, where naui listens), so the `TextBox`es
+    /// themselves are asked.
+    #[cfg(target_os = "windows")]
+    fn now(&self) -> &'static str {
+        use naui::windows::Widget as _;
+        let fields = self.fields.borrow();
+        let focused = fields.iter().find(|(field, _)| {
+            field.upgrade().is_some_and(|field| {
+                let state = field.backend().native_element().FocusState();
+                state.is_ok_and(|state| state.0 != 0)
+            })
+        });
+        focused.map_or("", |(_, name)| name)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn now(&self) -> &'static str {
+        self.told.get()
+    }
+
+    /// Waits until the focus is in `name`: some platforms notify a turn later.
+    async fn wait(&self, ui: &Ui, name: &'static str) -> Result<()> {
+        let reached = testing::wait_until(ui, || self.now() == name).await;
+        assert_eq!(self.now(), name);
+        reached
+    }
+
+    /// Gives the focus to `field` and waits until it is there. It asks again when the
+    /// focus was put back, as a window does that becomes active only after the first
+    /// request.
+    async fn give(&self, ui: &Ui, field: &TextInput, name: &'static str) -> Result<()> {
+        let reached = testing::wait_until(ui, || {
+            self.now() == name || {
+                field.request_focus();
+                false
+            }
+        })
+        .await;
+        assert_eq!(self.now(), name);
+        reached
+    }
+}
+
+/// `focus_next` and `focus_previous` go through the fields in order, wrap around at
+/// the ends, pass over what cannot take the focus, and reach fields added while the
+/// window is shown.
+async fn focus_moves_to_the_next_and_previous_field(ui: Ui) -> Result<()> {
+    let window = ui.window("focus", 480.0, 520.0)?;
+    let column = ui.stack(Orientation::Vertical)?;
+    let focused = Focused::default();
+    let field = |name: &'static str| -> Result<TextInput> {
+        let field = ui.text_input(name)?;
+        focused.watch(&field, name);
+        Ok(field)
+    };
+    let first = field("first")?;
+    let second = field("second")?;
+    let last = field("last")?;
+    column.append(&ui.label("a label takes no focus")?);
+    column.append(&first);
+    let row = ui.stack(Orientation::Horizontal)?;
+    row.append(&second);
+    column.append(&row);
+    column.append(&last);
+    window.set_child(&column);
+    // On the Web a window is on the page as soon as it is created.
+    if !cfg!(target_arch = "wasm32") {
+        assert!(!window.focus_next(), "not before the window is shown");
+    }
+
+    window.show();
+    focused.give(&ui, &first, "first").await?;
+    assert!(window.focus_next());
+    focused.wait(&ui, "second").await?;
+    assert!(window.focus_next());
+    focused.wait(&ui, "last").await?;
+    assert!(window.focus_next(), "past the last one is the first");
+    focused.wait(&ui, "first").await?;
+    assert!(window.focus_previous(), "and back from the first, the last");
+    focused.wait(&ui, "last").await?;
+    assert!(window.focus_previous());
+    focused.wait(&ui, "second").await?;
+
+    // A hidden field and a disabled one are passed over.
+    let disabled = field("disabled")?;
+    disabled.set_enabled(false);
+    column.insert(1, &disabled);
+    first.set_visible(false);
+    testing::settle(&ui).await;
+    assert!(window.focus_previous());
+    focused.wait(&ui, "last").await?;
+    first.set_visible(true);
+
+    // A field put between others later takes its place in the order.
+    let added = field("added")?;
+    column.insert(3, &added);
+    testing::settle(&ui).await;
+    first.request_focus();
+    focused.wait(&ui, "first").await?;
+    assert!(window.focus_next());
+    focused.wait(&ui, "added").await?;
+    assert!(window.focus_next());
+    focused.wait(&ui, "second").await?;
+
+    // With nowhere else to go, it stays.
+    for other in [&first, &added, &last] {
+        other.set_visible(false);
+    }
+    testing::settle(&ui).await;
+    assert!(!window.focus_next());
+    assert!(!window.focus_previous());
+    assert_eq!(focused.now(), "second");
+    window.close();
+    Ok(())
+}
+
+/// Enter moves on to the next field from inside the field's own `on_submit` and
+/// `on_key_down`, one field at a time.
+async fn focus_moves_on_from_inside_a_fields_own_enter(ui: Ui) -> Result<()> {
+    let window = shown_window(&ui, "enter")?;
+    let column = ui.stack(Orientation::Vertical)?;
+    let focused = Focused::default();
+    let submitted = Rc::new(Cell::new(0));
+    let mut fields = Vec::new();
+    for name in ["first", "second", "last"] {
+        let field = ui.text_input(name)?;
+        focused.watch(&field, name);
+        field.on_submit({
+            let window = window.downgrade();
+            let submitted = submitted.clone();
+            move |_| {
+                submitted.set(submitted.get() + 1);
+                if let Some(window) = window.upgrade() {
+                    window.focus_next();
+                }
+            }
+        });
+        column.append(&field);
+        fields.push(field);
+    }
+    window.set_child(&column);
+
+    focused.give(&ui, &fields[0], "first").await?;
+    fields[0].submit();
+    focused.wait(&ui, "second").await?;
+    testing::settle(&ui).await;
+    assert_eq!(focused.now(), "second", "the focus stays there");
+    assert_eq!(submitted.get(), 1, "and the next field is not submitted");
+
+    fields[1].on_key_down({
+        let window = window.downgrade();
+        move |event| {
+            let Some(window) = window.upgrade().filter(|_| event.key == Key::Enter) else {
+                return EventResponse::Continue;
+            };
+            window.focus_next();
+            EventResponse::Handled
+        }
+    });
+    let enter = KeyEvent::new(Key::Enter, Modifiers::default());
+    assert_eq!(window.send_key(&enter), EventResponse::Handled);
+    focused.wait(&ui, "last").await?;
+    testing::settle(&ui).await;
+    assert_eq!(focused.now(), "last");
+    window.close();
+    Ok(())
+}
+
+/// While a sheet has the focus, `focus_next` on its window moves inside the sheet.
+async fn focus_stays_inside_an_open_sheet(ui: Ui) -> Result<()> {
+    let window = shown_window(&ui, "focus in a sheet")?;
+    let under = ui.text_input("under")?;
+    window.set_child(&under);
+    let sheet = ui.sheet("Sheet")?;
+    let column = ui.stack(Orientation::Vertical)?;
+    let focused = Focused::default();
+    let one = ui.text_input("one")?;
+    let two = ui.text_input("two")?;
+    focused.watch(&under, "under");
+    focused.watch(&one, "one");
+    focused.watch(&two, "two");
+    column.append(&one);
+    column.append(&two);
+    sheet.set_child(&column);
+    testing::settle(&ui).await;
+    sheet.open();
+    focused.give(&ui, &one, "one").await?;
+    assert!(window.focus_next());
+    focused.wait(&ui, "two").await?;
+    // Buttons of the sheet may come in between, but never the field under it.
+    for _ in 0..4 {
+        window.focus_next();
+        testing::settle(&ui).await;
+        assert_ne!(focused.now(), "under");
+    }
+    sheet.close();
+    testing::settle(&ui).await;
+    window.close();
+    Ok(())
+}
+
+/// The same for a popover: the focus goes around inside it, both ways, and moves in
+/// the window again once it is closed.
+async fn focus_stays_inside_an_open_popover(ui: Ui) -> Result<()> {
+    let window = shown_window(&ui, "focus in a popover")?;
+    let page = ui.stack(Orientation::Vertical)?;
+    let focused = Focused::default();
+    let field = |name: &'static str| -> Result<TextInput> {
+        let field = ui.text_input(name)?;
+        focused.watch(&field, name);
+        Ok(field)
+    };
+    let under = field("under")?;
+    let below = field("below")?;
+    page.append(&under);
+    page.append(&below);
+    window.set_child(&page);
+    let popover = ui.popover()?;
+    let column = ui.stack(Orientation::Vertical)?;
+    let one = field("one")?;
+    let two = field("two")?;
+    column.append(&one);
+    column.append(&two);
+    popover.set_child(&column);
+    focused.give(&ui, &under, "under").await?;
+
+    popover.open(&under);
+    testing::wait_until(&ui, || popover.is_open()).await?;
+    focused.give(&ui, &one, "one").await?;
+    for name in ["two", "one", "two"] {
+        assert!(window.focus_next(), "to {name}");
+        focused.wait(&ui, name).await?;
+    }
+    for name in ["one", "two"] {
+        assert!(window.focus_previous(), "back to {name}");
+        focused.wait(&ui, name).await?;
+    }
+
+    // On iOS, closing it before it has finished appearing puts the focus back later.
+    testing::settle(&ui).await;
+    popover.close();
+    testing::wait_until(&ui, || !popover.is_open()).await?;
+    focused.give(&ui, &under, "under").await?;
+    assert!(window.focus_next());
+    focused.wait(&ui, "below").await?;
+    testing::settle(&ui).await;
+    assert_eq!(focused.now(), "below", "it stays there");
+    window.close();
+    Ok(())
 }
 
 /// `send_key` delivers a key the way naui does on every platform: the focused

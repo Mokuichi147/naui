@@ -22,6 +22,7 @@ that shape are covered in
 | Maximizing and minimizing | Possible | Possible | Not possible | Possible (minimizing cannot be detected on Wayland) | Not possible |
 | Full screen | Possible | Possible | Possible (hides the bars) | Possible | Only from within a user action |
 | What makes a window inactive (`on_active_change`) | Another window or app, a file dialog | Another window or app, a file dialog | Another window on top, leaving the app, a system alert | Another window or app, a file dialog, the `ColorPicker`'s dialog | Another tab or app (all windows of the page together) |
+| The Tab order (and `focus_next`) | The order of the children | By position | `focus_next`: the order of the children. Tab on a hardware keyboard is UIKit's own | By position | The order of the children |
 | `Sender::send` from `std::thread::spawn` | Possible | Possible | Possible | Possible | Not possible (no threads) |
 | Where dragged `List` rows will land | The rows open a gap (a line in the accent color for rows that carry data) | A line between the rows | The rows open a gap | A line in the accent color | A line in the `Highlight` system color |
 | Scrolling while dragging `List` rows near the edge | Only rows that carry data | Yes | Yes | Yes | As the browser does |
@@ -376,6 +377,10 @@ that shape are covered in
   `NSOpenPanel` becomes the main window; on Linux it may belong to another process,
   the portal, so naui cannot tell it from another app). When the last window closes,
   the app may end before `false` arrives.
+- The Tab order cannot be set. GTK 4 dropped the focus chain and orders a container's
+  children by position, and on the Web a positive `tabindex` puts an element before
+  everything else on the page, so there is nothing common to build on. Add the widgets
+  in the order Tab should visit them; `Window::focus_next` follows the same order.
 - `placement` / `set_placement` restore only the size and state on Linux, and only
   the size on the Web (the size requested with `set_size`, not the browser's;
   fullscreen is refused outside a user action). naui does not store the placement
@@ -942,6 +947,13 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
 - `Window::is_active` is `true` only for the window on top while the scene is active.
   UIKit also makes the scene inactive for what covers the app for a moment, such as a
   system alert, so `on_active_change` may arrive while the app stays on screen.
+- UIKit has no call that moves the focus on, so `Window::focus_next` and
+  `focus_previous` go through the views that can become first responder, in the order
+  of each container's children. Tab on a hardware keyboard is handled by UIKit and may take
+  another order.
+- Closing a `Popover` before it has finished appearing gives the focus back to the field
+  that had it, even if the app moved it (`request_focus`, `focus_next`) in the meantime:
+  UIKit restores it once the popover is gone.
 - `run` does not return: `UIApplicationMain` ends only with the process. Put what must
   happen at the end in the app's own callbacks.
 - `naui::ios` has no `run_for_test`, which the other backends offer: UIKit makes views
@@ -1171,6 +1183,12 @@ starts on a device ([guide](https://docs.rs/naui/latest/naui/guide/index.html)).
   browser minimized), while `is_active` already answers `false`.
 - `DragData::files` does not leave the page: a browser has no way to hand files to
   other apps by their path. Other apps get `DragData::text`.
+- Browsers have no call that moves the focus on, so `Window::focus_next` and
+  `focus_previous` go through the focusable elements in document order themselves, and
+  can differ from Tab: they always stop at buttons and links, which Safari's Tab passes
+  over unless its settings say otherwise; they go around inside the window instead of on
+  to the browser's own controls; they step over an `<iframe>` (such as a naui-webview)
+  as one stop; and they ignore a positive `tabindex` set on a native element.
 - `on_file_drop` receives contents, not paths. Each file's `source` is a `blob:`
   URL that stays valid until the next drop onto the same widget or window, or
   until that widget or window is dropped. A dropped folder comes with only its

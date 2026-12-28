@@ -96,7 +96,7 @@ pub fn build(ui: &Ui) -> Result<()> {
         list::build(ui, &notice)?,
         table::build(ui, &notice)?,
         navigation::build(ui, &window, &sidebar, &notice)?,
-        layout::build(ui, &notice)?,
+        layout::build(ui, &window, &notice)?,
         canvas::build(ui, &window, &notice)?,
         files::build(ui, &notice)?,
         media,

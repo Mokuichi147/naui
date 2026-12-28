@@ -8469,6 +8469,99 @@ fn request_focus_reaches_the_editor() {
 }
 
 #[wasm_bindgen_test]
+fn move_focus_follows_the_tab_order() {
+    with_ui(|ui| {
+        let window = ui.window("フォーカスの移動", 320.0, 320.0)?;
+        let root = ui.stack(Orientation::Vertical)?;
+        let first = ui.text_input("")?;
+        let choice = ui.radio_group()?;
+        choice.set_items(&["a", "b", "c"]);
+        let off = ui.text_input("")?;
+        off.set_enabled(false);
+        let last = ui.text_input("")?;
+        root.append(&ui.label("見出し")?);
+        root.append(&first);
+        root.append(&choice);
+        root.append(&off);
+        root.append(&last);
+        window.set_child(&root);
+        window.show();
+
+        let focused = |widget: &dyn Widget| {
+            active_element().is_some_and(|active| widget.native_element().contains(Some(&active)))
+        };
+        // どれも選ばれていないグループも、止まるのは 1 回だけ。
+        assert_eq!(choice.selected(), None);
+        assert!(first.request_focus());
+        assert!(window.focus_next());
+        assert!(focused(&choice));
+        assert!(window.focus_next());
+        assert!(focused(&last));
+
+        // 選ばれていれば、その項目に止まる。
+        choice.set_selected(1);
+        assert!(first.request_focus());
+        assert!(window.focus_next());
+        assert!(focused(&choice));
+        let radio: web_sys::HtmlInputElement =
+            active_element().expect("activeElement").unchecked_into();
+        assert!(radio.checked(), "選ばれている項目に止まる");
+        assert!(window.focus_next());
+        assert!(focused(&last), "無効な欄と、同じグループの残りは飛ばす");
+        assert!(window.focus_next(), "最後の次は最初");
+        assert!(focused(&first));
+        assert!(window.focus_previous(), "最初の前は最後");
+        assert!(focused(&last));
+
+        // 移った先の通知でアプリが戻したら、その先の欄までは行かない。
+        first.on_focus_change({
+            let first = first.downgrade();
+            move |focused| {
+                if let Some(first) = first.upgrade().filter(|_| !focused) {
+                    first.request_focus();
+                }
+            }
+        });
+        assert!(first.request_focus());
+        assert!(!window.focus_next(), "戻されたので移っていない");
+        assert!(focused(&first));
+        first.on_focus_change(|_| {});
+
+        // ポップオーバーとシートの中では、その中を巡る。
+        let popover = ui.popover()?;
+        let inside = ui.stack(Orientation::Vertical)?;
+        let one = ui.text_input("")?;
+        let two = ui.text_input("")?;
+        inside.append(&one);
+        inside.append(&two);
+        popover.set_child(&inside);
+        popover.open(&first);
+        assert!(one.request_focus());
+        assert!(window.focus_next());
+        assert!(focused(&two));
+        assert!(window.focus_next());
+        assert!(focused(&one), "ポップオーバーの中で回り込む");
+        popover.close();
+
+        let sheet = ui.sheet("シート")?;
+        let content = ui.stack(Orientation::Vertical)?;
+        let three = ui.text_input("")?;
+        content.append(&three);
+        sheet.set_child(&content);
+        sheet.open();
+        for _ in 0..4 {
+            window.focus_next();
+            assert!(!focused(&root), "シートの下へは出ない");
+        }
+        sheet.close();
+
+        window.close();
+        assert!(!window.focus_next(), "閉じた窓では動かない");
+        Ok(())
+    });
+}
+
+#[wasm_bindgen_test]
 fn tooltip_becomes_the_title() {
     with_ui(|ui| {
         let button = ui.button("保存")?;

@@ -88,6 +88,61 @@ fn focus_target(view: &UIView) -> Option<Retained<UIView>> {
         .find_map(|child| focus_target(&child))
 }
 
+/// Moves the focus to the next or previous view under `root` that can take it, wrapping
+/// around at the ends. `true` if it moved to another one.
+pub(crate) fn move_focus(root: &UIView, forward: bool) -> bool {
+    if !is_shown(root) {
+        return false;
+    }
+    let mut stops = Vec::new();
+    collect_stops(root, &mut stops);
+    if !forward {
+        stops.reverse();
+    }
+    // `UISearchBar` のように、中の欄が first responder になるものもある。
+    let current = stops
+        .iter()
+        .position(|view| crate::keys::first_responder_in(view).is_some());
+    let start = current.map_or(0, |index| index + 1);
+    for step in 0..stops.len() {
+        let index = (start + step) % stops.len();
+        if Some(index) == current {
+            return false;
+        }
+        let accepted = stops[index].becomeFirstResponder();
+        // 断られていないのに移っていなければ、通知を受けたアプリが別の場所へ動かした。
+        // 結果を見て決め、その先へは行かない。
+        let left = current
+            .is_none_or(|current| crate::keys::first_responder_in(&stops[current]).is_none());
+        if accepted || (current.is_some() && left) {
+            return left && crate::keys::first_responder_in(root).is_some();
+        }
+    }
+    false
+}
+
+/// The views under `view` that can take the focus, in the order of the view tree. What
+/// is inside such a view is part of it.
+fn collect_stops(view: &UIView, stops: &mut Vec<Retained<UIView>>) {
+    use crate::layout::RetainView;
+    if view.isHidden() || !view.isUserInteractionEnabled() {
+        return;
+    }
+    let disabled = view
+        .downcast_ref::<objc2_ui_kit::UIControl>()
+        .is_some_and(|control| !control.isEnabled());
+    if disabled {
+        return;
+    }
+    if view.canBecomeFirstResponder() {
+        stops.push(view.retain_view());
+        return;
+    }
+    view.subviews()
+        .iter()
+        .for_each(|child| collect_stops(&child, stops));
+}
+
 /// The description shown when the pointer of a trackpad or mouse hovers over it.
 /// `None` removes it.
 pub(crate) fn set_tooltip(view: &UIView, text: Option<&str>) {

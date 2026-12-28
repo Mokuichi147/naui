@@ -199,6 +199,9 @@ Microsoft.UI.Xaml.IUIElementProtected
 Microsoft.UI.Xaml.Input.ContextRequestedEventArgs
 Microsoft.UI.Xaml.Input.DoubleTappedEventHandler
 Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs
+Microsoft.UI.Xaml.Input.FindNextElementOptions
+Microsoft.UI.Xaml.Input.FocusManager
+Microsoft.UI.Xaml.Input.FocusNavigationDirection
 Microsoft.UI.Xaml.Input.KeyEventHandler
 Microsoft.UI.Xaml.Input.KeyRoutedEventArgs
 Microsoft.UI.Xaml.Input.Pointer
