@@ -101,8 +101,8 @@ mod platform;
 ///
 /// | Tone | macOS, iOS | Linux | Windows | Web |
 /// | --- | --- | --- | --- | --- |
-/// | `Neutral` | `systemGray` (a tag: a tint of the text color) | the window's text color | `SystemFillColorSolidNeutral` | chosen by this crate |
-/// | `Accent` | the accent color | `accent_bg_color` | `SystemFillColorAttention` | `AccentColor` |
+/// | `Neutral` | `systemGray` (a tag: a tint of the text color) | the window's text color | `TextFillColorSecondary` (a tag: `SystemFillColorNeutralBackground`) | chosen by this crate |
+/// | `Accent` | the accent color | `accent_bg_color` | the colors of `InfoBadge` (a tag: a tint of `SystemFillColorAttention`) | `AccentColor` |
 /// | `Success` | `systemGreen` | `success_bg_color` | `SystemFillColorSuccess` | as naui's `TextColor` |
 /// | `Warning` | `systemOrange` | `warning_bg_color` | `SystemFillColorCaution` | as naui's `TextColor` |
 /// | `Danger` | `systemRed` | `error_bg_color` | `SystemFillColorCritical` | as naui's `TextColor` |
@@ -410,7 +410,14 @@ pub fn __css_errors() -> u32 {
 
 /// `text` on one line: line breaks become spaces.
 fn one_line(text: &str) -> String {
-    text.lines().collect::<Vec<_>>().join(" ")
+    // `str::lines` は LF と CRLF でしか分けないが、WinUI の TextBlock は CR だけの改行
+    // (WinUI の TextBox が返す) や U+2028 でも行を分ける。
+    let text = text.replace("\r\n", "\n");
+    let breaks = [
+        '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+    ];
+    let text = text.strip_suffix(breaks).unwrap_or(&text);
+    text.replace(breaks, " ")
 }
 
 macro_rules! impl_mark {
@@ -506,6 +513,13 @@ mod tests {
     fn text_is_kept_on_one_line() {
         assert_eq!(one_line("in\nprogress"), "in progress");
         assert_eq!(one_line("a\r\nb"), "a b");
+        assert_eq!(one_line("a\rb"), "a b");
+        assert_eq!(
+            one_line("a\u{2028}b\u{2029}c\u{85}d\u{b}e\u{c}f"),
+            "a b c d e f"
+        );
+        assert_eq!(one_line("a\n"), "a");
+        assert_eq!(one_line("a\n\nb"), "a  b");
         assert_eq!(one_line("plain"), "plain");
         assert_eq!(one_line(""), "");
     }

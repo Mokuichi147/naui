@@ -23,6 +23,8 @@ naui::test_cases!(
     the_paint_follows_the_theme,
     a_label_replaces_the_text_for_assistive_technology,
     clones_share_the_widget,
+    a_larger_text_size_keeps_a_badge_whole,
+    text_on_a_badge_stands_out,
 );
 
 fn shown(ui: &Ui) -> Result<(Window, Stack)> {
@@ -372,4 +374,108 @@ async fn clones_share_the_widget(ui: Ui) -> Result<()> {
     clone.set_visible(false);
     assert!(!tag.is_visible());
     Ok(())
+}
+
+/// The text size set in Windows makes a badge higher: its text is not cut off, and it
+/// stays as wide as it is high.
+async fn a_larger_text_size_keeps_a_badge_whole(ui: Ui) -> Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        let (window, column) = shown(&ui)?;
+        let badge = Badge::new(&ui, 1)?;
+        column.append(&badge);
+        let fitted = || fits(badge.host().size(), badge.__mark_size());
+        testing::wait_until(&ui, fitted).await?;
+        let before = badge.__mark_size();
+
+        // OS の設定は変えられないので、同じだけ大きい文字にする。
+        let text = windows_badge::text(&badge);
+        text.SetFontSize(text.FontSize().unwrap() * 2.0).unwrap();
+        let waited = testing::wait_until(&ui, || {
+            let mark = badge.__mark_size();
+            fitted()
+                && mark.1 > before.1 * 1.5
+                && mark.1 + 0.5 >= text.ActualHeight().unwrap()
+                && near(mark.0, mark.1)
+        })
+        .await;
+        assert!(
+            waited.is_ok(),
+            "from {before:?} to {:?} around {:?}",
+            badge.__mark_size(),
+            text.ActualHeight(),
+        );
+        window.close();
+    }
+    let _ = ui;
+    Ok(())
+}
+
+/// The small text of a badge has WCAG's contrast for text (4.5) in both appearances.
+/// The accent color is the user's own, so it is left out.
+async fn text_on_a_badge_stands_out(ui: Ui) -> Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        let (window, column) = shown(&ui)?;
+        let badge = Badge::new(&ui, 1)?;
+        column.append(&badge);
+        for (theme, behind) in [(Theme::Light, 0xF3), (Theme::Dark, 0x20)] {
+            ui.set_theme(theme)?;
+            for &tone in Tone::ALL.iter().filter(|&&tone| tone != Tone::Accent) {
+                badge.set_tone(tone);
+                testing::settle(&ui).await;
+                let contrast = windows_badge::contrast(&badge, behind);
+                assert!(contrast >= 4.5, "{contrast:.2} for {tone:?} in {theme:?}");
+            }
+        }
+        ui.set_theme(Theme::System)?;
+        window.close();
+    }
+    let _ = ui;
+    Ok(())
+}
+
+/// What a badge is made of on Windows.
+#[cfg(target_os = "windows")]
+mod windows_badge {
+    use naui_extras::Badge;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{Border, TextBlock};
+    use naui_winui3::Microsoft::UI::Xaml::Media::{Brush, SolidColorBrush};
+    use windows_core::Interface;
+
+    fn border(badge: &Badge) -> Border {
+        let element = badge.host().backend().hosted_element();
+        element.expect("a hosted element").cast().unwrap()
+    }
+
+    pub fn text(badge: &Badge) -> TextBlock {
+        border(badge).Child().unwrap().cast().unwrap()
+    }
+
+    /// The contrast of the text on the badge, over a gray window background.
+    pub fn contrast(badge: &Badge, behind: u8) -> f64 {
+        let fill = over(border(badge).Background().unwrap(), [behind.into(); 3]);
+        let text = over(text(badge).Foreground().unwrap(), fill);
+        let (a, b) = (luminance(fill), luminance(text));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    fn over(brush: Brush, below: [f64; 3]) -> [f64; 3] {
+        let color = brush.cast::<SolidColorBrush>().unwrap().Color().unwrap();
+        let alpha = f64::from(color.A) / 255.0;
+        let color = [color.R, color.G, color.B];
+        std::array::from_fn(|i| f64::from(color[i]) * alpha + below[i] * (1.0 - alpha))
+    }
+
+    fn luminance(color: [f64; 3]) -> f64 {
+        let [red, green, blue] = color.map(|channel| {
+            let channel = channel / 255.0;
+            if channel <= 0.040_45 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * red + 0.7152 * green + 0.0722 * blue
+    }
 }
