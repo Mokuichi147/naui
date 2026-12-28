@@ -1026,6 +1026,10 @@ fn main() {
             "ツリーの行の中身が行の幅いっぱいに置かれる",
             tree_row_content_fills_the_row,
         ),
+        (
+            "ツリーの枝と葉は、同じ階層なら文字の左端と行の高さがそろう",
+            tree_branches_line_up_with_leaves,
+        ),
         ("ツリーの行が展開に追従する", tree_rows_follow_the_expansion),
         (
             "GtkListBox 側のツリーの選択がクロージャへ届く",
@@ -10108,6 +10112,78 @@ fn tree_row_content_fills_the_row(ui: &Ui) -> Result<()> {
         );
     }
     window.close();
+    Ok(())
+}
+
+/// Siblings start their text at the same place and are as tall as each other, whether
+/// they have an expander button or not, in both layout directions.
+///
+/// The theme's padding makes a `GtkButton` larger than the room a leaf leaves for it.
+fn tree_branches_line_up_with_leaves(ui: &Ui) -> Result<()> {
+    let _restore = DefaultDirection(gtk::Widget::default_direction());
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        naui_gtk::apply_layout_direction(Some(direction));
+
+        let texts = ui.tree()?;
+        texts.set_items(&[
+            TreeItem::new("枝").expanded(true).children([
+                TreeItem::new("中の枝").child(TreeItem::new("見えない葉")),
+                TreeItem::new("中の葉"),
+            ]),
+            TreeItem::new("葉"),
+        ]);
+        let widgets = ui.tree()?;
+        widgets.set_rows(&[
+            TreeRow::new(&ui.label("枝")?).expanded(true).children([
+                TreeRow::new(&ui.label("中の枝")?).child(TreeRow::new(&ui.label("見えない葉")?)),
+                TreeRow::new(&ui.label("中の葉")?),
+            ]),
+            TreeRow::new(&ui.label("葉")?),
+        ]);
+
+        for (kind, tree) in [("文字", &texts), ("ウィジェット", &widgets)] {
+            tree.set_sizing(Sizing::fill());
+            let window = ui.window("ツリー", 400.0, 300.0)?;
+            window.set_child(tree);
+            window.show();
+            let native = tree_box_of(tree);
+            tick(&native);
+
+            // 文字の先頭側の端 (左から右なら左端、右から左なら右端) と、行の高さ。
+            let measured: Vec<(f32, i32)> = (0..4)
+                .map(|index| {
+                    let row = native.row_at_index(index).expect("行");
+                    let label = labels_in(&row).remove(0);
+                    let bounds = label.compute_bounds(&native).expect("文字の位置");
+                    let start = match direction {
+                        LayoutDirection::Rtl => native.width() as f32 - bounds.x() - bounds.width(),
+                        _ => bounds.x(),
+                    };
+                    (start, row.height())
+                })
+                .collect();
+            let what = format!("{kind} {direction:?}: (文字の端, 行の高さ) = {measured:?}");
+            assert_eq!(measured[0], measured[3], "1 段目の枝と葉 {what}");
+            assert_eq!(measured[1], measured[2], "2 段目の枝と葉 {what}");
+            assert!(measured[1].0 > measured[0].0, "中の項目は字下げ {what}");
+
+            // 開閉ボタンは、押しやすい大きさを保ち、行からはみ出さない。
+            for index in [0, 1] {
+                let row = native.row_at_index(index).expect("行");
+                let twisty = tree_twisty(tree, index).expect("開閉ボタン");
+                let bounds = twisty.compute_bounds(&row).expect("ボタンの位置");
+                assert!(
+                    bounds.width() >= 24.0 && bounds.height() >= 24.0,
+                    "開閉ボタンが小さすぎる {what}: {bounds:?}"
+                );
+                assert!(
+                    bounds.y() >= 0.0 && bounds.y() + bounds.height() <= row.height() as f32,
+                    "開閉ボタンが行からはみ出す {what}: {bounds:?}"
+                );
+            }
+            window.close();
+        }
+    }
     Ok(())
 }
 
