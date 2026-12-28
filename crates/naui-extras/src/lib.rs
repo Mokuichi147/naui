@@ -462,6 +462,18 @@ macro_rules! impl_mark {
             pub fn __described_as(&self) -> Option<String> {
                 self.mark.0.platform.described_as()
             }
+
+            /// Whether GTK gives assistive technology `name` as the name. For this
+            /// crate's tests.
+            #[cfg(all(
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android")),
+                not(target_arch = "wasm32")
+            ))]
+            #[doc(hidden)]
+            pub fn __is_named(&self, name: &str) -> bool {
+                self.mark.0.platform.is_named(name)
+            }
         }
     };
 }

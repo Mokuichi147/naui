@@ -200,10 +200,11 @@ async fn a_change_is_measured_again(ui: Ui) -> Result<()> {
 
     tag.set_text("changed to something longer");
     in_grid.set_text("changed to something longer");
-    badge.set_count(Some(42));
+    // 2 桁は、数字の細い字体だと 1 桁の円とほとんど同じ幅に収まる。
+    badge.set_count(Some(120));
     assert_eq!(tag.text(), "changed to something longer");
     assert_eq!(tag.__shown_text(), tag.text());
-    assert_eq!(badge.__shown_text(), "42");
+    assert_eq!(badge.__shown_text(), "99+");
     let waited = testing::wait_until(&ui, || {
         all_fit()
             && tag.__mark_size().0 > before.0 + 40.0
@@ -334,6 +335,23 @@ async fn a_label_replaces_the_text_for_assistive_technology(ui: Ui) -> Result<()
     assert_eq!(badge.__described_as().as_deref(), Some("New"));
     badge.set_label(None);
     assert_eq!(badge.__described_as(), None);
+    // GTK では、説明が無いあいだも文字が名前として伝わることを見る。
+    #[cfg(all(
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ))]
+    {
+        let tag = Tag::new(&ui, "Draft")?;
+        assert!(tag.__is_named("Draft"));
+        tag.set_label(Some("Not sent yet"));
+        assert!(tag.__is_named("Not sent yet"));
+        tag.set_label(None);
+        assert!(tag.__is_named("Draft"), "back to the text");
+        badge.set_count(Some(3));
+        assert!(badge.__is_named("3"));
+        badge.set_count(Some(4));
+        assert!(badge.__is_named("4"));
+    }
     Ok(())
 }
 

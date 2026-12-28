@@ -209,10 +209,16 @@ impl Mark {
         if let Some(text) = &self.text {
             text.set_text(&look.text);
         }
-        match &look.label {
-            Some(label) => self
+        // GtkLabel は、文字が変わったときに自分の名前として書き込む。消すと名前の無い
+        // ものとして読まれるので、説明が無ければその文字へ戻す。
+        let name = match &self.text {
+            Some(_) => Some(look.label.as_ref().unwrap_or(&look.text)),
+            None => look.label.as_ref(),
+        };
+        match name {
+            Some(name) => self
                 .accessible()
-                .update_property(&[gtk::accessible::Property::Label(label)]),
+                .update_property(&[gtk::accessible::Property::Label(name)]),
             None => self
                 .accessible()
                 .reset_property(gtk::AccessibleProperty::Label),
@@ -303,5 +309,25 @@ impl Platform {
 
     pub(crate) fn described_as(&self) -> Option<String> {
         self.label.borrow().clone()
+    }
+
+    /// Whether GTK gives assistive technology `name` as the name of the mark.
+    pub(crate) fn is_named(&self, name: &str) -> bool {
+        use glib::translate::{IntoGlib, ToGlibPtr};
+
+        let mark = self.mark.borrow();
+        let accessible = mark.accessible().upcast_ref::<gtk::Accessible>();
+        let name = glib::GString::from(name);
+        // 値まで読む束縛が無いので、GTK のテスト用の関数を直に呼ぶ。一致すれば NULL が返る。
+        unsafe {
+            let mismatch = gtk::ffi::gtk_test_accessible_check_property(
+                accessible.to_glib_none().0,
+                gtk::AccessibleProperty::Label.into_glib(),
+                name.as_ptr(),
+            );
+            let matches = mismatch.is_null();
+            glib::ffi::g_free(mismatch.cast());
+            matches
+        }
     }
 }
