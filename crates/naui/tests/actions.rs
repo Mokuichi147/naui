@@ -674,26 +674,61 @@ fn note(log: &Rc<RefCell<Vec<&'static str>>>, name: &'static str) -> impl FnMut(
     move || log.borrow_mut().push(name)
 }
 
+/// Fields and the names they go by in a test.
+#[cfg(target_os = "windows")]
+type NamedFields = Vec<(naui::WeakWidget<TextInput>, &'static str)>;
+
 /// Which of the fields given to [`watch`](Self::watch) has the focus.
 #[derive(Clone, Default)]
-struct Focused(Rc<Cell<&'static str>>);
+struct Focused {
+    /// The field `on_focus_change` last named.
+    told: Rc<Cell<&'static str>>,
+    /// The fields to ask on Windows, see [`now`](Self::now).
+    #[cfg(target_os = "windows")]
+    fields: Rc<RefCell<NamedFields>>,
+}
 
 impl Focused {
     fn watch(&self, field: &TextInput, name: &'static str) {
-        let at = self.0.clone();
+        #[cfg(target_os = "windows")]
+        self.fields.borrow_mut().push((field.downgrade(), name));
+        let told = self.told.clone();
         field.on_focus_change(move |focused| {
             if focused {
-                at.set(name);
-            } else if at.get() == name {
-                at.set("");
+                told.set(name);
+            } else if told.get() == name {
+                told.set("");
             }
         });
     }
 
+    /// The field with the focus, or `""`.
+    ///
+    /// On Windows `on_focus_change` does not reach fields in a sheet or a popover
+    /// (they are not under the window's root, where naui listens), so the `TextBox`es
+    /// themselves are asked.
+    #[cfg(target_os = "windows")]
+    fn now(&self) -> &'static str {
+        use naui::windows::Widget as _;
+        let fields = self.fields.borrow();
+        let focused = fields.iter().find(|(field, _)| {
+            field.upgrade().is_some_and(|field| {
+                let state = field.backend().native_element().FocusState();
+                state.is_ok_and(|state| state.0 != 0)
+            })
+        });
+        focused.map_or("", |(_, name)| name)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn now(&self) -> &'static str {
+        self.told.get()
+    }
+
     /// Waits until the focus is in `name`: some platforms notify a turn later.
     async fn wait(&self, ui: &Ui, name: &'static str) -> Result<()> {
-        let reached = testing::wait_until(ui, || self.0.get() == name).await;
-        assert_eq!(self.0.get(), name);
+        let reached = testing::wait_until(ui, || self.now() == name).await;
+        assert_eq!(self.now(), name);
         reached
     }
 
@@ -702,13 +737,13 @@ impl Focused {
     /// request.
     async fn give(&self, ui: &Ui, field: &TextInput, name: &'static str) -> Result<()> {
         let reached = testing::wait_until(ui, || {
-            self.0.get() == name || {
+            self.now() == name || {
                 field.request_focus();
                 false
             }
         })
         .await;
-        assert_eq!(self.0.get(), name);
+        assert_eq!(self.now(), name);
         reached
     }
 }
@@ -781,7 +816,7 @@ async fn focus_moves_to_the_next_and_previous_field(ui: Ui) -> Result<()> {
     testing::settle(&ui).await;
     assert!(!window.focus_next());
     assert!(!window.focus_previous());
-    assert_eq!(focused.0.get(), "second");
+    assert_eq!(focused.now(), "second");
     window.close();
     Ok(())
 }
@@ -816,7 +851,7 @@ async fn focus_moves_on_from_inside_a_fields_own_enter(ui: Ui) -> Result<()> {
     fields[0].submit();
     focused.wait(&ui, "second").await?;
     testing::settle(&ui).await;
-    assert_eq!(focused.0.get(), "second", "the focus stays there");
+    assert_eq!(focused.now(), "second", "the focus stays there");
     assert_eq!(submitted.get(), 1, "and the next field is not submitted");
 
     fields[1].on_key_down({
@@ -833,7 +868,7 @@ async fn focus_moves_on_from_inside_a_fields_own_enter(ui: Ui) -> Result<()> {
     assert_eq!(window.send_key(&enter), EventResponse::Handled);
     focused.wait(&ui, "last").await?;
     testing::settle(&ui).await;
-    assert_eq!(focused.0.get(), "last");
+    assert_eq!(focused.now(), "last");
     window.close();
     Ok(())
 }
@@ -863,7 +898,7 @@ async fn focus_stays_inside_an_open_sheet(ui: Ui) -> Result<()> {
     for _ in 0..4 {
         window.focus_next();
         testing::settle(&ui).await;
-        assert_ne!(focused.0.get(), "under");
+        assert_ne!(focused.now(), "under");
     }
     sheet.close();
     testing::settle(&ui).await;
@@ -916,7 +951,7 @@ async fn focus_stays_inside_an_open_popover(ui: Ui) -> Result<()> {
     assert!(window.focus_next());
     focused.wait(&ui, "below").await?;
     testing::settle(&ui).await;
-    assert_eq!(focused.0.get(), "below", "it stays there");
+    assert_eq!(focused.now(), "below", "it stays there");
     window.close();
     Ok(())
 }
