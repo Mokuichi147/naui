@@ -404,6 +404,10 @@ that shape are covered in
   real device.
 - Keys pressed in a `Dialog` or `Sheet` do not reach the window's `on_key_down` or
   shortcuts. Keys pressed while an IME is composing reach no shortcut.
+- Keys pressed in a `Popover` reach only the widgets inside it on Windows, macOS and
+  Linux. On iOS and the Web they go on to the window's `on_key_down` and shortcuts (on
+  the Web, not from a popover opened inside a `Dialog` or `Sheet`). `Window::send_key`
+  starts inside an open popover that has the focus on Linux and iOS only.
 
 ### App icon
 

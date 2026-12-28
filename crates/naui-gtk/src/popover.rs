@@ -49,6 +49,7 @@ impl Popover {
     pub(crate) fn new() -> Self {
         let native = gtk::Popover::new();
         native.set_position(gtk::PositionType::Bottom);
+        crate::keys::install_popover(&native);
         let this = Self(Rc::new(PopoverInner {
             native,
             anchor: RefCell::new(None),
