@@ -485,6 +485,14 @@ fn main() {
             "シートとダイアログの中のキーはその中のウィジェットに届き、窓には届かない",
             keys_in_sheets_and_dialogs_do_not_reach_the_window,
         ),
+        (
+            "ポップオーバーの中のキーはその中のウィジェットに届き、窓には届かない",
+            keys_in_popovers_reach_only_the_widgets_inside,
+        ),
+        (
+            "押したまま受け口が替わったキーを、次に押したとき繰り返しと数えない",
+            key_released_in_another_receiver_is_not_a_repeat,
+        ),
         ("タイマーがメインループで呼ばれ、止められる", timers_fire_on_the_main_loop),
         (
             "不確定の進捗は値を覚えたまま pulse に切り替わる",
@@ -15049,22 +15057,27 @@ fn press_key(
     press_key_on(window.native_window().upcast_ref(), keyval, state)
 }
 
-/// Sends a key to naui's capture-phase receiver on `widget` (a window or an
-/// `AdwDialog`).
+/// Sends a key to naui's capture-phase receiver on `widget` (a window, an
+/// `AdwDialog` or a `GtkPopover`).
 fn press_key_on(
     widget: &gtk::Widget,
     keyval: gtk::gdk::Key,
     state: gtk::gdk::ModifierType,
 ) -> bool {
-    let controllers = widget.observe_controllers();
-    let controller = (0..controllers.n_items())
-        .filter_map(|index| controllers.item(index))
-        .filter_map(|item| item.downcast::<gtk::EventControllerKey>().ok())
-        .find(|controller| controller.propagation_phase() == gtk::PropagationPhase::Capture)
-        .expect("naui のキーの受け口");
+    let controller = key_receiver(widget);
     let stopped: bool = controller.emit_by_name("key-pressed", &[&keyval, &0u32, &state]);
     controller.emit_by_name::<()>("key-released", &[&keyval, &0u32, &state]);
     stopped
+}
+
+/// naui's capture-phase key receiver on `widget`.
+fn key_receiver(widget: &gtk::Widget) -> gtk::EventControllerKey {
+    let controllers = widget.observe_controllers();
+    (0..controllers.n_items())
+        .filter_map(|index| controllers.item(index))
+        .filter_map(|item| item.downcast::<gtk::EventControllerKey>().ok())
+        .find(|controller| controller.propagation_phase() == gtk::PropagationPhase::Capture)
+        .expect("naui のキーの受け口")
 }
 
 fn key_down_window(ui: &Ui) -> Result<(naui_gtk::Window, naui_gtk::TextArea)> {
@@ -15336,6 +15349,140 @@ fn keys_in_sheets_and_dialogs_do_not_reach_the_window(ui: &Ui) -> Result<()> {
         "ダイアログの中のショートカットは届き、窓のショートカットは届かない"
     );
     dialog.close();
+    window.close();
+    Ok(())
+}
+
+fn keys_in_popovers_reach_only_the_widgets_inside(ui: &Ui) -> Result<()> {
+    use gtk::gdk::{Key as K, ModifierType as M};
+    let (window, button, _) = popover_window(ui)?;
+    let log = Rc::new(RefCell::new(Vec::<&str>::new()));
+    let note = |name: &'static str| {
+        let log = log.clone();
+        move || log.borrow_mut().push(name)
+    };
+    let take = || std::mem::take(&mut *log.borrow_mut());
+    let f2 = naui_core::Shortcut::function(2);
+    let f3 = naui_core::Shortcut::function(3);
+    let f4 = naui_core::Shortcut::function(4);
+    button.on_shortcut(f2, note("button"));
+    button.on_shortcut(f4, note("button F4"));
+    window.on_shortcut(f2, note("window"));
+    window.on_shortcut(f3, note("window F3"));
+    window.on_key_down({
+        let note = note("window key");
+        move |_| {
+            note();
+            EventResponse::Continue
+        }
+    });
+
+    let content = ui.stack(Orientation::Vertical)?;
+    let field = ui.text_input("")?;
+    content.append(&field);
+    field.on_key_down({
+        let note = note("field Shift+Enter");
+        move |event: &naui_core::KeyEvent| {
+            if event.key == naui_core::Key::Enter && event.modifiers.shift {
+                note();
+                EventResponse::Handled
+            } else {
+                EventResponse::Continue
+            }
+        }
+    });
+    field.on_shortcut(f2, note("field"));
+    content.on_shortcut(f4, note("content F4"));
+    let popover = ui.popover()?;
+    popover.set_child(&content);
+    let closed = count_closes(&popover);
+    popover.open(&button);
+    assert!(field.request_focus());
+
+    // autohide の GtkPopover はグラブを持ち、キーを窓の capture に通さないので、
+    // ポップオーバーの受け口が届ける。
+    let native = popover.native_popover();
+    let press = |key, state| press_key_on(native.upcast_ref(), key, state);
+    assert!(press(K::Return, M::SHIFT_MASK), "Handled のキーは止める");
+    assert_eq!(take(), ["field Shift+Enter"]);
+    assert!(press(K::F2, M::empty()));
+    assert_eq!(take(), ["field"]);
+    assert!(press(K::F4, M::empty()));
+    assert_eq!(take(), ["content F4"], "指しているボタンには届かない");
+    assert!(!press(K::F3, M::empty()), "窓のショートカットは届かない");
+    assert!(!press(K::Escape, M::empty()), "Esc は GTK が閉じるのに使う");
+    assert!(take().is_empty(), "窓の on_key_down にも届かない");
+
+    // 窓の受け口まで通す版があっても、二重に届かない。
+    assert!(!press_key(&window, K::F2, M::empty()));
+    assert!(take().is_empty(), "窓の受け口は中のキーを扱わない");
+
+    // send_key も、本物のキーと同じところへ届ける。
+    let send = |number| {
+        window.send_key(&naui_core::KeyEvent::new(
+            naui_core::Key::F(number),
+            naui_core::Modifiers::default(),
+        ))
+    };
+    assert_eq!(send(2), EventResponse::Handled);
+    assert_eq!(send(3), EventResponse::Continue);
+    assert_eq!(take(), ["field"]);
+
+    // 変換中のキーは IME のもの。
+    let text = gtk::prelude::GtkWindowExt::focus(&window.native_window())
+        .and_downcast::<gtk::Text>()
+        .expect("GtkText にフォーカス");
+    text.emit_by_name::<()>("preedit-changed", &[&"かな"]);
+    assert!(!press(K::Return, M::SHIFT_MASK), "変換中は IME へ通す");
+    assert!(take().is_empty());
+    text.emit_by_name::<()>("preedit-changed", &[&""]);
+
+    popover.dismiss();
+    assert_eq!(send(3), EventResponse::Handled, "閉じた直後から窓に届く");
+    assert_eq!(take(), ["window key", "window F3"]);
+    pump();
+    assert_eq!(closed.get(), 1);
+    assert!(button.request_focus());
+    assert!(press_key(&window, K::F2, M::empty()), "閉じれば窓に届く");
+    assert_eq!(take(), ["button"]);
+    window.close();
+    Ok(())
+}
+
+/// A key that closes (or opens) a popover is released in another receiver than the
+/// one it was pressed in. The next press must not count as a repeat.
+fn key_released_in_another_receiver_is_not_a_repeat(ui: &Ui) -> Result<()> {
+    use gtk::gdk::{Key as K, ModifierType as M};
+    let (window, button, _) = popover_window(ui)?;
+    let field = ui.text_input("")?;
+    let repeats = Rc::new(RefCell::new(Vec::new()));
+    field.on_key_down({
+        let repeats = repeats.clone();
+        move |event: &naui_core::KeyEvent| {
+            repeats.borrow_mut().push(event.repeat);
+            EventResponse::Continue
+        }
+    });
+    let popover = ui.popover()?;
+    popover.set_child(&field);
+    let in_popover = key_receiver(popover.native_popover().upcast_ref());
+    let in_window = key_receiver(window.native_window().upcast_ref());
+    let press = |receiver: &gtk::EventControllerKey| -> bool {
+        receiver.emit_by_name("key-pressed", &[&K::Return, &36u32, &M::empty()])
+    };
+    let release = |receiver: &gtk::EventControllerKey| {
+        receiver.emit_by_name::<()>("key-released", &[&K::Return, &36u32, &M::empty()]);
+    };
+    for _ in 0..2 {
+        popover.open(&button);
+        assert!(field.request_focus());
+        press(&in_popover);
+        press(&in_popover);
+        popover.close();
+        pump();
+        release(&in_window);
+    }
+    assert_eq!(*repeats.borrow(), [false, true, false, true]);
     window.close();
     Ok(())
 }
