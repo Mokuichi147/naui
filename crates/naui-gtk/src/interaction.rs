@@ -115,6 +115,10 @@ pub(crate) fn set_tooltip(widget: &gtk::Widget, text: Option<&str>) {
 /// precedence over `LABEL` (the same as ARIA's aria-labelledby and aria-label), so
 /// while a name is set that relation is removed, and when it is removed the
 /// relation to the inner label is restored.
+///
+/// A `GtkLabel` itself keeps its text in `LABEL`, but writes it only when the text
+/// changes, so removing the name writes the text back instead of leaving none. The same
+/// write replaces a given name, which `Label` puts back after changing its text.
 pub(crate) fn set_accessible_label(widget: &gtk::Widget, text: Option<&str>) {
     let label_child = widget
         .downcast_ref::<gtk::Button>()
@@ -128,7 +132,12 @@ pub(crate) fn set_accessible_label(widget: &gtk::Widget, text: Option<&str>) {
             }
         }
         None => {
-            widget.reset_property(gtk::AccessibleProperty::Label);
+            match widget.downcast_ref::<gtk::Label>() {
+                Some(label) => {
+                    widget.update_property(&[gtk::accessible::Property::Label(&label.text())]);
+                }
+                None => widget.reset_property(gtk::AccessibleProperty::Label),
+            }
             if let Some(child) = label_child {
                 widget.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
                     child.upcast_ref()

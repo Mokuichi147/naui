@@ -814,7 +814,7 @@ their own. Check whether they were held together with another key through
 
 | naui | Windows | macOS | iOS | Linux | Web |
 | --- | --- | --- | --- | --- | --- |
-| Receiver | `PreviewKeyDown` on the window root | A local `NSEvent` monitor | `UIWindow`'s `sendEvent:` for a hardware keyboard, the field's delegate for the on-screen one | The window's `GtkEventControllerKey` (capture) | `keydown` on the `document` (capture) |
+| Receiver | `PreviewKeyDown` on the window root | A local `NSEvent` monitor | `UIWindow`'s `sendEvent:` for a hardware keyboard, the field's delegate for the on-screen one | The `GtkEventControllerKey` (capture) of the window, dialog or popover | `keydown` on the `document` (capture) |
 | Detecting composition | `VK_PROCESSKEY` and `TextCompositionStarted` / `Ended` | `hasMarkedText` | `markedTextRange` | `preedit-changed` | `isComposing` and `keyCode` 229 |
 
 Letters in [`Key::Character`] are normalized to lowercase (the same as
@@ -883,9 +883,14 @@ Windows, Linux and the Web), so a window's Escape does not keep a dialog from
 closing. The shortcuts of the widgets inside a `Sheet` do work. Keys pressed while
 an IME is composing reach no shortcut.
 
+The same goes for a [`Popover`] on Windows, macOS and Linux: keys pressed in it go to
+the `on_key_down` and shortcuts of the widgets inside, not to the widget it is shown
+beside nor to the window. On iOS and the Web they go on to the window. To have a
+shortcut work in a popover everywhere, give it to the popover's content.
+
 | naui | Windows | macOS | iOS | Linux | Web |
 | --- | --- | --- | --- | --- | --- |
-| Matching | naui, in the root's `PreviewKeyDown` | naui, in the `NSEvent` monitor | naui, in `UIWindow`'s `sendEvent:` | naui, in the window's capture-phase `GtkEventControllerKey` | naui, in the `document`'s capture-phase `keydown` |
+| Matching | naui, in the root's `PreviewKeyDown` | naui, in the `NSEvent` monitor | naui, in `UIWindow`'s `sendEvent:` | naui, in the same capture-phase `GtkEventControllerKey` | naui, in the `document`'s capture-phase `keydown` |
 
 naui matches shortcuts itself in the receiver above, rather than registering
 them as WinUI's `KeyboardAccelerator`, a `GtkShortcutController` or AppKit's key

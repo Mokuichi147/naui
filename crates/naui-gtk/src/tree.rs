@@ -60,6 +60,9 @@ const ICON_EXPANDED: &str = "pan-down-symbolic";
 /// The style class marking the cell that holds an item's widget.
 const CELL_CLASS: &str = "naui-tree-cell";
 
+/// Marks the expander buttons for [`install_twisty_style`].
+const TWISTY_CLASS: &str = "naui-tree-twisty";
+
 /// The widgets of items made from [`TreeRow`]s, by path.
 type Contents = HashMap<Vec<usize>, Rc<dyn Widget>>;
 
@@ -227,6 +230,36 @@ struct TreeInner {
     handler: RefCell<Option<glib::SignalHandlerId>>,
 }
 
+/// Adds the style that fits the expander buttons in [`TWISTY_WIDTH`], once per display.
+///
+/// The theme pads an icon button to 34 x 34, which would push the text of a branch right
+/// of that of a leaf and make its row taller. The negative margins let the button reach
+/// into the space above and below the row's content, so that it stays 24 tall while the
+/// text decides the height of the row.
+fn install_twisty_style(widget: &impl IsA<gtk::Widget>) {
+    thread_local! {
+        static INSTALLED: RefCell<Vec<gtk::gdk::Display>> = const { RefCell::new(Vec::new()) };
+    }
+    let display = widget.as_ref().display();
+    INSTALLED.with(|installed| {
+        let mut installed = installed.borrow_mut();
+        if installed.contains(&display) {
+            return;
+        }
+        let provider = gtk::CssProvider::new();
+        provider.load_from_data(&format!(
+            "button.{TWISTY_CLASS} {{ min-width: {TWISTY_WIDTH}px; min-height: 24px; \
+             padding: 0; margin: -4px 0; }}"
+        ));
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+        installed.push(display);
+    });
+}
+
 /// A list whose nested items can be expanded and collapsed. It scrolls by itself.
 ///
 /// Items are referred to by the sequence of child indices from the root (a path).
@@ -243,6 +276,7 @@ impl Tree {
     pub(crate) fn new() -> Self {
         let native = gtk::ListBox::new();
         native.set_selection_mode(gtk::SelectionMode::Single);
+        install_twisty_style(&native);
         let scroller = gtk::ScrolledWindow::new();
         scroller.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
         scroller.set_has_frame(true);
@@ -949,6 +983,7 @@ impl Tree {
             let twisty = gtk::Button::from_icon_name(ICON_COLLAPSED);
             twisty.set_has_frame(false);
             twisty.add_css_class("flat");
+            twisty.add_css_class(TWISTY_CLASS);
             twisty.set_valign(gtk::Align::Center);
             twisty.set_size_request(TWISTY_WIDTH, -1);
             let weak = Rc::downgrade(&self.0);
