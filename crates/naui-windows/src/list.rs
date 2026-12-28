@@ -284,8 +284,34 @@ pub(crate) fn name_tree_view_row_on_load<T: Interface>(content: &T) {
     name_on_load(content, " ");
 }
 
+/// Lets drags over the `TreeViewItem` holding `content` through to the window's root,
+/// where naui handles them.
+///
+/// WinUI turns `AllowDrop` on for every row it prepares, whatever the `TreeView` says.
+/// The row then keeps the drags over its middle to itself: no `DragOver` reaches the
+/// root, and there may be no `Drop` either.
+pub(crate) fn pass_tree_view_row_drags_on_load<T: Interface>(content: &T) {
+    on_row_load(content, |row, _| {
+        let _ = row.SetAllowDrop(false);
+    });
+}
+
 /// Names the row holding `content` on `Loaded`, `blank` when it has no text.
 fn name_on_load<T: Interface>(content: &T, blank: &'static str) {
+    on_row_load(content, move |row, content| {
+        let mut name = text_within(content);
+        if name.is_empty() {
+            name = blank.to_owned();
+        }
+        let _ = AutomationProperties::SetName(row, &HSTRING::from(name));
+    });
+}
+
+/// Calls `f` with the row holding `content`, and the content, on each `Loaded`.
+fn on_row_load<T: Interface>(
+    content: &T,
+    f: impl Fn(&ListViewItem, &DependencyObject) + Send + 'static,
+) {
     let Ok(content) = content.cast::<FrameworkElement>() else {
         return;
     };
@@ -299,11 +325,7 @@ fn name_on_load<T: Interface>(content: &T, blank: &'static str) {
         let mut current = VisualTreeHelper::GetParent(&content).ok();
         while let Some(element) = current {
             if let Ok(row) = element.cast::<ListViewItem>() {
-                let mut name = text_within(&content);
-                if name.is_empty() {
-                    name = blank.to_owned();
-                }
-                let _ = AutomationProperties::SetName(&row, &HSTRING::from(name));
+                f(&row, &content);
                 break;
             }
             current = VisualTreeHelper::GetParent(&element).ok();

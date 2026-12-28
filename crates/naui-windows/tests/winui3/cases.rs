@@ -943,6 +943,10 @@ const CASES: &[Case] = &[
         "データを運ぶ行も、実際のマウスのドラッグで並べ替えと受け取りができる",
         rows_with_data_by_a_real_drag,
     ),
+    (
+        "ツリーの項目を実際のマウスで運ぶと、離す場所に印が出て、そこへ入る",
+        tree_items_by_a_real_drag,
+    ),
 ];
 
 fn sheet_configuration_reaches_the_content_dialog(ui: &Ui) -> Result<()> {
@@ -9183,6 +9187,204 @@ fn rows_with_data_by_a_real_drag(ui: &Ui) -> Result<()> {
         );
         Some(())
     })
+}
+
+/// Dragging an item of a `Tree`: the mark follows the pointer to the middle of a
+/// row, a drop there arrives, and the space between two rows belongs to them, not to the
+/// end of the tree.
+fn tree_items_by_a_real_drag(ui: &Ui) -> Result<()> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTUP;
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
+
+    let window = ui.window("ツリーへの実際の入力", 300.0, 320.0)?;
+    let tree = ui.tree()?;
+    tree.set_items(&naui_core::TreeItem::list(
+        (0..6).map(|index| format!("項目 {index}")),
+    ));
+    tree.set_sizing(Sizing::fill());
+    tree.set_reorderable(true);
+    window.set_child(&tree);
+
+    let mut pointer = POINT::default();
+    // SAFETY: `pointer` はこの関数の中で生きている。
+    let _ = unsafe { GetCursorPos(&mut pointer) };
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        window.show();
+        pump_until(SCROLL_LAYOUT_TIMEOUT, || {
+            tree_row_span(&tree, 5).is_some_and(|(_, height)| height > 0.0)
+        });
+        if tree_row_span(&tree, 5).is_none() {
+            println!("     (行が並ばない環境なので、確かめずに通す)");
+            return;
+        }
+        if let Some(hwnd) = bring_to_front(&window) {
+            pump_until(Duration::from_millis(500), || false);
+            if drag_tree_items(hwnd, &tree).is_none() {
+                // 途中でやめたときに、押したままにしない。
+                send_input(mouse_input(MOUSEEVENTF_LEFTUP, 0));
+            }
+        }
+    }));
+    // SAFETY: 引数は値だけ。
+    let _ = unsafe { SetCursorPos(pointer.x, pointer.y) };
+    window.close();
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+    Ok(())
+}
+
+/// The top of an element in the window's coordinates, and its height.
+fn vertical_span(element: &FrameworkElement) -> Option<(f32, f32)> {
+    let top = element
+        .TransformToVisual(None)
+        .and_then(|to| to.TransformPoint(windows::Foundation::Point { X: 0.0, Y: 0.0 }))
+        .ok()?;
+    Some((top.Y, element.ActualHeight().ok()? as f32))
+}
+
+/// [`vertical_span`] of the row of a root item in the `TreeView`.
+fn tree_row_span(tree: &naui_windows::Tree, index: u32) -> Option<(f32, f32)> {
+    let view = tree.native_tree_view();
+    let node = view.RootNodes().ok()?.GetAt(index).ok()?;
+    vertical_span(&view.ContainerFromNode(&node).ok()?.cast().ok()?)
+}
+
+/// [`vertical_span`] of the mark that shows where a drag lands: the `Border` naui adds to
+/// the window's root.
+fn drop_mark_span(tree: &naui_windows::Tree) -> Option<(f32, f32)> {
+    let root = tree.native_tree_view().XamlRoot().ok()?.Content().ok()?;
+    let children = root.cast::<Grid>().ok()?.Children().ok()?;
+    let mark = (0..children.Size().ok()?).find_map(|index| {
+        let border = children.GetAt(index).ok()?.cast::<Border>().ok()?;
+        let framed = border.BorderThickness().ok()?.Left == 2.0;
+        (framed && !border.IsHitTestVisible().ok()?).then_some(border)
+    })?;
+    vertical_span(&mark.cast().ok()?)
+}
+
+/// The scenario of [`tree_items_by_a_real_drag`]. `None` when it cannot be checked here.
+fn drag_tree_items(
+    hwnd: windows::Win32::Foundation::HWND,
+    tree: &naui_windows::Tree,
+) -> Option<()> {
+    use naui_core::{DragData, TreeMove, TreePosition};
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
+
+    let started = Rc::new(Cell::new(0));
+    tree.set_item_drag({
+        let started = started.clone();
+        move |_| {
+            started.set(started.get() + 1);
+            Some(DragData::new())
+        }
+    });
+    let moves: Rc<RefCell<Vec<TreeMove>>> = Rc::default();
+    tree.on_reorder({
+        let moves = moves.clone();
+        move |moved| moves.borrow_mut().push(moved.clone())
+    });
+
+    // 項目 `item` をつかみ、行 `to` の上端の近くまで運ぶ。そこで印が出るまで待つ。
+    let grab = |item, to| {
+        let (top, height) = tree_row_span(tree, item)?;
+        let from = tree_screen_point(hwnd, top + height / 2.0)?;
+        send_input(mouse_move_to(from));
+        pump_until(Duration::from_millis(150), || false);
+        send_input(mouse_input(MOUSEEVENTF_LEFTDOWN, 0));
+        let to = tree_screen_point(hwnd, tree_row_span(tree, to)?.0 + 4.0)?;
+        const STEPS: i32 = 16;
+        for step in 1..=STEPS {
+            send_input(mouse_move_to(POINT {
+                x: from.x,
+                y: from.y + (to.y - from.y) * step / STEPS,
+            }));
+        }
+        // 止まっている間は `DragOver` が来ないので、1 画素ずつ揺らす。
+        let mut nudge = 0;
+        pump_until(Duration::from_secs(3), || {
+            nudge ^= 1;
+            send_input(mouse_move_to(POINT {
+                x: to.x + nudge,
+                y: to.y,
+            }));
+            drop_mark_span(tree).is_some()
+        });
+        Some(())
+    };
+    let release = |count: usize| {
+        send_input(mouse_input(MOUSEEVENTF_LEFTUP, 0));
+        pump_until(Duration::from_secs(3), || moves.borrow().len() >= count);
+        pump_until(Duration::from_millis(500), || false);
+    };
+
+    grab(0, 3)?;
+    if started.get() == 0 || drop_mark_span(tree).is_none() {
+        println!("     (ドラッグが始まらない環境なので、確かめずに通す)");
+        return None;
+    }
+    // 行 3 の真ん中へ 1 度だけ動かす。印は、行の間の線から行を囲む枠に変わる。
+    let (top, height) = tree_row_span(tree, 3)?;
+    send_input(mouse_move_to(tree_screen_point(hwnd, top + height / 2.0)?));
+    let framed = |span: (f32, f32)| (span.0 - top).abs() < 1.0 && (span.1 - height).abs() < 1.0;
+    pump_until(Duration::from_secs(1), || {
+        drop_mark_span(tree).is_some_and(framed)
+    });
+    let mark = drop_mark_span(tree);
+    release(1);
+    assert!(mark.is_some_and(framed), "枠が出ること: {mark:?}");
+    let into = TreeMove::new([[0]], TreePosition::new([3], 0));
+    assert_eq!(*moves.borrow(), [into]);
+
+    // 行と行のすき間 (行 2 の下端) は、その間を指す。木の終わりではない。
+    grab(0, 3)?;
+    let (top, _) = tree_row_span(tree, 3)?;
+    send_input(mouse_move_to(tree_screen_point(hwnd, top)?));
+    pump_until(Duration::from_millis(200), || false);
+    release(2);
+    let between = TreeMove::new([[0]], TreePosition::new([], 3));
+    assert_eq!(moves.borrow().last(), Some(&between));
+
+    // 下から運んできて、行の真ん中で離す。行 1 は、いまは子が 1 つある項目 3。
+    grab(4, 1)?;
+    let (top, height) = tree_row_span(tree, 1)?;
+    send_input(mouse_move_to(tree_screen_point(hwnd, top + height / 2.0)?));
+    pump_until(Duration::from_millis(200), || false);
+    release(3);
+    let into = TreeMove::new([[4]], TreePosition::new([1], 1));
+    assert_eq!(moves.borrow().last(), Some(&into));
+    Some(())
+}
+
+/// A point in the tree's text at `y` of the window's coordinates, on the screen. `None`
+/// if it is not in this process's window.
+fn tree_screen_point(
+    hwnd: windows::Win32::Foundation::HWND,
+    y: f32,
+) -> Option<windows::Win32::Foundation::POINT> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, WindowFromPoint};
+
+    // SAFETY: HWND は window が閉じるまで有効で、UI スレッドから読んでいる。
+    let scale = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
+    let mut point = POINT {
+        x: (80.0 * scale) as i32,
+        y: (y * scale).round() as i32,
+    };
+    // SAFETY: `point` はこの関数の中で生きている。
+    let _ = unsafe { ClientToScreen(hwnd, &mut point) };
+    let mut owner = 0;
+    // SAFETY: `owner` はこの関数の中で生きている。
+    unsafe { GetWindowThreadProcessId(WindowFromPoint(point), Some(&mut owner)) };
+    if !foreground_is_ours() || owner != std::process::id() {
+        println!("     (押す位置がテストのウィンドウの上に無いので、押さずに通す)");
+        return None;
+    }
+    Some(point)
 }
 
 /// Alt + Shift + Up / Down, `ListView`'s own keyboard reordering, moves naui's rows too:

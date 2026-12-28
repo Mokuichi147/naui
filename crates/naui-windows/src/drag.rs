@@ -92,10 +92,22 @@ impl At {
         })
     }
 
-    /// The place `dy` below this one.
-    pub(crate) fn below(&self, dy: f32) -> Option<Self> {
+    /// The place `dy` below this one, halfway across `element`.
+    pub(crate) fn across(&self, element: &UIElement, dy: f32) -> Option<Self> {
+        let width = element
+            .cast::<FrameworkElement>()
+            .and_then(|element| element.ActualWidth())
+            .ok()?;
+        let middle = Point {
+            X: width as f32 / 2.0,
+            Y: 0.0,
+        };
+        let middle = element
+            .TransformToVisual(None)
+            .and_then(|transform| transform.TransformPoint(middle))
+            .ok()?;
         let point = Point {
-            X: self.point.X,
+            X: middle.X,
             Y: self.point.Y + dy,
         };
         Self::from_point(&self.root, point)
