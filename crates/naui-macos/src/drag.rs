@@ -295,10 +295,19 @@ pub(crate) fn perform(window: &NSWindow, info: &ProtocolObject<dyn NSDraggingInf
 mod tests {
     use super::*;
     use objc2::ClassType;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    /// テストは並列に動くが、ペーストボードは複数のスレッドから同時に使えず、ときどき
+    /// AppKit の例外でプロセスごと落ちる。使う間はこれを持つ。
+    fn pasteboard_lock() -> MutexGuard<'static, ()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// The text and the files of a drag as other applications read them.
     #[test]
     fn pasteboard_holds_the_text_once_and_every_file() {
+        let _lock = pasteboard_lock();
         let data =
             DragData::new()
                 .text("行")
@@ -332,6 +341,7 @@ mod tests {
     /// The Finder refuses a drag in which any item has no file.
     #[test]
     fn rows_without_a_file_leave_no_item() {
+        let _lock = pasteboard_lock();
         let items_of = |data: &DragData| -> Vec<(bool, bool)> {
             let pasteboard = NSPasteboard::pasteboardWithUniqueName();
             pasteboard.clearContents();
