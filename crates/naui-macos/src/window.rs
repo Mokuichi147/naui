@@ -491,6 +491,22 @@ impl Window {
         }
     }
 
+    /// Moves the focus to the next control in the Tab order, the way Tab does.
+    /// `true` if it moved to another control.
+    ///
+    /// Uses the window's key view loop (`selectKeyViewFollowingView:`). A sheet on the
+    /// window, or a popover with the keyboard, is a window of its own with its own loop,
+    /// so the focus moves inside it.
+    pub fn focus_next(&self) -> bool {
+        crate::focus::move_focus(&self.0.native, true)
+    }
+
+    /// Moves the focus to the previous control in the Tab order, the way Shift + Tab
+    /// does. `true` if it moved to another control.
+    pub fn focus_previous(&self) -> bool {
+        crate::focus::move_focus(&self.0.native, false)
+    }
+
     pub fn set_title(&self, title: &str) {
         self.0.native.setTitle(&NSString::from_str(title));
     }

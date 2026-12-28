@@ -457,6 +457,10 @@ fn main() {
             request_focus_reaches_the_editor,
         ),
         (
+            "focus_next と focus_previous が欄を順に巡り、端で回り込み、ポップオーバーとシートの中に留まる",
+            move_focus_follows_the_tab_order,
+        ),
+        (
             "フォーカスの出入りが持ち主の変わったときだけ通知される",
             focus_change_follows_the_focus_widget,
         ),
@@ -15110,6 +15114,107 @@ fn request_focus_reaches_the_editor(ui: &Ui) -> Result<()> {
 
     input.set_visible(false);
     assert!(!input.request_focus(), "隠れていると移せない");
+    window.close();
+    Ok(())
+}
+
+fn move_focus_follows_the_tab_order(ui: &Ui) -> Result<()> {
+    let window = ui.window("フォーカスの移動", 320.0, 320.0)?;
+    let root = ui.stack(Orientation::Vertical)?;
+    let first = ui.text_input("")?;
+    let area = ui.text_area("")?;
+    area.set_sizing(Sizing::fixed(200.0, 60.0));
+    let last = ui.text_input("")?;
+    root.append(&ui.label("見出し")?);
+    root.append(&first);
+    root.append(&area);
+    root.append(&last);
+    window.set_child(&root);
+    assert!(!window.focus_next(), "表示前は動かない");
+    window.show();
+    tick(&bin_of(&root));
+
+    let focused = |widget: &dyn Widget| {
+        let widget = widget.native_widget();
+        widget
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| focus == widget || focus.is_ancestor(&widget))
+    };
+    assert!(first.request_focus());
+    assert!(window.focus_next());
+    assert!(focused(&area), "複数行入力でも Tab を打ち込まずに移る");
+    assert!(window.focus_next());
+    assert!(focused(&last));
+    assert!(window.focus_next(), "最後の次は最初");
+    assert!(focused(&first));
+    assert!(window.focus_previous(), "最初の前は最後");
+    assert!(focused(&last));
+
+    // 表示したあとで間に足した欄も、その場所で巡る。まだ配置されていないうちも同じ。
+    let added = ui.text_input("")?;
+    root.insert(2, &added);
+    assert!(first.request_focus());
+    assert!(window.focus_next());
+    assert!(focused(&added), "足した直後でも飛ばさない");
+    assert!(window.focus_next());
+    assert!(focused(&area));
+    tick(&bin_of(&root));
+    assert!(window.focus_previous());
+    assert!(focused(&added));
+    root.remove(2);
+
+    // ポップオーバーの中にいる間は、その中を巡る。
+    let popover = ui.popover()?;
+    let inside = ui.stack(Orientation::Vertical)?;
+    let one = ui.text_input("")?;
+    let two = ui.text_input("")?;
+    inside.append(&one);
+    inside.append(&two);
+    popover.set_child(&inside);
+    popover.open(&first);
+    spin_until(std::time::Duration::from_secs(2), || one.request_focus());
+    assert!(focused(&one));
+    assert!(window.focus_next());
+    assert!(focused(&two));
+    assert!(window.focus_next());
+    assert!(focused(&one), "ポップオーバーの中で回り込む");
+    let between = ui.text_input("")?;
+    inside.insert(1, &between);
+    assert!(window.focus_next());
+    assert!(
+        focused(&between),
+        "ポップオーバーの中でも、足した直後の欄を飛ばさない"
+    );
+    popover.close();
+    tick(&bin_of(&root));
+
+    // シートの中にいる間も同じ。ボタンが間に入っても、下の欄へは出ない。
+    let sheet = ui.sheet("シート")?;
+    let content = ui.stack(Orientation::Vertical)?;
+    let three = ui.text_input("")?;
+    let four = ui.text_input("")?;
+    content.append(&three);
+    content.append(&four);
+    sheet.set_child(&content);
+    sheet.open();
+    spin_until(std::time::Duration::from_secs(2), || three.request_focus());
+    assert!(focused(&three));
+    assert!(window.focus_next());
+    assert!(focused(&four));
+    for _ in 0..6 {
+        window.focus_next();
+        assert!(!focused(&root), "シートの下へは出ない");
+    }
+    sheet.close();
+
+    // ほかに移れるものが無ければ動かない。
+    area.set_visible(false);
+    last.set_visible(false);
+    tick(&bin_of(&root));
+    first.request_focus();
+    assert!(!window.focus_next(), "1 つだけなら移っていない");
+    assert!(focused(&first));
     window.close();
     Ok(())
 }

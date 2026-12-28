@@ -458,7 +458,25 @@ impl Children {
     fn insert(&self, host: &UIView, index: usize, child: &dyn Widget) {
         let view = child.native_view();
         let index = index.min(self.0.borrow().len());
-        host.addSubview(&view);
+        // ビューの並びも子の順に合わせる。`Window::focus_next` と VoiceOver がこの順に
+        // たどる。
+        let after = index
+            .checked_sub(1)
+            .and_then(|previous| Some(self.0.borrow().get(previous)?.native_view()));
+        let before = self.0.borrow().get(index).map(|next| next.native_view());
+        match (after, before) {
+            (Some(previous), _)
+                if previous
+                    .superview()
+                    .is_some_and(|at| std::ptr::eq(&*at, host)) =>
+            {
+                host.insertSubview_aboveSubview(&view, &previous)
+            }
+            (_, Some(next)) if next.superview().is_some_and(|at| std::ptr::eq(&*at, host)) => {
+                host.insertSubview_belowSubview(&view, &next)
+            }
+            _ => host.addSubview(&view),
+        }
         self.0.borrow_mut().insert(index, child.boxed_clone());
         invalidate(host);
     }

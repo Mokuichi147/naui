@@ -59,6 +59,49 @@ fn grab_first(widget: &gtk::Widget) -> bool {
     false
 }
 
+/// Moves the focus to the next or previous control of the window (`TabForward` or
+/// `TabBackward`). `true` if it moved to another control.
+///
+/// This is what `GtkWindow`'s `move-focus` (Tab) calls. It wraps around at the ends by
+/// itself, and an open dialog or popover keeps the focus inside.
+pub(crate) fn move_focus(window: &gtk::Window, direction: gtk::DirectionType) -> bool {
+    if !window.is_mapped() {
+        return false;
+    }
+    let before = gtk::prelude::RootExt::focus(window);
+    if let Some(content) = window.child() {
+        finish_layout(&content, window.default_size());
+    }
+    // ポップオーバーは別のサーフェスなので、ウィンドウの配置には含まれない。
+    let popover = before
+        .as_ref()
+        .and_then(|focus| focus.native())
+        .and_downcast::<gtk::Popover>();
+    if let Some(content) = popover.and_then(|popover| popover.child()) {
+        finish_layout(&content, (0, 0));
+    }
+    window.child_focus(direction);
+    let after = gtk::prelude::RootExt::focus(window);
+    // 移れるものが 1 つだけなら同じところへ回り込む。戻り値は当てにせず見比べる。
+    after.is_some() && after != before
+}
+
+/// Lays out `content` now if GTK has left that for the next frame, at the size it has,
+/// or at `initial` before its first layout.
+///
+/// GTK orders the children of a `GtkBox` by where they are and passes over those not
+/// past the focus, so a field added in this turn, still without a place, would be
+/// skipped.
+fn finish_layout(content: &gtk::Widget, initial: (i32, i32)) {
+    let (width, height) = match (content.width(), content.height()) {
+        (0, _) | (_, 0) => initial,
+        size => size,
+    };
+    let width = width.max(content.measure(gtk::Orientation::Horizontal, -1).0);
+    let height = height.max(content.measure(gtk::Orientation::Vertical, width).0);
+    content.allocate(width, height, -1, None);
+}
+
 /// The description shown when the pointer hovers over it. `None` removes it.
 pub(crate) fn set_tooltip(widget: &gtk::Widget, text: Option<&str>) {
     widget.set_tooltip_text(text);

@@ -1060,6 +1060,21 @@ impl Window {
         }
     }
 
+    /// Moves the focus to the next control in the Tab order, the way Tab does.
+    /// `true` if it moved to another control.
+    ///
+    /// Calls `gtk_widget_child_focus` on the window, which is what GTK's own Tab
+    /// binding does.
+    pub fn focus_next(&self) -> bool {
+        crate::interaction::move_focus(self.0.native.upcast_ref(), gtk::DirectionType::TabForward)
+    }
+
+    /// Moves the focus to the previous control in the Tab order, the way Shift + Tab
+    /// does. `true` if it moved to another control.
+    pub fn focus_previous(&self) -> bool {
+        crate::interaction::move_focus(self.0.native.upcast_ref(), gtk::DirectionType::TabBackward)
+    }
+
     pub fn set_title(&self, title: &str) {
         self.0.native.set_title(Some(title));
     }

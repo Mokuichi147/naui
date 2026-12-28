@@ -6,12 +6,17 @@
 //! reaches the inner field.
 
 use naui_winui3::Microsoft::UI::Xaml::Controls::ToolTipService;
+use naui_winui3::Microsoft::UI::Xaml::Input::{
+    FindNextElementOptions, FocusManager, FocusNavigationDirection,
+};
 use naui_winui3::Microsoft::UI::Xaml::Media::VisualTreeHelper;
 use naui_winui3::Microsoft::UI::Xaml::{
     DependencyObject, FocusState, FrameworkElement, UIElement, Visibility,
 };
 use windows::Foundation::PropertyValue;
 use windows_core::{IInspectable, Interface, HSTRING};
+
+use crate::keys::same;
 
 /// Whether it is shown. An element set to `Collapsed` takes no space in layout.
 pub(crate) fn set_visible(element: &UIElement, visible: bool) {
@@ -60,6 +65,78 @@ fn focus_first(object: &DependencyObject) -> bool {
     (0..count)
         .filter_map(|index| VisualTreeHelper::GetChild(object, index).ok())
         .any(|child| focus_first(&child))
+}
+
+/// Moves the focus to the next or previous control in the Tab order of the window
+/// `root` is in. `true` if it moved to another control.
+///
+/// An open `ContentDialog` or `Flyout` keeps the focus inside.
+pub(crate) fn move_focus(root: &UIElement, forward: bool) -> bool {
+    let Ok(xaml_root) = root.XamlRoot() else {
+        return false;
+    };
+    // デスクトップアプリでは探す範囲を渡さないと失敗し、`Next` / `Previous` は
+    // `XamlRoot.Content` そのものを渡したときだけ通る (ほかの要素は E_INVALIDARG)。
+    let Ok(content) = xaml_root
+        .Content()
+        .and_then(|content| content.cast::<DependencyObject>())
+    else {
+        return false;
+    };
+    let focused = || {
+        FocusManager::GetFocusedElementWithRoot(&xaml_root)
+            .and_then(|element| element.cast::<DependencyObject>())
+            .ok()
+    };
+    let before = focused();
+    let moved = || match (&before, focused()) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(before), Some(after)) => !same(before, &after),
+    };
+
+    let direction = if forward {
+        FocusNavigationDirection::Next
+    } else {
+        FocusNavigationDirection::Previous
+    };
+    let _ = FindNextElementOptions::new().and_then(|options| {
+        options.SetSearchRoot(&content)?;
+        FocusManager::TryMoveFocusWithOptions(direction, &options)
+    });
+    if moved() {
+        return true;
+    }
+    // 端では、XAML はフォーカスをウィンドウの側へ返そうとして動かさないことがある。
+    // 反対の端へ回り込ませる。ダイアログなどの中からは、外へ出さない。
+    if before
+        .as_ref()
+        .is_some_and(|before| !is_within(before, &content))
+    {
+        return false;
+    }
+    let edge = if forward {
+        FocusManager::FindFirstFocusableElement(&content)
+    } else {
+        FocusManager::FindLastFocusableElement(&content)
+    };
+    if let Ok(edge) = edge.and_then(|edge| edge.cast::<UIElement>()) {
+        let _ = edge.Focus(FocusState::Programmatic);
+    }
+    moved()
+}
+
+/// Whether `object` is `ancestor` or in the visual tree under it. Popups are not under
+/// the window's content.
+fn is_within(object: &DependencyObject, ancestor: &DependencyObject) -> bool {
+    let mut current = Some(object.clone());
+    while let Some(object) = current {
+        if same(&object, ancestor) {
+            return true;
+        }
+        current = VisualTreeHelper::GetParent(&object).ok();
+    }
+    false
 }
 
 /// The description shown when the pointer hovers over it. `None` removes it.

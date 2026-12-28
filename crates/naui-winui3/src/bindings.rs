@@ -408828,6 +408828,352 @@ pub mod Microsoft {
                 }
                 unsafe impl Send for DoubleTappedRoutedEventArgs {}
                 unsafe impl Sync for DoubleTappedRoutedEventArgs {}
+                #[repr(transparent)]
+                #[derive(Clone, Debug, Eq, PartialEq)]
+                pub struct FindNextElementOptions(windows_core::IUnknown);
+                windows_core::imp::interface_hierarchy!(
+                    FindNextElementOptions,
+                    windows_core::IUnknown,
+                    windows_core::IInspectable
+                );
+                impl FindNextElementOptions {
+                    pub fn new() -> windows_core::Result<Self> {
+                        Self::IActivationFactory(|f| f.ActivateInstance::<Self>())
+                    }
+                    fn IActivationFactory<
+                        R,
+                        F: FnOnce(&windows_core::imp::IGenericFactory) -> windows_core::Result<R>,
+                    >(
+                        callback: F,
+                    ) -> windows_core::Result<R> {
+                        static SHARED: windows_core::imp::FactoryCache<
+                            FindNextElementOptions,
+                            windows_core::imp::IGenericFactory,
+                        > = windows_core::imp::FactoryCache::new();
+                        SHARED.call(callback)
+                    }
+                    pub fn SearchRoot(&self) -> windows_core::Result<super::DependencyObject> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).SearchRoot)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetSearchRoot<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::DependencyObject>,
+                    {
+                        let this = self;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetSearchRoot)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn ExclusionRect(&self) -> windows_core::Result<windows::Foundation::Rect> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ExclusionRect)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn SetExclusionRect(
+                        &self,
+                        value: windows::Foundation::Rect,
+                    ) -> windows_core::Result<()> {
+                        let this = self;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetExclusionRect)(
+                                windows_core::Interface::as_raw(this),
+                                value,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn HintRect(&self) -> windows_core::Result<windows::Foundation::Rect> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).HintRect)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn SetHintRect(
+                        &self,
+                        value: windows::Foundation::Rect,
+                    ) -> windows_core::Result<()> {
+                        let this = self;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetHintRect)(
+                                windows_core::Interface::as_raw(this),
+                                value,
+                            )
+                            .ok()
+                        }
+                    }
+                }
+                impl windows_core::RuntimeType for FindNextElementOptions {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_class::<Self, IFindNextElementOptions>(
+                        );
+                }
+                unsafe impl windows_core::Interface for FindNextElementOptions {
+                    type Vtable = <IFindNextElementOptions as windows_core::Interface>::Vtable;
+                    const IID: windows_core::GUID =
+                        <IFindNextElementOptions as windows_core::Interface>::IID;
+                }
+                impl windows_core::RuntimeName for FindNextElementOptions {
+                    const NAME: &'static str = "Microsoft.UI.Xaml.Input.FindNextElementOptions";
+                }
+                unsafe impl Send for FindNextElementOptions {}
+                unsafe impl Sync for FindNextElementOptions {}
+                #[repr(transparent)]
+                #[derive(Clone, Debug, Eq, PartialEq)]
+                pub struct FocusManager(windows_core::IUnknown);
+                windows_core::imp::interface_hierarchy!(
+                    FocusManager,
+                    windows_core::IUnknown,
+                    windows_core::IInspectable
+                );
+                impl FocusManager {
+                    pub fn RemoveGotFocus(token: i64) -> windows_core::Result<()> {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            (windows_core::Interface::vtable(this).RemoveGotFocus)(
+                                windows_core::Interface::as_raw(this),
+                                token,
+                            )
+                            .ok()
+                        })
+                    }
+                    pub fn RemoveLostFocus(token: i64) -> windows_core::Result<()> {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            (windows_core::Interface::vtable(this).RemoveLostFocus)(
+                                windows_core::Interface::as_raw(this),
+                                token,
+                            )
+                            .ok()
+                        })
+                    }
+                    pub fn RemoveGettingFocus(token: i64) -> windows_core::Result<()> {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            (windows_core::Interface::vtable(this).RemoveGettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                token,
+                            )
+                            .ok()
+                        })
+                    }
+                    pub fn RemoveLosingFocus(token: i64) -> windows_core::Result<()> {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            (windows_core::Interface::vtable(this).RemoveLosingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                token,
+                            )
+                            .ok()
+                        })
+                    }
+                    pub fn TryMoveFocusWithOptions<P1>(
+                        focusnavigationdirection: FocusNavigationDirection,
+                        focusnavigationoptions: P1,
+                    ) -> windows_core::Result<bool>
+                    where
+                        P1: windows_core::Param<FindNextElementOptions>,
+                    {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).TryMoveFocusWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                focusnavigationdirection,
+                                focusnavigationoptions.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        })
+                    }
+                    pub fn FindNextElement(
+                        focusnavigationdirection: FocusNavigationDirection,
+                    ) -> windows_core::Result<super::DependencyObject> {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).FindNextElement)(
+                                windows_core::Interface::as_raw(this),
+                                focusnavigationdirection,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        })
+                    }
+                    pub fn FindFirstFocusableElement<P0>(
+                        searchscope: P0,
+                    ) -> windows_core::Result<super::DependencyObject>
+                    where
+                        P0: windows_core::Param<super::DependencyObject>,
+                    {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).FindFirstFocusableElement)(
+                                windows_core::Interface::as_raw(this),
+                                searchscope.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        })
+                    }
+                    pub fn FindLastFocusableElement<P0>(
+                        searchscope: P0,
+                    ) -> windows_core::Result<super::DependencyObject>
+                    where
+                        P0: windows_core::Param<super::DependencyObject>,
+                    {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).FindLastFocusableElement)(
+                                windows_core::Interface::as_raw(this),
+                                searchscope.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        })
+                    }
+                    pub fn FindNextElementWithOptions<P1>(
+                        focusnavigationdirection: FocusNavigationDirection,
+                        focusnavigationoptions: P1,
+                    ) -> windows_core::Result<super::DependencyObject>
+                    where
+                        P1: windows_core::Param<FindNextElementOptions>,
+                    {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).FindNextElementWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                focusnavigationdirection,
+                                focusnavigationoptions.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        })
+                    }
+                    pub fn FindNextFocusableElement(
+                        focusnavigationdirection: FocusNavigationDirection,
+                    ) -> windows_core::Result<super::UIElement> {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).FindNextFocusableElement)(
+                                windows_core::Interface::as_raw(this),
+                                focusnavigationdirection,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        })
+                    }
+                    pub fn FindNextFocusableElementWithHint(
+                        focusnavigationdirection: FocusNavigationDirection,
+                        hintrect: windows::Foundation::Rect,
+                    ) -> windows_core::Result<super::UIElement> {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            ( windows_core::Interface::vtable ( this ) . FindNextFocusableElementWithHint ) ( windows_core::Interface::as_raw ( this ) , focusnavigationdirection , hintrect , & mut result__ ) . and_then ( || windows_core::Type::from_abi ( result__ ) )
+                        })
+                    }
+                    pub fn TryMoveFocus(
+                        focusnavigationdirection: FocusNavigationDirection,
+                    ) -> windows_core::Result<bool> {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).TryMoveFocus)(
+                                windows_core::Interface::as_raw(this),
+                                focusnavigationdirection,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        })
+                    }
+                    pub fn GetFocusedElement() -> windows_core::Result<windows_core::IInspectable> {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GetFocusedElement)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        })
+                    }
+                    pub fn GetFocusedElementWithRoot<P0>(
+                        xamlroot: P0,
+                    ) -> windows_core::Result<windows_core::IInspectable>
+                    where
+                        P0: windows_core::Param<super::XamlRoot>,
+                    {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GetFocusedElementWithRoot)(
+                                windows_core::Interface::as_raw(this),
+                                xamlroot.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        })
+                    }
+                    fn IFocusManagerStatics<
+                        R,
+                        F: FnOnce(&IFocusManagerStatics) -> windows_core::Result<R>,
+                    >(
+                        callback: F,
+                    ) -> windows_core::Result<R> {
+                        static SHARED: windows_core::imp::FactoryCache<
+                            FocusManager,
+                            IFocusManagerStatics,
+                        > = windows_core::imp::FactoryCache::new();
+                        SHARED.call(callback)
+                    }
+                }
+                impl windows_core::RuntimeType for FocusManager {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_class::<Self, IFocusManager>();
+                }
+                unsafe impl windows_core::Interface for FocusManager {
+                    type Vtable = <IFocusManager as windows_core::Interface>::Vtable;
+                    const IID: windows_core::GUID = <IFocusManager as windows_core::Interface>::IID;
+                }
+                impl windows_core::RuntimeName for FocusManager {
+                    const NAME: &'static str = "Microsoft.UI.Xaml.Input.FocusManager";
+                }
+                unsafe impl Send for FocusManager {}
+                unsafe impl Sync for FocusManager {}
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct FocusNavigationDirection(pub i32);
+                impl FocusNavigationDirection {
+                    pub const Next: Self = Self(0i32);
+                    pub const Previous: Self = Self(1i32);
+                    pub const Up: Self = Self(2i32);
+                    pub const Down: Self = Self(3i32);
+                    pub const Left: Self = Self(4i32);
+                    pub const Right: Self = Self(5i32);
+                    pub const None: Self = Self(6i32);
+                }
+                impl windows_core::TypeKind for FocusNavigationDirection {
+                    type TypeKind = windows_core::CopyType;
+                }
+                impl windows_core::RuntimeType for FocusNavigationDirection {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::from_slice(
+                            b"enum(Microsoft.UI.Xaml.Input.FocusNavigationDirection;i4)",
+                        );
+                }
                 windows_core::imp::define_interface!(
                     IContextRequestedEventArgs,
                     IContextRequestedEventArgs_Vtbl,
@@ -409092,6 +409438,725 @@ pub mod Microsoft {
                         *mut windows::Foundation::Point,
                     )
                         -> windows_core::HRESULT,
+                }
+                windows_core::imp::define_interface!(
+                    IFindNextElementOptions,
+                    IFindNextElementOptions_Vtbl,
+                    0x7f88e76b_7417_5447_aed4_2fabd291bdc6
+                );
+                impl windows_core::RuntimeType for IFindNextElementOptions {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                impl windows_core::RuntimeName for IFindNextElementOptions {
+                    const NAME: &'static str = "Microsoft.UI.Xaml.Input.IFindNextElementOptions";
+                }
+                pub trait IFindNextElementOptions_Impl: windows_core::IUnknownImpl {
+                    fn SearchRoot(&self) -> windows_core::Result<super::DependencyObject>;
+                    fn SetSearchRoot(
+                        &self,
+                        value: windows_core::Ref<'_, super::DependencyObject>,
+                    ) -> windows_core::Result<()>;
+                    fn ExclusionRect(&self) -> windows_core::Result<windows::Foundation::Rect>;
+                    fn SetExclusionRect(
+                        &self,
+                        value: &windows::Foundation::Rect,
+                    ) -> windows_core::Result<()>;
+                    fn HintRect(&self) -> windows_core::Result<windows::Foundation::Rect>;
+                    fn SetHintRect(
+                        &self,
+                        value: &windows::Foundation::Rect,
+                    ) -> windows_core::Result<()>;
+                }
+                impl IFindNextElementOptions_Vtbl {
+                    pub const fn new<
+                        Identity: IFindNextElementOptions_Impl,
+                        const OFFSET: isize,
+                    >() -> Self {
+                        unsafe extern "system" fn SearchRoot<
+                            Identity: IFindNextElementOptions_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFindNextElementOptions_Impl::SearchRoot(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn SetSearchRoot<
+                            Identity: IFindNextElementOptions_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            value: *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IFindNextElementOptions_Impl::SetSearchRoot(
+                                    this,
+                                    core::mem::transmute_copy(&value),
+                                )
+                                .into()
+                            }
+                        }
+                        unsafe extern "system" fn ExclusionRect<
+                            Identity: IFindNextElementOptions_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut windows::Foundation::Rect,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFindNextElementOptions_Impl::ExclusionRect(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn SetExclusionRect<
+                            Identity: IFindNextElementOptions_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            value: windows::Foundation::Rect,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IFindNextElementOptions_Impl::SetExclusionRect(
+                                    this,
+                                    core::mem::transmute(&value),
+                                )
+                                .into()
+                            }
+                        }
+                        unsafe extern "system" fn HintRect<
+                            Identity: IFindNextElementOptions_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut windows::Foundation::Rect,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFindNextElementOptions_Impl::HintRect(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn SetHintRect<
+                            Identity: IFindNextElementOptions_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            value: windows::Foundation::Rect,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IFindNextElementOptions_Impl::SetHintRect(
+                                    this,
+                                    core::mem::transmute(&value),
+                                )
+                                .into()
+                            }
+                        }
+                        Self {
+                            base__: windows_core::IInspectable_Vtbl::new::<
+                                Identity,
+                                IFindNextElementOptions,
+                                OFFSET,
+                            >(),
+                            SearchRoot: SearchRoot::<Identity, OFFSET>,
+                            SetSearchRoot: SetSearchRoot::<Identity, OFFSET>,
+                            ExclusionRect: ExclusionRect::<Identity, OFFSET>,
+                            SetExclusionRect: SetExclusionRect::<Identity, OFFSET>,
+                            HintRect: HintRect::<Identity, OFFSET>,
+                            SetHintRect: SetHintRect::<Identity, OFFSET>,
+                            XYFocusNavigationStrategyOverride: 0,
+                            SetXYFocusNavigationStrategyOverride: 0,
+                        }
+                    }
+                    pub fn matches(iid: &windows_core::GUID) -> bool {
+                        iid == &<IFindNextElementOptions as windows_core::Interface>::IID
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IFindNextElementOptions_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub SearchRoot: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetSearchRoot: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub ExclusionRect: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut windows::Foundation::Rect,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetExclusionRect: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows::Foundation::Rect,
+                    )
+                        -> windows_core::HRESULT,
+                    pub HintRect: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut windows::Foundation::Rect,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetHintRect: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows::Foundation::Rect,
+                    )
+                        -> windows_core::HRESULT,
+                    XYFocusNavigationStrategyOverride: usize,
+                    SetXYFocusNavigationStrategyOverride: usize,
+                }
+                windows_core::imp::define_interface!(
+                    IFocusManager,
+                    IFocusManager_Vtbl,
+                    0x9fd07bc5_d2d4_53fe_a31a_846de8b7a257
+                );
+                impl windows_core::RuntimeType for IFocusManager {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                impl windows_core::RuntimeName for IFocusManager {
+                    const NAME: &'static str = "Microsoft.UI.Xaml.Input.IFocusManager";
+                }
+                pub trait IFocusManager_Impl: windows_core::IUnknownImpl {}
+                impl IFocusManager_Vtbl {
+                    pub const fn new<Identity: IFocusManager_Impl, const OFFSET: isize>() -> Self {
+                        Self {
+                            base__: windows_core::IInspectable_Vtbl::new::<
+                                Identity,
+                                IFocusManager,
+                                OFFSET,
+                            >(),
+                        }
+                    }
+                    pub fn matches(iid: &windows_core::GUID) -> bool {
+                        iid == &<IFocusManager as windows_core::Interface>::IID
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IFocusManager_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                }
+                windows_core::imp::define_interface!(
+                    IFocusManagerStatics,
+                    IFocusManagerStatics_Vtbl,
+                    0xe73dce04_e23a_5fb3_96ab_7df04c51dff2
+                );
+                impl windows_core::RuntimeType for IFocusManagerStatics {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                impl windows_core::RuntimeName for IFocusManagerStatics {
+                    const NAME: &'static str = "Microsoft.UI.Xaml.Input.IFocusManagerStatics";
+                }
+                pub trait IFocusManagerStatics_Impl: windows_core::IUnknownImpl {
+                    fn RemoveGotFocus(&self, token: i64) -> windows_core::Result<()>;
+                    fn RemoveLostFocus(&self, token: i64) -> windows_core::Result<()>;
+                    fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()>;
+                    fn RemoveLosingFocus(&self, token: i64) -> windows_core::Result<()>;
+                    fn TryMoveFocusWithOptions(
+                        &self,
+                        focusNavigationDirection: FocusNavigationDirection,
+                        focusNavigationOptions: windows_core::Ref<'_, FindNextElementOptions>,
+                    ) -> windows_core::Result<bool>;
+                    fn FindNextElement(
+                        &self,
+                        focusNavigationDirection: FocusNavigationDirection,
+                    ) -> windows_core::Result<super::DependencyObject>;
+                    fn FindFirstFocusableElement(
+                        &self,
+                        searchScope: windows_core::Ref<'_, super::DependencyObject>,
+                    ) -> windows_core::Result<super::DependencyObject>;
+                    fn FindLastFocusableElement(
+                        &self,
+                        searchScope: windows_core::Ref<'_, super::DependencyObject>,
+                    ) -> windows_core::Result<super::DependencyObject>;
+                    fn FindNextElementWithOptions(
+                        &self,
+                        focusNavigationDirection: FocusNavigationDirection,
+                        focusNavigationOptions: windows_core::Ref<'_, FindNextElementOptions>,
+                    ) -> windows_core::Result<super::DependencyObject>;
+                    fn FindNextFocusableElement(
+                        &self,
+                        focusNavigationDirection: FocusNavigationDirection,
+                    ) -> windows_core::Result<super::UIElement>;
+                    fn FindNextFocusableElementWithHint(
+                        &self,
+                        focusNavigationDirection: FocusNavigationDirection,
+                        hintRect: &windows::Foundation::Rect,
+                    ) -> windows_core::Result<super::UIElement>;
+                    fn TryMoveFocus(
+                        &self,
+                        focusNavigationDirection: FocusNavigationDirection,
+                    ) -> windows_core::Result<bool>;
+                    fn GetFocusedElement(&self)
+                        -> windows_core::Result<windows_core::IInspectable>;
+                    fn GetFocusedElementWithRoot(
+                        &self,
+                        xamlRoot: windows_core::Ref<'_, super::XamlRoot>,
+                    ) -> windows_core::Result<windows_core::IInspectable>;
+                }
+                impl IFocusManagerStatics_Vtbl {
+                    pub const fn new<Identity: IFocusManagerStatics_Impl, const OFFSET: isize>(
+                    ) -> Self {
+                        unsafe extern "system" fn RemoveGotFocus<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            token: i64,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IFocusManagerStatics_Impl::RemoveGotFocus(this, token).into()
+                            }
+                        }
+                        unsafe extern "system" fn RemoveLostFocus<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            token: i64,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IFocusManagerStatics_Impl::RemoveLostFocus(this, token).into()
+                            }
+                        }
+                        unsafe extern "system" fn RemoveGettingFocus<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            token: i64,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IFocusManagerStatics_Impl::RemoveGettingFocus(this, token).into()
+                            }
+                        }
+                        unsafe extern "system" fn RemoveLosingFocus<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            token: i64,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IFocusManagerStatics_Impl::RemoveLosingFocus(this, token).into()
+                            }
+                        }
+                        unsafe extern "system" fn TryMoveFocusWithOptions<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            focusnavigationdirection: FocusNavigationDirection,
+                            focusnavigationoptions: *mut core::ffi::c_void,
+                            result__: *mut bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::TryMoveFocusWithOptions(
+                                    this,
+                                    focusnavigationdirection,
+                                    core::mem::transmute_copy(&focusnavigationoptions),
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn FindNextElement<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            focusnavigationdirection: FocusNavigationDirection,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::FindNextElement(
+                                    this,
+                                    focusnavigationdirection,
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn FindFirstFocusableElement<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            searchscope: *mut core::ffi::c_void,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::FindFirstFocusableElement(
+                                    this,
+                                    core::mem::transmute_copy(&searchscope),
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn FindLastFocusableElement<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            searchscope: *mut core::ffi::c_void,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::FindLastFocusableElement(
+                                    this,
+                                    core::mem::transmute_copy(&searchscope),
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn FindNextElementWithOptions<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            focusnavigationdirection: FocusNavigationDirection,
+                            focusnavigationoptions: *mut core::ffi::c_void,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::FindNextElementWithOptions(
+                                    this,
+                                    focusnavigationdirection,
+                                    core::mem::transmute_copy(&focusnavigationoptions),
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn FindNextFocusableElement<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            focusnavigationdirection: FocusNavigationDirection,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::FindNextFocusableElement(
+                                    this,
+                                    focusnavigationdirection,
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn FindNextFocusableElementWithHint<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            focusnavigationdirection: FocusNavigationDirection,
+                            hintrect: windows::Foundation::Rect,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::FindNextFocusableElementWithHint(
+                                    this,
+                                    focusnavigationdirection,
+                                    core::mem::transmute(&hintrect),
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn TryMoveFocus<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            focusnavigationdirection: FocusNavigationDirection,
+                            result__: *mut bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::TryMoveFocus(
+                                    this,
+                                    focusnavigationdirection,
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn GetFocusedElement<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::GetFocusedElement(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn GetFocusedElementWithRoot<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            xamlroot: *mut core::ffi::c_void,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::GetFocusedElementWithRoot(
+                                    this,
+                                    core::mem::transmute_copy(&xamlroot),
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        Self {
+                            base__: windows_core::IInspectable_Vtbl::new::<
+                                Identity,
+                                IFocusManagerStatics,
+                                OFFSET,
+                            >(),
+                            GotFocus: 0,
+                            RemoveGotFocus: RemoveGotFocus::<Identity, OFFSET>,
+                            LostFocus: 0,
+                            RemoveLostFocus: RemoveLostFocus::<Identity, OFFSET>,
+                            GettingFocus: 0,
+                            RemoveGettingFocus: RemoveGettingFocus::<Identity, OFFSET>,
+                            LosingFocus: 0,
+                            RemoveLosingFocus: RemoveLosingFocus::<Identity, OFFSET>,
+                            TryFocusAsync: 0,
+                            TryMoveFocusAsync: 0,
+                            TryMoveFocusWithOptionsAsync: 0,
+                            TryMoveFocusWithOptions: TryMoveFocusWithOptions::<Identity, OFFSET>,
+                            FindNextElement: FindNextElement::<Identity, OFFSET>,
+                            FindFirstFocusableElement: FindFirstFocusableElement::<Identity, OFFSET>,
+                            FindLastFocusableElement: FindLastFocusableElement::<Identity, OFFSET>,
+                            FindNextElementWithOptions: FindNextElementWithOptions::<
+                                Identity,
+                                OFFSET,
+                            >,
+                            FindNextFocusableElement: FindNextFocusableElement::<Identity, OFFSET>,
+                            FindNextFocusableElementWithHint: FindNextFocusableElementWithHint::<
+                                Identity,
+                                OFFSET,
+                            >,
+                            TryMoveFocus: TryMoveFocus::<Identity, OFFSET>,
+                            GetFocusedElement: GetFocusedElement::<Identity, OFFSET>,
+                            GetFocusedElementWithRoot: GetFocusedElementWithRoot::<Identity, OFFSET>,
+                        }
+                    }
+                    pub fn matches(iid: &windows_core::GUID) -> bool {
+                        iid == &<IFocusManagerStatics as windows_core::Interface>::IID
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IFocusManagerStatics_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    GotFocus: usize,
+                    pub RemoveGotFocus: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        i64,
+                    )
+                        -> windows_core::HRESULT,
+                    LostFocus: usize,
+                    pub RemoveLostFocus: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        i64,
+                    )
+                        -> windows_core::HRESULT,
+                    GettingFocus: usize,
+                    pub RemoveGettingFocus: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        i64,
+                    )
+                        -> windows_core::HRESULT,
+                    LosingFocus: usize,
+                    pub RemoveLosingFocus: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        i64,
+                    )
+                        -> windows_core::HRESULT,
+                    TryFocusAsync: usize,
+                    TryMoveFocusAsync: usize,
+                    TryMoveFocusWithOptionsAsync: usize,
+                    pub TryMoveFocusWithOptions: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        FocusNavigationDirection,
+                        *mut core::ffi::c_void,
+                        *mut bool,
+                    )
+                        -> windows_core::HRESULT,
+                    pub FindNextElement: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        FocusNavigationDirection,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub FindFirstFocusableElement:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                    pub FindLastFocusableElement:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                    pub FindNextElementWithOptions:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            FocusNavigationDirection,
+                            *mut core::ffi::c_void,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                    pub FindNextFocusableElement:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            FocusNavigationDirection,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                    pub FindNextFocusableElementWithHint:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            FocusNavigationDirection,
+                            windows::Foundation::Rect,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                    pub TryMoveFocus: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        FocusNavigationDirection,
+                        *mut bool,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetFocusedElement: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetFocusedElementWithRoot:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
                 }
                 windows_core::imp::define_interface!(
                     IKeyRoutedEventArgs,
