@@ -1,0 +1,21 @@
+[package]
+name = "extras"
+description = "Tags and badges in a list of issues, with naui-extras"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "extras"
+
+# Web でもブラウザから読み込めるよう、ライブラリとしても作る (web/build.sh)。
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "extras"
+path = "src/main.rs"
+
+[dependencies]
+naui.workspace = true
+naui-extras.workspace = true

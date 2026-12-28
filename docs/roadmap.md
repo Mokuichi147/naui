@@ -106,7 +106,7 @@ the drawing is done by separate crates.
   | Crate | Role | Needs from naui |
   | --- | --- | --- |
   | `naui-charts` | Line, bar and scatter charts (released in v0.19.0) | Nothing new (draws on `Canvas`) |
-  | An extension widget crate | Tags, badges and other widgets no platform has | Nothing new (`NativeHost` and `AsWidget`) |
+  | `naui-extras` | Tags and badges (v0.22.0); other widgets no platform has can follow | Nothing new (`NativeHost` and `AsWidget`) |
   | `naui-wgpu` | Fast 2D and 3D drawing with wgpu (v0.21.0) | Nothing new (`NativeHost`) |
   | A scene crate | 3D models, cameras, lights | Nothing beyond `naui-wgpu` |
   | Game crates | ECS, physics, audio, game loop | Nothing beyond `naui-wgpu` |
@@ -121,8 +121,8 @@ order:
 
 1. **`naui-wgpu`** (v0.21.0), connecting a GPU surface through `NativeHost` and
    checking basic 2D and 3D drawing and resizing. Done for v0.21.0.
-2. **The extension widget crate** (v0.22.0), building its widgets from native
-   pieces through `NativeHost`.
+2. **The extension widget crate, `naui-extras`** (v0.22.0), building its widgets
+   from native pieces through `NativeHost`. Done for v0.22.0 with tags and badges.
 
 `naui-charts`, released in v0.19.0, draws on `Canvas`, so it does not wait for
 these; its tooltips and zooming (v0.21.0) are built on what `Canvas` already has,
@@ -338,7 +338,7 @@ platform has.
       of each container's children. On macOS, Tab did not reach widgets added after their window
       was shown; its windows, sheets and popovers now keep their key view loop up to
       date.
-- [ ] *(drawing)* **An extension crate for widgets no platform has.** Tags,
+- [x] *(drawing)* **An extension crate for widgets no platform has.** Tags,
       badges, avatars and the like are common in current UIs but are not
       controls of any of the four toolkits, so naui itself does not carry
       them. A separate crate offers them on top of naui. It builds each from
@@ -355,6 +355,18 @@ platform has.
       come first (tags and badges are the candidates), and how the crate
       depends on the native crates: on Windows it needs naui's own WinUI
       projection (`naui-winui3`), so its versions move with naui's.
+      Done as `naui-extras`, with `Tag` (text on a tint) and `Badge` (a count or a
+      dot on a solid color) in five tones. These two came first because no platform
+      offers them for use anywhere in a window except WinUI's `InfoBadge`, which
+      shows only a number or an icon and is not in naui's projection; an avatar does
+      have a control on two (`AdwAvatar`, `PersonPicture`), so it is looked at on
+      its own. The crate depends on `naui` and, per platform, on the same native
+      crates as naui's backend, as `naui-wgpu` does; on Windows that is
+      `naui-winui3`, so it is released with naui at the same version. The colored
+      part sits inside a transparent one that takes the room, since the host
+      stretches what it holds. `Canvas` was not needed on any platform. Tags that
+      are clicked or removed, and badges on the corner of another widget (naui has
+      no container that overlays), are left out.
 
 ## v0.23.0
 
@@ -493,7 +505,7 @@ Things that do not fit naui's approach.
 - **Widgets no platform has, in naui itself** (tags, badges, avatars, skeleton
   placeholders, ratings). naui composes a widget only where most platforms
   have the control and one lacks it (as `Toast` on the Web). The others are
-  left to an extension crate (see v0.22.0).
+  left to `naui-extras`, which has tags and badges (see v0.22.0).
 - **Window chrome that only some platforms have:** always on top, transparent
   or blurred backgrounds, custom title bars, native window tabs, the
   document-edited mark. Each exists on one or two platforms, and an app that

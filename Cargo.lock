@@ -353,6 +353,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
+name = "extras"
+version = "0.21.0"
+dependencies = [
+ "naui",
+ "naui-extras",
+]
+
+[[package]]
 name = "fancy-regex"
 version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1191,6 +1199,26 @@ dependencies = [
 [[package]]
 name = "naui-core"
 version = "0.21.0"
+
+[[package]]
+name = "naui-extras"
+version = "0.21.0"
+dependencies = [
+ "gtk4",
+ "naui",
+ "naui-winui3",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "objc2-ui-kit",
+ "wasm-bindgen",
+ "wasm-bindgen-test",
+ "web-sys",
+ "windows-core",
+]
 
 [[package]]
 name = "naui-gtk"
