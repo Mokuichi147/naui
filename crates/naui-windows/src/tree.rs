@@ -536,6 +536,13 @@ impl Tree {
             .map(|(path, _)| path.clone())
             .collect();
         for path in filled {
+            // 閉じた枝の行の `Unloaded` は、遅れて届くことがある。もう画面に無い行は
+            // 組み直さずに、ここで手放す。
+            let gone = |slot: XamlGrid| !slot.IsLoaded().unwrap_or(false);
+            if !self.is_path_shown(&path) && self.slot_of(&path).is_some_and(gone) {
+                self.empty_slot(&path);
+                continue;
+            }
             self.fill_slot(&path);
             // 組み立てる関数の中で差し替えられたら、残りはもう古い。
             if self.0.rows.generation() != generation {

@@ -20,7 +20,8 @@
 //! back), so the `ListView` holds only the visible rows. Selected items inside a
 //! collapsed branch are kept by naui and written back when they come back, following
 //! the same rule as rows outside the window of a long `List`
-//! ([`keeps_hidden_selection`]).
+//! ([`keeps_hidden_selection`]). A selected row comes back in a new `ListViewItem`
+//! (`Tree::renew_selected_rows`).
 //!
 //! With many items, a row's content is there only while it is on screen, as in the
 //! `TreeView` ([`super`]). The `ListViewItem` itself stays, because the `ListView` keeps
@@ -39,12 +40,15 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
 };
 use naui_winui3::Microsoft::UI::Xaml::Input::KeyEventHandler;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
+use naui_winui3::Microsoft::UI::Xaml::Media::VisualTreeHelper;
 use naui_winui3::Microsoft::UI::Xaml::{
     FlowDirection, FocusState, FrameworkElement, HorizontalAlignment, RoutedEventHandler,
     Thickness, UIElement,
 };
+use windows::Foundation::Point;
 use windows::System::VirtualKey;
-use windows_core::{IInspectable, Interface, HSTRING};
+use windows_collections::IVector;
+use windows_core::{IInspectable, IUnknown, Interface, HSTRING};
 
 use super::Tree;
 use crate::layout::ListScrollTarget;
@@ -62,6 +66,11 @@ const INDENT: f64 = 16.0;
 const GLYPH_COLLAPSED: &str = "\u{E76C}";
 /// The chevron of an expanded branch (`TreeViewItem`'s `ExpandedGlyph`).
 const GLYPH_EXPANDED: &str = "\u{E70D}";
+
+/// How many rows may be added to or taken from the `ListView`'s selection one by one.
+/// Each takes longer the more rows are selected (about 3 ms with 10,000), so beyond this
+/// the selection is written at once where that is less work.
+const ONE_BY_ONE: usize = 100;
 
 /// The `ListView`. Rows are added and removed as branches are expanded and collapsed,
 /// so the item transitions are cleared (otherwise every row slides in on expanding).
@@ -130,6 +139,135 @@ pub(super) struct MultiView {
     wheel: Option<Rc<ListScrollTarget>>,
     /// The destination of a scroll requested before the `ListView` was loaded.
     pending_scroll: Option<Vec<usize>>,
+}
+
+impl MultiView {
+    /// The rows the `ListView` has selected, from the top: the path of each and its place
+    /// in `SelectedItems`.
+    ///
+    /// `ListViewItem.IsSelected` agrees with the `ListView` only while the row is laid
+    /// out: Ctrl + A, a Shift range and End also select rows that have not been, whose
+    /// `IsSelected` stays `false`, and writing `IsSelected` on such a row does not reach
+    /// the `ListView`.
+    fn native_selection(&self) -> Vec<(Vec<usize>, u32)> {
+        let Ok(items) = self.list_view.SelectedItems() else {
+            return Vec::new();
+        };
+        let count = items.Size().unwrap_or(0);
+        if count == 0 {
+            return Vec::new();
+        }
+        // COM では、同じ物かどうかは `IUnknown` のポインターで決まる。
+        let identity = |row: windows_core::Result<IUnknown>| row.ok().map(|row| row.as_raw());
+        let paths: HashMap<_, &Vec<usize>> = self
+            .shown
+            .paths()
+            .iter()
+            .filter_map(|path| Some((identity(self.rows.get(path)?.cast())?, path)))
+            .collect();
+        let mut picked: Vec<(Vec<usize>, u32)> = (0..count)
+            .filter_map(|at| {
+                let row = identity(items.GetAt(at).and_then(|item| item.cast()))?;
+                Some((paths.get(&row)?.to_vec(), at))
+            })
+            .collect();
+        picked.sort_unstable();
+        picked
+    }
+
+    /// A row in view, preferably one that `wanted` accepts. `None` before the rows are
+    /// laid out.
+    fn row_in_view(&self, wanted: impl Fn(&[usize]) -> bool) -> Option<&Vec<usize>> {
+        let list = self.list_view.cast::<UIElement>().ok()?;
+        let height = self.list_view.ActualHeight().ok()?;
+        // `IsLoaded` は見ない。`ListView` の `Loaded` の時点では、並んだ行でもまだ立って
+        // いない。
+        let in_view = |row: &ListViewItem| {
+            let tall = row.ActualHeight().unwrap_or(0.0);
+            if tall <= 0.0 {
+                return false;
+            }
+            // 使い回しを待つ行は、画面の外に置かれている。
+            let top = row
+                .TransformToVisual(&list)
+                .and_then(|to| to.TransformPoint(Point { X: 0.0, Y: 0.0 }))
+                .map_or(-1.0, |point| f64::from(point.Y));
+            top >= 0.0 && top + tall <= height
+        };
+        let mut found = None;
+        for path in self.shown.paths() {
+            if !self.rows.get(path).is_some_and(in_view) {
+                continue;
+            }
+            if wanted(path) {
+                return Some(path);
+            }
+            found = found.or(Some(path));
+        }
+        found
+    }
+
+    /// Makes the `ListView`'s own selection the rows of `selected` it holds.
+    fn write_native_selection(
+        &self,
+        selected: &[Vec<usize>],
+        is_selected: impl Fn(&[usize]) -> bool,
+    ) -> windows_core::Result<()> {
+        let items = self.list_view.SelectedItems()?;
+        let (mut kept, extra): (Vec<_>, Vec<_>) = self
+            .native_selection()
+            .into_iter()
+            .partition(|(path, _)| is_selected(path));
+        // 1 つずつ外すと、そのつど残りの並びを詰めることになる。外すほうが多ければ、
+        // 空にしてから足し直す。
+        if extra.len() > kept.len() {
+            items.Clear()?;
+            kept.clear();
+        } else {
+            deselect(&items, &extra)?;
+        }
+        // 作れなかった行は `ListView` に無い。
+        let missing: Vec<&Vec<usize>> = selected
+            .iter()
+            .filter(|path| self.shown.index_of(path).is_some() && self.rows.contains_key(*path))
+            .filter(|path| kept.binary_search_by(|(other, _)| other.cmp(path)).is_err())
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let append = |path: &Vec<usize>| -> windows_core::Result<IInspectable> {
+            let element = self.rows[path].cast::<IInspectable>()?;
+            items.Append(&element)?;
+            Ok(element)
+        };
+        // `ListView` は、何も選ばれていないところへ 1 つ目を足すと、その行まで画面を
+        // 送る。見えている行を先に足しておけば動かない。
+        let first = match items.Size()? {
+            0 => self.row_in_view(&is_selected),
+            _ => None,
+        };
+        let added = first.map(append).transpose()?;
+        let wanted = kept.len() + missing.len();
+        if missing.len() > ONE_BY_ONE && is_most(wanted, self.shown.paths().len()) {
+            // ほとんどの行を選ぶなら、全部を選んでから余りを外すほうがずっと早い。
+            self.list_view.SelectAll()?;
+            let mut extra = self.native_selection();
+            extra.retain(|(path, _)| !is_selected(path));
+            return deselect(&items, &extra);
+        }
+        for path in missing {
+            if Some(path) != first {
+                append(path)?;
+            }
+        }
+        if let (Some(path), Some(element)) = (first, added) {
+            let mut at = 0;
+            if !is_selected(path) && items.IndexOf(&element, &mut at)? {
+                items.RemoveAt(at)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Tree {
@@ -232,7 +370,11 @@ impl Tree {
             multi.pending_scroll.take()
         };
         // 載る前に行へ書いた `IsSelected` は、載るときに `ListView` に消される
-        // (`List` と同じ)。覚えている選択を書き直す。
+        // (`List` と同じ)。覚えている選択を書き直す。見えている行が分かるように、先に
+        // 並べておく。
+        if let Some(list_view) = self.multi_list_view() {
+            let _ = list_view.UpdateLayout();
+        }
         self.multi_write_selection();
         if let Some(path) = pending {
             self.multi_scroll_to(&path);
@@ -298,16 +440,27 @@ impl Tree {
         selectable: bool,
         siblings: usize,
     ) -> Result<ListViewItem> {
+        let native = self.new_multi_item(path, selectable, siblings)?;
+        let content = self.row_content(path, item, selectable)?;
+        native
+            .SetContent(&content)
+            .map_err(|e| to_error("set the tree row content", e))?;
+        Ok(native)
+    }
+
+    /// Creates the `ListViewItem` of one row, without its content.
+    fn new_multi_item(
+        &self,
+        path: &[usize],
+        selectable: bool,
+        siblings: usize,
+    ) -> Result<ListViewItem> {
         let native = new_row_item()?;
         let _ = native.SetHorizontalContentAlignment(HorizontalAlignment::Stretch);
         // 行の余白は `List` と同じ。選べない行は余白を行の中身へ移し、字下げも含めて
         // 行の全体で押下を受け止める (`List` の選べない行と同じ形)。字下げは内側の
         // 余白で付けるので、どちらでも中身の左が段の分だけ下がる。
         let _ = native.SetPadding(item_padding(selectable));
-        let content = self.row_content(path, item, selectable)?;
-        native
-            .SetContent(&content)
-            .map_err(|e| to_error("set the tree row content", e))?;
 
         // 支援技術には、木の中の深さと兄弟の中の位置を伝える。
         let _ = AutomationProperties::SetLevel(&native, path.len() as i32);
@@ -501,6 +654,84 @@ impl Tree {
         item.Focus(FocusState::Keyboard).unwrap_or(false)
     }
 
+    /// Gives the selected rows about to come back to the `ListView` a new `ListViewItem`
+    /// with the same content.
+    ///
+    /// A `ListViewItem` taken out of its `ListView` while selected loses its selection
+    /// indicator (the bar at its left). Put back still selected, WinUI does not make the
+    /// indicator again, since the selected state has not changed, and the next time the
+    /// pointer comes onto the row it writes the indicator's color without checking that
+    /// it is there: the app crashes (Windows App SDK 2.7.2, `Microsoft.UI.Xaml.dll`
+    /// 3.3.0.0). A row that has not been on screen yet has no such state and stays.
+    fn renew_selected_rows(&self, wanted: &VisibleItems) {
+        let stale: Vec<(Vec<usize>, ListViewItem)> = {
+            let multi = self.0.multi.borrow();
+            let Some(multi) = multi.as_ref() else {
+                return;
+            };
+            let selected = self.0.selected.borrow();
+            selected
+                .iter()
+                .filter(|path| {
+                    wanted.index_of(path).is_some() && multi.shown.index_of(path).is_none()
+                })
+                .filter_map(|path| Some((path.clone(), multi.rows.get(path)?.clone())))
+                // 画面に出たことがあれば、テンプレートから作った子を持っている。
+                .filter(|(_, row)| VisualTreeHelper::GetChildrenCount(row).unwrap_or(0) > 0)
+                .collect()
+        };
+        let items = self.items();
+        for (path, old) in stale {
+            let siblings = match TreeItem::at(&items, &path[..path.len() - 1]) {
+                Some(parent) => parent.children.len(),
+                None => items.len(),
+            };
+            let selectable = TreeItem::selectable(&items, &path);
+            let renewed = self
+                .new_multi_item(&path, selectable, siblings)
+                .and_then(|row| {
+                    // 要素は親を 1 つしか持てないので、前の行から外してから渡す。
+                    old.Content()
+                        .and_then(|content| {
+                            old.SetContent(None::<&IInspectable>)?;
+                            row.SetContent(&content)
+                        })
+                        .map_err(|e| to_error("move the tree row content", e))?;
+                    Ok(row)
+                });
+            match renewed {
+                Ok(row) => {
+                    if let Some(multi) = self.0.multi.borrow_mut().as_mut() {
+                        multi.rows.insert(path, row);
+                    }
+                }
+                Err(error) => eprintln!("naui-windows: failed to renew a tree row: {error}"),
+            }
+        }
+    }
+
+    /// Where the keyboard focus goes if it is on a row about to be taken out: the nearest
+    /// ancestor that stays, that is, the branch being collapsed. Left alone, the `ListView`
+    /// gives it to the row that moves up into the same place, the one after the branch.
+    fn focus_after_hiding(&self, wanted: &VisibleItems) -> Option<(ListViewItem, FocusState)> {
+        let multi = self.0.multi.borrow();
+        let multi = multi.as_ref()?;
+        let hidden = multi.shown.paths().iter();
+        hidden
+            .filter(|path| wanted.index_of(path).is_none())
+            .find_map(|path| {
+                let state = multi.rows.get(path)?.FocusState().ok()?;
+                (state != FocusState::Unfocused).then_some((path, state))
+            })
+            .and_then(|(path, state)| {
+                let branch = (1..path.len())
+                    .rev()
+                    .map(|depth| &path[..depth])
+                    .find(|ancestor| wanted.index_of(ancestor).is_some())?;
+                Some((multi.rows.get(branch)?.clone(), state))
+            })
+    }
+
     /// Makes the `ListView` hold exactly the visible rows, adding and removing only
     /// those that changed (so the scroll position stays), updates the chevrons and
     /// writes the selection back.
@@ -517,6 +748,8 @@ impl Tree {
             // 作れなかった行は抜かして、残りを出す。
             Err(error) => eprintln!("naui-windows: failed to build a tree row: {error}"),
         }
+        self.renew_selected_rows(&wanted);
+        let focus = self.focus_after_hiding(&wanted);
         {
             let multi = self.0.multi.borrow();
             let Some(multi) = multi.as_ref() else {
@@ -527,6 +760,28 @@ impl Tree {
             };
             let selected = self.0.selected.borrow();
             let previous = self.0.silent.replace(true);
+            // 選んだ行の出し入れは、`ListView` の選択への足し引きにもなる。多ければ、選択を
+            // 空にして行だけを動かし、最後の `multi_write_selection` でまとめて選び直す。
+            let (moving, staying) =
+                selected.iter().fold((0, 0), |(moving, staying), path| {
+                    match (
+                        multi.shown.index_of(path).is_some(),
+                        wanted.index_of(path).is_some(),
+                    ) {
+                        (true, true) => (moving, staying + 1),
+                        (false, true) => (moving + 1, staying + 1),
+                        (true, false) => (moving + 1, staying),
+                        (false, false) => (moving, staying),
+                    }
+                });
+            let rewrites = moving > ONE_BY_ONE
+                && (moving > staying || is_most(staying, wanted.paths().len()))
+                && multi.list_view.IsLoaded().unwrap_or(false)
+                && multi
+                    .list_view
+                    .SelectedItems()
+                    .and_then(|picked| picked.Clear())
+                    .is_ok();
             // どちらも深さ優先の順 (パスの辞書順) なので、並べて突き合わせる。
             let (mut old, mut new, mut at) = (0, 0, 0u32);
             let (shown, wanted) = (multi.shown.paths(), wanted.paths());
@@ -552,7 +807,8 @@ impl Tree {
                         // `ListView` は入れた行の `IsSelected` を自分の選択として拾い、
                         // あとから書いた分は行を組むときに消してしまう。抜いたときの
                         // `IsSelected` が残っていると、外した選択が戻ってくる。
-                        let _ = row.SetIsSelected(selected.binary_search(b).is_ok());
+                        let picked = !rewrites && selected.binary_search(b).is_ok();
+                        let _ = row.SetIsSelected(picked);
                         if let Ok(element) = row.cast::<IInspectable>() {
                             let _ = items.InsertAt(at, &element);
                         }
@@ -574,22 +830,40 @@ impl Tree {
         if let Some(multi) = self.0.multi.borrow_mut().as_mut() {
             multi.shown = wanted;
         }
+        // `ListView` は行を抜いたときに自分でフォーカスを移すので、そのあとに移す。
+        if let Some((row, state)) = focus {
+            let _ = row.Focus(state);
+        }
         self.multi_write_selection();
     }
 
-    /// Writes the remembered selection into the rows in the `ListView` (no
-    /// notification). Hidden items have no row there; they are written when they come
-    /// back.
+    /// Writes the remembered selection into the `ListView` (no notification). Hidden
+    /// items have no row there; they are written when they come back.
+    ///
+    /// It goes through `SelectedItems` for the reason given in
+    /// [`MultiView::native_selection`], and touches only what differs. The view does not
+    /// move.
     pub(super) fn multi_write_selection(&self) {
         let multi = self.0.multi.borrow();
         let Some(multi) = multi.as_ref() else {
             return;
         };
         let selected = self.0.selected.borrow();
+        let is_selected = |path: &[usize]| {
+            selected
+                .binary_search_by(|other| other.as_slice().cmp(path))
+                .is_ok()
+        };
         let previous = self.0.silent.replace(true);
-        for path in multi.shown.paths() {
-            if let Some(row) = multi.rows.get(path) {
-                let _ = row.SetIsSelected(selected.binary_search(path).is_ok());
+        if multi.list_view.IsLoaded().unwrap_or(false) {
+            let _ = multi.write_native_selection(&selected, is_selected);
+        } else {
+            // 載る前の `ListView` の選択は、載るときに消える。行にだけ書いておき、
+            // `Loaded` で書き直す。
+            for path in multi.shown.paths() {
+                if let Some(row) = multi.rows.get(path) {
+                    let _ = row.SetIsSelected(is_selected(path));
+                }
             }
         }
         self.0.silent.set(previous);
@@ -602,16 +876,8 @@ impl Tree {
             let Some(multi) = multi.as_ref() else {
                 return;
             };
-            multi
-                .shown
-                .paths()
-                .iter()
-                .filter(|path| {
-                    let row = multi.rows.get(*path);
-                    row.is_some_and(|row| row.IsSelected().unwrap_or(false))
-                })
-                .cloned()
-                .collect()
+            let picked = multi.native_selection();
+            picked.into_iter().map(|(path, _)| path).collect()
         };
         let before = self.0.selected.borrow().clone();
         let (shown, hidden): (Vec<_>, Vec<_>) = before
@@ -675,6 +941,23 @@ impl Tree {
     pub(super) fn native_multi_list_view(&self) -> Option<ListView> {
         self.multi_list_view()
     }
+}
+
+/// Whether selecting every row and taking the rest out is the shorter way to select
+/// `wanted` rows of `rows`.
+fn is_most(wanted: usize, rows: usize) -> bool {
+    wanted > rows / 2
+}
+
+/// Takes rows out of the `ListView`'s selection by their places in it.
+fn deselect(items: &IVector<IInspectable>, rows: &[(Vec<usize>, u32)]) -> windows_core::Result<()> {
+    let mut places: Vec<u32> = rows.iter().map(|(_, at)| *at).collect();
+    places.sort_unstable();
+    // 後ろから外せば、残りの番号はずれない。
+    for at in places.into_iter().rev() {
+        items.RemoveAt(at)?;
+    }
+    Ok(())
 }
 
 /// Shows on a chevron whether its branch is expanded.
