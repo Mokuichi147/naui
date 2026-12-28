@@ -745,6 +745,10 @@ fn main() {
             request_focus_reaches_the_editor,
         ),
         (
+            "表示したあとに足した欄にも Tab が届き、focus_next も同じ順に巡る",
+            tab_reaches_fields_added_while_shown,
+        ),
+        (
             "フォーカスの出入りが持ち主の変わったときだけ通知される",
             focus_change_follows_the_first_responder,
         ),
@@ -7943,6 +7947,70 @@ fn request_focus_reaches_the_editor(ui: &Ui) -> Result<()> {
 
     input.set_visible(false);
     assert!(!input.request_focus(), "隠れていると移せない");
+    window.close();
+    Ok(())
+}
+
+fn tab_reaches_fields_added_while_shown(ui: &Ui) -> Result<()> {
+    let window = ui.window("Tab", 320.0, 240.0)?;
+    let root = ui.stack(Orientation::Vertical)?;
+    let first = ui.text_input("")?;
+    let area = ui.text_area("")?;
+    area.set_sizing(Sizing::fixed(200.0, 60.0));
+    root.append(&first);
+    root.append(&area);
+    window.set_child(&root);
+    window.show();
+    let native = window.native_window();
+    let field = |input: &naui_macos::TextInput| {
+        input
+            .native_view()
+            .downcast::<NSTextField>()
+            .expect("NSTextField")
+    };
+    let editing = |input: &naui_macos::TextInput| field(input).currentEditor().is_some();
+
+    let added = ui.text_input("")?;
+    root.insert(1, &added);
+    native.layoutIfNeeded();
+
+    // Tab キーは、編集中のフィールドエディタへ `insertTab:` として届く。
+    assert!(first.request_focus());
+    let editor = field(&first).currentEditor().expect("編集中");
+    let _: () = unsafe { msg_send![&editor, insertTab: None::<&AnyObject>] };
+    assert!(editing(&added), "Tab が足した欄へ届く");
+
+    assert!(first.request_focus());
+    assert!(window.focus_next());
+    assert!(editing(&added), "focus_next も同じ欄へ移る");
+    assert!(window.focus_next());
+    let responder = native.firstResponder().expect("first responder");
+    assert!(
+        responder
+            .downcast::<NSTextView>()
+            .is_ok_and(|text| !text.isFieldEditor()),
+        "複数行入力へ移る"
+    );
+    assert!(window.focus_next(), "最後の次は最初");
+    assert!(editing(&first));
+
+    // 本物の Enter は `doCommandBySelector:` を通って届く。その `on_submit` の中から移っても、
+    // 元の欄へ戻されず、移った先の欄まで確定しない。
+    let submitted = Rc::new(Cell::new(0));
+    for input in [&first, &added] {
+        input.on_submit({
+            let window = window.downgrade();
+            let submitted = submitted.clone();
+            move |_| {
+                submitted.set(submitted.get() + 1);
+                window.upgrade().expect("window").focus_next();
+            }
+        });
+    }
+    let editor = field(&first).currentEditor().expect("編集中");
+    let _: () = unsafe { msg_send![&editor, doCommandBySelector: sel!(insertNewline:)] };
+    assert!(editing(&added), "Enter で次の欄へ移る");
+    assert_eq!(submitted.get(), 1, "確定するのは 1 つだけ");
     window.close();
     Ok(())
 }

@@ -22,8 +22,10 @@ use std::rc::Rc;
 use naui_core::{FocusHandler, FocusOwner};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
-use objc2::{define_class, ffi, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSBackingStoreType, NSResponder, NSView, NSWindow, NSWindowStyleMask};
+use objc2::{define_class, ffi, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
+use objc2_app_kit::{
+    NSBackingStoreType, NSControl, NSResponder, NSTextView, NSView, NSWindow, NSWindowStyleMask,
+};
 use objc2_foundation::{NSObject, NSRect};
 
 /// The associated object's key. Its contents are unused; only its address is.
@@ -174,7 +176,104 @@ pub(crate) fn new_window(
             defer: false,
         ]
     };
+    follow_added_views(&this);
     Retained::into_super(this)
+}
+
+/// Has the Tab order follow the views in `window` as they are added and removed.
+///
+/// A window made in code builds its key view loop once, when it is first shown: a
+/// field added later would never be reached with Tab. With this, AppKit builds the
+/// loop again (by position) the next time it is needed after the views changed.
+pub(crate) fn follow_added_views(window: &NSWindow) {
+    window.setAutorecalculatesKeyViewLoop(true);
+}
+
+/// Moves the focus to the next or previous key view, the way Tab and Shift + Tab do.
+/// `true` if it moved.
+pub(crate) fn move_focus(window: &NSWindow, forward: bool) -> bool {
+    let window = window_with_focus(window);
+    if !window.isVisible() {
+        return false;
+    }
+    let before = focused_view(&window);
+    // `selectNextKeyView:` は first responder の次へ動く。編集中の first responder は
+    // 輪に入っていないフィールドエディタなので、いつも先頭へ戻ってしまう。欄を起点に
+    // する (Tab で編集を終えた `NSTextField` と同じ)。
+    if let Some(view) = &before {
+        if forward {
+            window.selectKeyViewFollowingView(view);
+        } else {
+            window.selectKeyViewPrecedingView(view);
+        }
+    }
+    // 輪に入っていないビューからは動かないので、フォーカスが無いときと同じに扱う。
+    // 輪は上の呼び出しが作り直すので、それより前に見ると入っていないように見える。
+    if before
+        .as_ref()
+        .is_none_or(|view| unsafe { view.nextValidKeyView() }.is_none())
+    {
+        if forward {
+            window.selectNextKeyView(None);
+        } else {
+            window.selectPreviousKeyView(None);
+        }
+    }
+    match (before, focused_view(&window)) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(before), Some(after)) => !std::ptr::eq(&*before, &*after),
+    }
+}
+
+/// The window the user is working in when `window` is the app's: the sheet on it, or
+/// the popover opened from it that has the keyboard. Both are windows of their own.
+fn window_with_focus(window: &NSWindow) -> Retained<NSWindow> {
+    let mut current = window.retain();
+    while let Some(inner) = current
+        .attachedSheet()
+        .or_else(|| focused_child_window(&current))
+    {
+        current = inner;
+    }
+    current
+}
+
+/// The child window of `window` (a popover) that has the keyboard.
+///
+/// While the app is in the background no window is the key one. It is then the one
+/// with a focused view: the one that gets the keyboard back with the app.
+fn focused_child_window(window: &NSWindow) -> Option<Retained<NSWindow>> {
+    let children = window.childWindows()?;
+    if let Some(key) = children.iter().find(|child| child.isKeyWindow()) {
+        return Some(key);
+    }
+    if window.isKeyWindow() {
+        return None;
+    }
+    children
+        .iter()
+        .find(|child| child.canBecomeKeyWindow() && focused_view(child).is_some())
+}
+
+/// The view with the focus. For a field being edited it is the field, not the field
+/// editor inside it.
+fn focused_view(window: &NSWindow) -> Option<Retained<NSView>> {
+    let view = window.firstResponder()?.downcast::<NSView>().ok()?;
+    let editor = view
+        .downcast_ref::<NSTextView>()
+        .is_some_and(|text| text.isFieldEditor());
+    if !editor {
+        return Some(view);
+    }
+    let mut parent = unsafe { view.superview() };
+    while let Some(current) = parent {
+        if current.downcast_ref::<NSControl>().is_some() {
+            return Some(current);
+        }
+        parent = unsafe { current.superview() };
+    }
+    Some(view)
 }
 
 /// Adds `on_focus_change` to text-input widgets.

@@ -741,6 +741,25 @@ impl Window {
         }
     }
 
+    /// Moves the focus to the next control in the Tab order, the way Tab does.
+    /// `true` if it moved to another control.
+    ///
+    /// Uses `FocusManager.TryMoveFocus`.
+    pub fn focus_next(&self) -> bool {
+        self.move_focus(true)
+    }
+
+    fn move_focus(&self, forward: bool) -> bool {
+        let root = self.0.theme_root.borrow().clone();
+        self.is_visible() && root.is_some_and(|root| crate::interaction::move_focus(&root, forward))
+    }
+
+    /// Moves the focus to the previous control in the Tab order, the way Shift + Tab
+    /// does. `true` if it moved to another control.
+    pub fn focus_previous(&self) -> bool {
+        self.move_focus(false)
+    }
+
     pub fn set_title(&self, title: &str) {
         let _ = self.0.native.SetTitle(&HSTRING::from(title));
         if let Some(label) = self.0.title_label.borrow().as_ref() {

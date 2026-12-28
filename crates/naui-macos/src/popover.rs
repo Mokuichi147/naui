@@ -169,6 +169,10 @@ impl Popover {
         self.0
             .native
             .showRelativeToRect_ofView_preferredEdge(NSRect::ZERO, view, edge);
+        // ウィンドウは `NSPopover` が出すときに作る。
+        if let Some(window) = self.0.content.container().window() {
+            crate::focus::follow_added_views(&window);
+        }
     }
 
     /// Closes it. `on_close` is not called. Does nothing if it is not open.

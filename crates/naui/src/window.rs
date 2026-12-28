@@ -316,6 +316,31 @@ impl Window {
         self.0.send_key(event)
     }
 
+    /// Moves the focus to the next control in the Tab order, as Tab does. Returns `true`
+    /// if it moved to another control.
+    ///
+    /// It starts from the control that has the focus, or from the first one if none
+    /// has, and goes from the last one back to the first. While a
+    /// [`Sheet`](crate::Sheet) or a [`Popover`](crate::Popover) opened from this window
+    /// has the focus, it moves inside it. `false` when there is nowhere else to go, and
+    /// before the window is shown (on the Web it is on the page from the start).
+    ///
+    /// The Tab order is the platform's: it follows the order of the children in each
+    /// container or their position on screen, so add them in the order Tab should visit them. See
+    /// [Moving to the next field](crate::guide#moving-to-the-next-field).
+    #[inline]
+    pub fn focus_next(&self) -> bool {
+        self.0.focus_next()
+    }
+
+    /// Moves the focus to the previous control in the Tab order, as Shift + Tab does:
+    /// [`focus_next`](Self::focus_next) in the other direction. Without a focus it
+    /// starts from the last control.
+    #[inline]
+    pub fn focus_previous(&self) -> bool {
+        self.0.focus_previous()
+    }
+
     #[inline]
     pub fn set_title(&self, title: &str) {
         self.0.set_title(title)

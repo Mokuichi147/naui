@@ -814,7 +814,7 @@ their own. Check whether they were held together with another key through
 
 | naui | Windows | macOS | iOS | Linux | Web |
 | --- | --- | --- | --- | --- | --- |
-| Receiver | `PreviewKeyDown` on the window root | A local `NSEvent` monitor | `UIWindow`'s `sendEvent:` for a hardware keyboard, the field's delegate for the on-screen one | The window's `GtkEventControllerKey` (capture) | `keydown` on the `document` (capture) |
+| Receiver | `PreviewKeyDown` on the window root | A local `NSEvent` monitor | `UIWindow`'s `sendEvent:` for a hardware keyboard, the field's delegate for the on-screen one | The `GtkEventControllerKey` (capture) of the window, dialog or popover | `keydown` on the `document` (capture) |
 | Detecting composition | `VK_PROCESSKEY` and `TextCompositionStarted` / `Ended` | `hasMarkedText` | `markedTextRange` | `preedit-changed` | `isComposing` and `keyCode` 229 |
 
 Letters in [`Key::Character`] are normalized to lowercase (the same as
@@ -883,9 +883,14 @@ Windows, Linux and the Web), so a window's Escape does not keep a dialog from
 closing. The shortcuts of the widgets inside a `Sheet` do work. Keys pressed while
 an IME is composing reach no shortcut.
 
+The same goes for a [`Popover`] on Windows, macOS and Linux: keys pressed in it go to
+the `on_key_down` and shortcuts of the widgets inside, not to the widget it is shown
+beside nor to the window. On iOS and the Web they go on to the window. To have a
+shortcut work in a popover everywhere, give it to the popover's content.
+
 | naui | Windows | macOS | iOS | Linux | Web |
 | --- | --- | --- | --- | --- | --- |
-| Matching | naui, in the root's `PreviewKeyDown` | naui, in the `NSEvent` monitor | naui, in `UIWindow`'s `sendEvent:` | naui, in the window's capture-phase `GtkEventControllerKey` | naui, in the `document`'s capture-phase `keydown` |
+| Matching | naui, in the root's `PreviewKeyDown` | naui, in the `NSEvent` monitor | naui, in `UIWindow`'s `sendEvent:` | naui, in the same capture-phase `GtkEventControllerKey` | naui, in the `document`'s capture-phase `keydown` |
 
 naui matches shortcuts itself in the receiver above, rather than registering
 them as WinUI's `KeyboardAccelerator`, a `GtkShortcutController` or AppKit's key
@@ -948,6 +953,54 @@ the `true` arrives on some platforms and not on others.
 | naui | Windows | macOS | iOS | Linux | Web |
 | --- | --- | --- | --- | --- | --- |
 | What is watched | `GotFocus` on the window root | The `NSWindow`'s `makeFirstResponder:` | The notifications that a text field or text view began and ended editing | The `GtkWindow`'s `focus-widget` | `focusin` / `focusout` on `document` |
+
+## Moving to the next field
+
+[`Window::focus_next`] and [`Window::focus_previous`] move the focus the way Tab and
+Shift + Tab do, from wherever it is. Use them where another key or the app itself
+should go on to the next field, such as Enter in a form:
+
+```no_run
+# use naui::{Orientation, Result, Ui};
+# fn build(ui: &Ui) -> Result<()> {
+let window = ui.window("Sign up", 320.0, 240.0)?;
+let form = ui.stack(Orientation::Vertical)?;
+for hint in ["Name", "Mail", "City"] {
+    let field = ui.text_input("")?;
+    field.set_placeholder(hint);
+    let window = window.downgrade();
+    field.on_submit(move |_| {
+        if let Some(window) = window.upgrade() {
+            window.focus_next();
+        }
+    });
+    form.append(&field);
+}
+window.set_child(&form);
+# Ok(())
+# }
+```
+
+They return `true` if the focus moved to another control. Hidden and disabled widgets
+are passed over, the last control is followed by the first, and without a focus
+`focus_next` starts from the first control and `focus_previous` from the last. While
+the focus is in a [`Sheet`] or a [`Popover`] opened from the window, it moves inside it.
+
+**naui has no setting for the Tab order: add the widgets in the order Tab should visit
+them.** Windows and the Web go by the order of the children in each container (as does
+`focus_next` on iOS), while macOS and Linux go by their position, from the top down and
+along each row. In a [`Stack`] these are the same, also for a child put between others
+with [`insert`](Stack::insert). They differ where the children were not added in reading
+order, as in a [`Grid`] filled column by column.
+
+What Tab stops at besides text fields is the platform's choice: on macOS buttons are
+included only with "Keyboard navigation" turned on in the system settings, and on iOS
+only what takes text can hold the focus. To go to a widget of your choice instead, use
+[`request_focus`](TextInput::request_focus).
+
+| naui | Windows | macOS | iOS | Linux | Web |
+| --- | --- | --- | --- | --- | --- |
+| `focus_next` / `focus_previous` | `FocusManager.TryMoveFocus` | `selectKeyViewFollowingView:` / `selectKeyViewPrecedingView:` | None, so naui goes through the views | `gtk_widget_child_focus` on the window | None, so naui goes through the elements |
 
 ## Busy indicators and selectable labels
 

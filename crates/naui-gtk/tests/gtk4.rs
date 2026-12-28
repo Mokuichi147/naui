@@ -457,6 +457,10 @@ fn main() {
             request_focus_reaches_the_editor,
         ),
         (
+            "focus_next と focus_previous が欄を順に巡り、端で回り込み、ポップオーバーとシートの中に留まる",
+            move_focus_follows_the_tab_order,
+        ),
+        (
             "フォーカスの出入りが持ち主の変わったときだけ通知される",
             focus_change_follows_the_focus_widget,
         ),
@@ -484,6 +488,14 @@ fn main() {
         (
             "シートとダイアログの中のキーはその中のウィジェットに届き、窓には届かない",
             keys_in_sheets_and_dialogs_do_not_reach_the_window,
+        ),
+        (
+            "ポップオーバーの中のキーはその中のウィジェットに届き、窓には届かない",
+            keys_in_popovers_reach_only_the_widgets_inside,
+        ),
+        (
+            "押したまま受け口が替わったキーを、次に押したとき繰り返しと数えない",
+            key_released_in_another_receiver_is_not_a_repeat,
         ),
         ("タイマーがメインループで呼ばれ、止められる", timers_fire_on_the_main_loop),
         (
@@ -608,6 +620,14 @@ fn main() {
         (
             "読み取り専用と最小の大きさがネイティブへ届く",
             read_only_and_min_size,
+        ),
+        (
+            "ラベルに付けた読み上げの名前を外すと、今の文字に戻る",
+            label_name_goes_back_to_its_text,
+        ),
+        (
+            "ラベルに付けた読み上げの名前は、文字を変えても残る",
+            label_keeps_its_accessible_name,
         ),
         (
             "一覧・表・ツリーで指定した行まで送れる",
@@ -1009,6 +1029,10 @@ fn main() {
         (
             "ツリーの行の中身が行の幅いっぱいに置かれる",
             tree_row_content_fills_the_row,
+        ),
+        (
+            "ツリーの枝と葉は、同じ階層なら文字の左端と行の高さがそろう",
+            tree_branches_line_up_with_leaves,
         ),
         ("ツリーの行が展開に追従する", tree_rows_follow_the_expansion),
         (
@@ -10095,6 +10119,78 @@ fn tree_row_content_fills_the_row(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
+/// Siblings start their text at the same place and are as tall as each other, whether
+/// they have an expander button or not, in both layout directions.
+///
+/// The theme's padding makes a `GtkButton` larger than the room a leaf leaves for it.
+fn tree_branches_line_up_with_leaves(ui: &Ui) -> Result<()> {
+    let _restore = DefaultDirection(gtk::Widget::default_direction());
+    for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+        naui_gtk::apply_layout_direction(Some(direction));
+
+        let texts = ui.tree()?;
+        texts.set_items(&[
+            TreeItem::new("枝").expanded(true).children([
+                TreeItem::new("中の枝").child(TreeItem::new("見えない葉")),
+                TreeItem::new("中の葉"),
+            ]),
+            TreeItem::new("葉"),
+        ]);
+        let widgets = ui.tree()?;
+        widgets.set_rows(&[
+            TreeRow::new(&ui.label("枝")?).expanded(true).children([
+                TreeRow::new(&ui.label("中の枝")?).child(TreeRow::new(&ui.label("見えない葉")?)),
+                TreeRow::new(&ui.label("中の葉")?),
+            ]),
+            TreeRow::new(&ui.label("葉")?),
+        ]);
+
+        for (kind, tree) in [("文字", &texts), ("ウィジェット", &widgets)] {
+            tree.set_sizing(Sizing::fill());
+            let window = ui.window("ツリー", 400.0, 300.0)?;
+            window.set_child(tree);
+            window.show();
+            let native = tree_box_of(tree);
+            tick(&native);
+
+            // 文字の先頭側の端 (左から右なら左端、右から左なら右端) と、行の高さ。
+            let measured: Vec<(f32, i32)> = (0..4)
+                .map(|index| {
+                    let row = native.row_at_index(index).expect("行");
+                    let label = labels_in(&row).remove(0);
+                    let bounds = label.compute_bounds(&native).expect("文字の位置");
+                    let start = match direction {
+                        LayoutDirection::Rtl => native.width() as f32 - bounds.x() - bounds.width(),
+                        _ => bounds.x(),
+                    };
+                    (start, row.height())
+                })
+                .collect();
+            let what = format!("{kind} {direction:?}: (文字の端, 行の高さ) = {measured:?}");
+            assert_eq!(measured[0], measured[3], "1 段目の枝と葉 {what}");
+            assert_eq!(measured[1], measured[2], "2 段目の枝と葉 {what}");
+            assert!(measured[1].0 > measured[0].0, "中の項目は字下げ {what}");
+
+            // 開閉ボタンは、押しやすい大きさを保ち、行からはみ出さない。
+            for index in [0, 1] {
+                let row = native.row_at_index(index).expect("行");
+                let twisty = tree_twisty(tree, index).expect("開閉ボタン");
+                let bounds = twisty.compute_bounds(&row).expect("ボタンの位置");
+                assert!(
+                    bounds.width() >= 24.0 && bounds.height() >= 24.0,
+                    "開閉ボタンが小さすぎる {what}: {bounds:?}"
+                );
+                assert!(
+                    bounds.y() >= 0.0 && bounds.y() + bounds.height() <= row.height() as f32,
+                    "開閉ボタンが行からはみ出す {what}: {bounds:?}"
+                );
+            }
+            window.close();
+        }
+    }
+    Ok(())
+}
+
 /// The tree used in tests: src (two leaves) and docs (guide > intro.md).
 fn sample_tree() -> Vec<TreeItem> {
     vec![
@@ -15022,6 +15118,107 @@ fn request_focus_reaches_the_editor(ui: &Ui) -> Result<()> {
     Ok(())
 }
 
+fn move_focus_follows_the_tab_order(ui: &Ui) -> Result<()> {
+    let window = ui.window("フォーカスの移動", 320.0, 320.0)?;
+    let root = ui.stack(Orientation::Vertical)?;
+    let first = ui.text_input("")?;
+    let area = ui.text_area("")?;
+    area.set_sizing(Sizing::fixed(200.0, 60.0));
+    let last = ui.text_input("")?;
+    root.append(&ui.label("見出し")?);
+    root.append(&first);
+    root.append(&area);
+    root.append(&last);
+    window.set_child(&root);
+    assert!(!window.focus_next(), "表示前は動かない");
+    window.show();
+    tick(&bin_of(&root));
+
+    let focused = |widget: &dyn Widget| {
+        let widget = widget.native_widget();
+        widget
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| focus == widget || focus.is_ancestor(&widget))
+    };
+    assert!(first.request_focus());
+    assert!(window.focus_next());
+    assert!(focused(&area), "複数行入力でも Tab を打ち込まずに移る");
+    assert!(window.focus_next());
+    assert!(focused(&last));
+    assert!(window.focus_next(), "最後の次は最初");
+    assert!(focused(&first));
+    assert!(window.focus_previous(), "最初の前は最後");
+    assert!(focused(&last));
+
+    // 表示したあとで間に足した欄も、その場所で巡る。まだ配置されていないうちも同じ。
+    let added = ui.text_input("")?;
+    root.insert(2, &added);
+    assert!(first.request_focus());
+    assert!(window.focus_next());
+    assert!(focused(&added), "足した直後でも飛ばさない");
+    assert!(window.focus_next());
+    assert!(focused(&area));
+    tick(&bin_of(&root));
+    assert!(window.focus_previous());
+    assert!(focused(&added));
+    root.remove(2);
+
+    // ポップオーバーの中にいる間は、その中を巡る。
+    let popover = ui.popover()?;
+    let inside = ui.stack(Orientation::Vertical)?;
+    let one = ui.text_input("")?;
+    let two = ui.text_input("")?;
+    inside.append(&one);
+    inside.append(&two);
+    popover.set_child(&inside);
+    popover.open(&first);
+    spin_until(std::time::Duration::from_secs(2), || one.request_focus());
+    assert!(focused(&one));
+    assert!(window.focus_next());
+    assert!(focused(&two));
+    assert!(window.focus_next());
+    assert!(focused(&one), "ポップオーバーの中で回り込む");
+    let between = ui.text_input("")?;
+    inside.insert(1, &between);
+    assert!(window.focus_next());
+    assert!(
+        focused(&between),
+        "ポップオーバーの中でも、足した直後の欄を飛ばさない"
+    );
+    popover.close();
+    tick(&bin_of(&root));
+
+    // シートの中にいる間も同じ。ボタンが間に入っても、下の欄へは出ない。
+    let sheet = ui.sheet("シート")?;
+    let content = ui.stack(Orientation::Vertical)?;
+    let three = ui.text_input("")?;
+    let four = ui.text_input("")?;
+    content.append(&three);
+    content.append(&four);
+    sheet.set_child(&content);
+    sheet.open();
+    spin_until(std::time::Duration::from_secs(2), || three.request_focus());
+    assert!(focused(&three));
+    assert!(window.focus_next());
+    assert!(focused(&four));
+    for _ in 0..6 {
+        window.focus_next();
+        assert!(!focused(&root), "シートの下へは出ない");
+    }
+    sheet.close();
+
+    // ほかに移れるものが無ければ動かない。
+    area.set_visible(false);
+    last.set_visible(false);
+    tick(&bin_of(&root));
+    first.request_focus();
+    assert!(!window.focus_next(), "1 つだけなら移っていない");
+    assert!(focused(&first));
+    window.close();
+    Ok(())
+}
+
 fn tooltip_reaches_the_widget(ui: &Ui) -> Result<()> {
     let button = ui.button("保存")?;
     button.set_tooltip(Some("変更を保存します"));
@@ -15049,22 +15246,27 @@ fn press_key(
     press_key_on(window.native_window().upcast_ref(), keyval, state)
 }
 
-/// Sends a key to naui's capture-phase receiver on `widget` (a window or an
-/// `AdwDialog`).
+/// Sends a key to naui's capture-phase receiver on `widget` (a window, an
+/// `AdwDialog` or a `GtkPopover`).
 fn press_key_on(
     widget: &gtk::Widget,
     keyval: gtk::gdk::Key,
     state: gtk::gdk::ModifierType,
 ) -> bool {
-    let controllers = widget.observe_controllers();
-    let controller = (0..controllers.n_items())
-        .filter_map(|index| controllers.item(index))
-        .filter_map(|item| item.downcast::<gtk::EventControllerKey>().ok())
-        .find(|controller| controller.propagation_phase() == gtk::PropagationPhase::Capture)
-        .expect("naui のキーの受け口");
+    let controller = key_receiver(widget);
     let stopped: bool = controller.emit_by_name("key-pressed", &[&keyval, &0u32, &state]);
     controller.emit_by_name::<()>("key-released", &[&keyval, &0u32, &state]);
     stopped
+}
+
+/// naui's capture-phase key receiver on `widget`.
+fn key_receiver(widget: &gtk::Widget) -> gtk::EventControllerKey {
+    let controllers = widget.observe_controllers();
+    (0..controllers.n_items())
+        .filter_map(|index| controllers.item(index))
+        .filter_map(|item| item.downcast::<gtk::EventControllerKey>().ok())
+        .find(|controller| controller.propagation_phase() == gtk::PropagationPhase::Capture)
+        .expect("naui のキーの受け口")
 }
 
 fn key_down_window(ui: &Ui) -> Result<(naui_gtk::Window, naui_gtk::TextArea)> {
@@ -15336,6 +15538,140 @@ fn keys_in_sheets_and_dialogs_do_not_reach_the_window(ui: &Ui) -> Result<()> {
         "ダイアログの中のショートカットは届き、窓のショートカットは届かない"
     );
     dialog.close();
+    window.close();
+    Ok(())
+}
+
+fn keys_in_popovers_reach_only_the_widgets_inside(ui: &Ui) -> Result<()> {
+    use gtk::gdk::{Key as K, ModifierType as M};
+    let (window, button, _) = popover_window(ui)?;
+    let log = Rc::new(RefCell::new(Vec::<&str>::new()));
+    let note = |name: &'static str| {
+        let log = log.clone();
+        move || log.borrow_mut().push(name)
+    };
+    let take = || std::mem::take(&mut *log.borrow_mut());
+    let f2 = naui_core::Shortcut::function(2);
+    let f3 = naui_core::Shortcut::function(3);
+    let f4 = naui_core::Shortcut::function(4);
+    button.on_shortcut(f2, note("button"));
+    button.on_shortcut(f4, note("button F4"));
+    window.on_shortcut(f2, note("window"));
+    window.on_shortcut(f3, note("window F3"));
+    window.on_key_down({
+        let note = note("window key");
+        move |_| {
+            note();
+            EventResponse::Continue
+        }
+    });
+
+    let content = ui.stack(Orientation::Vertical)?;
+    let field = ui.text_input("")?;
+    content.append(&field);
+    field.on_key_down({
+        let note = note("field Shift+Enter");
+        move |event: &naui_core::KeyEvent| {
+            if event.key == naui_core::Key::Enter && event.modifiers.shift {
+                note();
+                EventResponse::Handled
+            } else {
+                EventResponse::Continue
+            }
+        }
+    });
+    field.on_shortcut(f2, note("field"));
+    content.on_shortcut(f4, note("content F4"));
+    let popover = ui.popover()?;
+    popover.set_child(&content);
+    let closed = count_closes(&popover);
+    popover.open(&button);
+    assert!(field.request_focus());
+
+    // autohide の GtkPopover はグラブを持ち、キーを窓の capture に通さないので、
+    // ポップオーバーの受け口が届ける。
+    let native = popover.native_popover();
+    let press = |key, state| press_key_on(native.upcast_ref(), key, state);
+    assert!(press(K::Return, M::SHIFT_MASK), "Handled のキーは止める");
+    assert_eq!(take(), ["field Shift+Enter"]);
+    assert!(press(K::F2, M::empty()));
+    assert_eq!(take(), ["field"]);
+    assert!(press(K::F4, M::empty()));
+    assert_eq!(take(), ["content F4"], "指しているボタンには届かない");
+    assert!(!press(K::F3, M::empty()), "窓のショートカットは届かない");
+    assert!(!press(K::Escape, M::empty()), "Esc は GTK が閉じるのに使う");
+    assert!(take().is_empty(), "窓の on_key_down にも届かない");
+
+    // 窓の受け口まで通す版があっても、二重に届かない。
+    assert!(!press_key(&window, K::F2, M::empty()));
+    assert!(take().is_empty(), "窓の受け口は中のキーを扱わない");
+
+    // send_key も、本物のキーと同じところへ届ける。
+    let send = |number| {
+        window.send_key(&naui_core::KeyEvent::new(
+            naui_core::Key::F(number),
+            naui_core::Modifiers::default(),
+        ))
+    };
+    assert_eq!(send(2), EventResponse::Handled);
+    assert_eq!(send(3), EventResponse::Continue);
+    assert_eq!(take(), ["field"]);
+
+    // 変換中のキーは IME のもの。
+    let text = gtk::prelude::GtkWindowExt::focus(&window.native_window())
+        .and_downcast::<gtk::Text>()
+        .expect("GtkText にフォーカス");
+    text.emit_by_name::<()>("preedit-changed", &[&"かな"]);
+    assert!(!press(K::Return, M::SHIFT_MASK), "変換中は IME へ通す");
+    assert!(take().is_empty());
+    text.emit_by_name::<()>("preedit-changed", &[&""]);
+
+    popover.dismiss();
+    assert_eq!(send(3), EventResponse::Handled, "閉じた直後から窓に届く");
+    assert_eq!(take(), ["window key", "window F3"]);
+    pump();
+    assert_eq!(closed.get(), 1);
+    assert!(button.request_focus());
+    assert!(press_key(&window, K::F2, M::empty()), "閉じれば窓に届く");
+    assert_eq!(take(), ["button"]);
+    window.close();
+    Ok(())
+}
+
+/// A key that closes (or opens) a popover is released in another receiver than the
+/// one it was pressed in. The next press must not count as a repeat.
+fn key_released_in_another_receiver_is_not_a_repeat(ui: &Ui) -> Result<()> {
+    use gtk::gdk::{Key as K, ModifierType as M};
+    let (window, button, _) = popover_window(ui)?;
+    let field = ui.text_input("")?;
+    let repeats = Rc::new(RefCell::new(Vec::new()));
+    field.on_key_down({
+        let repeats = repeats.clone();
+        move |event: &naui_core::KeyEvent| {
+            repeats.borrow_mut().push(event.repeat);
+            EventResponse::Continue
+        }
+    });
+    let popover = ui.popover()?;
+    popover.set_child(&field);
+    let in_popover = key_receiver(popover.native_popover().upcast_ref());
+    let in_window = key_receiver(window.native_window().upcast_ref());
+    let press = |receiver: &gtk::EventControllerKey| -> bool {
+        receiver.emit_by_name("key-pressed", &[&K::Return, &36u32, &M::empty()])
+    };
+    let release = |receiver: &gtk::EventControllerKey| {
+        receiver.emit_by_name::<()>("key-released", &[&K::Return, &36u32, &M::empty()]);
+    };
+    for _ in 0..2 {
+        popover.open(&button);
+        assert!(field.request_focus());
+        press(&in_popover);
+        press(&in_popover);
+        popover.close();
+        pump();
+        release(&in_window);
+    }
+    assert_eq!(*repeats.borrow(), [false, true, false, true]);
     window.close();
     Ok(())
 }
@@ -16675,6 +17011,87 @@ fn read_only_and_min_size(ui: &Ui) -> Result<()> {
     let content = window.native_window().content().expect("中身");
     let (min_width, _, _, _) = content.measure(gtk::Orientation::Horizontal, -1);
     assert!(min_width >= 240, "中身は 240 より狭くならない: {min_width}");
+    Ok(())
+}
+
+/// Whether the name reported to assistive technology is `expected`.
+fn accessible_name_is(widget: &gtk::Widget, expected: &str) -> bool {
+    use glib::translate::{IntoGlib, ToGlibPtr};
+
+    let accessible = widget.upcast_ref::<gtk::Accessible>();
+    let expected = std::ffi::CString::new(expected).expect("NUL を含まない名前");
+    // 値まで読む束縛が無いので、GTK のテスト用の関数を直に呼ぶ。一致すれば NULL が返る。
+    unsafe {
+        let mismatch = gtk::ffi::gtk_test_accessible_check_property(
+            accessible.to_glib_none().0,
+            gtk::AccessibleProperty::Label.into_glib(),
+            expected.as_ptr(),
+        );
+        let matches = mismatch.is_null();
+        glib::ffi::g_free(mismatch.cast());
+        matches
+    }
+}
+
+/// Removing the name leaves the text as the name, not an empty one.
+fn label_name_goes_back_to_its_text(ui: &Ui) -> Result<()> {
+    // `GTK_A11Y=none` では読み上げの属性そのものが持たれない。
+    if std::env::var("GTK_A11Y").as_deref() == Ok("none") {
+        return Ok(());
+    }
+    let label = ui.label("文字")?;
+    let native = label.native_widget();
+    assert!(accessible_name_is(&native, "文字"), "初めは文字が名前");
+    label.set_accessible_label(None);
+    assert!(accessible_name_is(&native, "文字"), "付けずに外しても同じ");
+    label.set_accessible_label(Some("名前"));
+    assert!(accessible_name_is(&native, "名前"));
+    label.set_accessible_label(None);
+    assert!(accessible_name_is(&native, "文字"), "外すと文字に戻る");
+
+    // 付けている間に文字が変わっていれば、今の文字になる。印は名前に入らない。
+    label.set_accessible_label(Some("名前"));
+    label.set_rich_text(&RichText::new().bold("a & b"));
+    label.set_accessible_label(None);
+    assert!(accessible_name_is(&native, "a & b"), "今の文字に戻る");
+    label.set_text("最後");
+    assert!(
+        accessible_name_is(&native, "最後"),
+        "外したあとは文字に従う"
+    );
+    Ok(())
+}
+
+/// `GtkLabel` writes its text over the name each time the text changes, so the name the
+/// app gave has to be put back.
+fn label_keeps_its_accessible_name(ui: &Ui) -> Result<()> {
+    if std::env::var("GTK_A11Y").as_deref() == Ok("none") {
+        return Ok(());
+    }
+    let label = ui.label("文字")?;
+    let native = label.native_widget();
+    label.set_accessible_label(Some("名前"));
+    let mut lost = Vec::new();
+    let mut check = |path: &'static str| {
+        if !accessible_name_is(&native, "名前") {
+            lost.push(path);
+            // 次の経路だけを見られるように付け直す。
+            label.set_accessible_label(Some("名前"));
+        }
+    };
+    label.set_text("次の文字");
+    check("set_text");
+    label.set_rich_text(&RichText::new().bold("太字").text("の文"));
+    check("set_rich_text");
+    label.set_rich_text(&RichText::new().link("リンク", "https://example.com"));
+    check("リンク");
+    label.set_rich_text(&RichText::new().text("飾りなし"));
+    check("飾りのない RichText");
+    label.set_text("<b>印</b>");
+    check("印に見える文字");
+    label.set_rich_text(&RichText::new().bold("印"));
+    check("書いた文字列が同じ RichText");
+    assert!(lost.is_empty(), "名前が文字に置き換わった経路: {lost:?}");
     Ok(())
 }
 

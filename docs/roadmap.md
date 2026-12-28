@@ -319,7 +319,7 @@ platform has.
       `focus`, `blur` and `visibilitychange` with `document.hasFocus()`, which
       stays true inside an `<iframe>`. File dialogs are windows of their own on
       the desktops and make the window inactive.
-- [ ] **Moving focus to the next widget, and the Tab order.** `request_focus`
+- [x] **Moving focus to the next widget, and the Tab order.** `request_focus`
       names one widget; nothing moves focus forward or back from where it is,
       and the Tab order is the order the widgets were added in. AppKit has
       `selectNextKeyView:` and `nextKeyView`, WinUI `FocusManager.TryMoveFocus`
@@ -328,6 +328,16 @@ platform has.
       element, so what all four can do is checked first: moving may be offered
       without setting the order, or the item moves to
       [Not planned](#not-planned) with "add the widgets in Tab order".
+      Done as `Window::focus_next` and `Window::focus_previous`, without a way to set
+      the order, which moved to [Not planned](#not-planned). They call what Tab does
+      on macOS (`selectKeyViewFollowingView:` from the field being edited, since
+      `selectNextKeyView:` starts over from a field editor), Windows
+      (`TryMoveFocus`, which in a desktop app needs `XamlRoot.Content` as its search
+      root) and Linux (`gtk_widget_child_focus` on the window). The Web and iOS have
+      no such call, so naui goes through what can take the focus, in the order
+      of each container's children. On macOS, Tab did not reach widgets added after their window
+      was shown; its windows, sheets and popovers now keep their key view loop up to
+      date.
 - [x] *(drawing)* **An extension crate for widgets no platform has.** Tags,
       badges, avatars and the like are common in current UIs but are not
       controls of any of the four toolkits, so naui itself does not carry
@@ -504,6 +514,12 @@ Things that do not fit naui's approach.
   give a window's position (see the window section of
   [Known limitations](known-limitations.md)), so there is nothing common to
   build on beyond `WindowPlacement`.
+- **Setting the Tab order.** AppKit (`nextKeyView`) and WinUI (`TabIndex`) can, but
+  GTK 4 dropped the focus chain and orders a container's children by position, and a
+  positive `tabindex` on the Web counts for the whole page, ahead of everything
+  without one. Add the widgets in Tab order: it is what Windows and the Web follow,
+  and it matches the position macOS and Linux go by when they are added in reading
+  order.
 - **Storing credentials** (the keychain, Credential Manager, Secret Service).
   The Web has no counterpart, and it involves no UI: crates such as `keyring`
   work beside naui as they are.

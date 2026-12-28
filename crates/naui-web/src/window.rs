@@ -635,6 +635,22 @@ impl Window {
         self.apply_size();
     }
 
+    /// Moves the focus to the next control in the Tab order, the way Tab does.
+    /// `true` if it moved to another control.
+    ///
+    /// Browsers have no call for this, so naui goes through the elements Tab stops at in
+    /// document order. Whether the browser stops at buttons and links with Tab is a setting
+    /// the page cannot read (Safari), so they are always stopped at here.
+    pub fn focus_next(&self) -> bool {
+        crate::interaction::move_focus(&self.0.element, true)
+    }
+
+    /// Moves the focus to the previous control in the Tab order, the way Shift + Tab
+    /// does. `true` if it moved to another control.
+    pub fn focus_previous(&self) -> bool {
+        crate::interaction::move_focus(&self.0.element, false)
+    }
+
     pub fn set_title(&self, title: &str) {
         *self.0.title.borrow_mut() = title.to_string();
         self.0.document.set_title(title);
