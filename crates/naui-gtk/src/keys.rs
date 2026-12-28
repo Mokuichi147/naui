@@ -20,6 +20,16 @@
 //! those are windows of their own. Libadwaita does not pass those keys through the
 //! window's capture phase, so each `AdwDialog` gets a receiver of its own.
 //!
+//! A `Popover` is the same: its `GtkPopover` closes on a click outside (`autohide`)
+//! by holding GTK's grab, and GTK propagates keys only from the widget holding it
+//! down, so the window's capture phase never sees them. It gets a receiver too, and
+//! its keys reach neither the widget it points at nor the window, as on Windows and
+//! macOS.
+//!
+//! A key belongs to the innermost of these around the focus ([`host_of`]), and only
+//! that one's receiver delivers it. So a key passing several receivers (if another
+//! version of the libraries let it through) is still delivered once.
+//!
 //! Modifier keys pressed on their own are not delivered (the same as macOS).
 //!
 //! Keys during composition belong to the IME and are not delivered. GTK4 has no way
@@ -52,6 +62,10 @@ thread_local! {
     static WATCHED: RefCell<Vec<glib::WeakRef<gtk::Widget>>> = const { RefCell::new(Vec::new()) };
     /// The text inputs currently composing.
     static COMPOSING: RefCell<Vec<glib::WeakRef<gtk::Widget>>> = const { RefCell::new(Vec::new()) };
+    /// The keys (hardware codes) held down, to tell repeats. Shared by the receivers,
+    /// because a key that opens or closes a popover or a dialog is pressed in one and
+    /// released in another.
+    static PRESSED: RefCell<HashSet<u32>> = RefCell::new(HashSet::new());
 }
 
 /// Sets the handler on the widget. Each call replaces it.
@@ -148,17 +162,11 @@ fn target_of(
 
 /// Attaches the key receiver to a window. Called exactly once when the window is
 /// created.
-///
-/// Keys whose focus is inside an `AdwDialog` are left to the dialog's own receiver
-/// ([`install_dialog`]).
 pub(crate) fn install(window: &impl IsA<gtk::Window>) {
-    let window_widget: glib::WeakRef<gtk::Widget> =
-        window.as_ref().upcast_ref::<gtk::Widget>().downgrade();
-    let controller = receiver(move || {
-        let window = window_widget.upgrade()?;
-        (!focus_in_dialog(&window)).then_some(window)
-    });
-    window.as_ref().add_controller(controller);
+    let window = window.as_ref();
+    window.add_controller(receiver(window.upcast_ref()));
+    // ほかのアプリへ移っている間に離したキーは、離したことが届かない。
+    window.connect_is_active_notify(|_| PRESSED.with(|pressed| pressed.borrow_mut().clear()));
 }
 
 /// Attaches the key receiver to an `AdwDialog` (`Dialog` and `Sheet`). Called once
@@ -169,56 +177,89 @@ pub(crate) fn install(window: &impl IsA<gtk::Window>) {
 /// them. The dialog's receiver delivers them to the widgets in it, not to the
 /// window ([`dispatch`] stops at the dialog).
 pub(crate) fn install_dialog(dialog: &impl IsA<adw::Dialog>) {
-    let dialog_widget: glib::WeakRef<gtk::Widget> =
-        dialog.as_ref().upcast_ref::<gtk::Widget>().downgrade();
-    let controller = receiver(move || Some(dialog_widget.upgrade()?.root()?.upcast()));
-    dialog.as_ref().add_controller(controller);
+    let dialog = dialog.as_ref();
+    dialog.add_controller(receiver(dialog.upcast_ref()));
 }
 
-/// A capture-phase key controller delivering keys through [`dispatch`] to the
-/// window `window_of` returns (`None` leaves the key alone).
-fn receiver(window_of: impl Fn() -> Option<gtk::Widget> + 'static) -> gtk::EventControllerKey {
+/// Attaches the key receiver to a `Popover`'s `GtkPopover`. Called once when it is
+/// created.
+///
+/// The window's receiver never sees the keys typed in it (see the module docs). This
+/// one delivers them to the widgets in it, not to the window ([`dispatch`] stops at
+/// the popover).
+pub(crate) fn install_popover(popover: &gtk::Popover) {
+    popover.add_controller(receiver(popover.upcast_ref()));
+}
+
+/// A capture-phase key controller for `host` (a window, an `AdwDialog` or a
+/// `GtkPopover`), delivering the keys that belong to it through [`dispatch`].
+fn receiver(host: &gtk::Widget) -> gtk::EventControllerKey {
+    let host = host.downgrade();
     let controller = gtk::EventControllerKey::new();
     controller.set_propagation_phase(gtk::PropagationPhase::Capture);
-    // 押しっぱなしの繰り返しを見分けるため、押されているキーを覚える。
-    let pressed: Rc<RefCell<HashSet<u32>>> = Rc::default();
-    controller.connect_key_pressed({
-        let pressed = pressed.clone();
-        move |_, keyval, keycode, state| {
-            let repeat = !pressed.borrow_mut().insert(keycode);
-            if is_modifier(keyval) {
-                return glib::Propagation::Proceed;
-            }
-            let Some(window) = window_of() else {
-                return glib::Propagation::Proceed;
-            };
-            let event = KeyEvent::new(key_of(keyval), modifiers_of(state)).repeat(repeat);
-            match dispatch(&window, &event) {
-                EventResponse::Handled => glib::Propagation::Stop,
-                EventResponse::Continue => glib::Propagation::Proceed,
-            }
+    controller.connect_key_pressed(move |_, keyval, keycode, state| {
+        let Some(host) = host.upgrade() else {
+            return glib::Propagation::Proceed;
+        };
+        // 窓の根は、窓自身。
+        let Some(window) = host.root().and_upcast::<gtk::Widget>() else {
+            return glib::Propagation::Proceed;
+        };
+        if host_of(&window) != host {
+            return glib::Propagation::Proceed;
+        }
+        // 押しっぱなしの繰り返しを見分けるため、押されているキーを覚える。
+        let repeat = PRESSED.with(|pressed| !pressed.borrow_mut().insert(keycode));
+        if is_modifier(keyval) {
+            return glib::Propagation::Proceed;
+        }
+        let event = KeyEvent::new(key_of(keyval), modifiers_of(state)).repeat(repeat);
+        match dispatch(&window, &event) {
+            EventResponse::Handled => glib::Propagation::Stop,
+            EventResponse::Continue => glib::Propagation::Proceed,
         }
     });
-    controller.connect_key_released(move |_, _, keycode, _| {
-        pressed.borrow_mut().remove(&keycode);
+    controller.connect_key_released(|_, _, keycode, _| {
+        PRESSED.with(|pressed| pressed.borrow_mut().remove(&keycode));
     });
     controller
 }
 
-/// Whether the window's focus is inside an `AdwDialog`.
-fn focus_in_dialog(window: &gtk::Widget) -> bool {
+/// What the keys pressed in `window` belong to: the innermost [host](is_host) around
+/// the window's focus, or the window.
+fn host_of(window: &gtk::Widget) -> gtk::Widget {
+    let mut current = focus_of(window);
+    while let Some(widget) = current {
+        if is_host(&widget) {
+            return widget;
+        }
+        current = widget.parent();
+    }
+    window.clone()
+}
+
+/// Whether `widget` keeps the keys pressed in it from the window: a `Dialog` or
+/// `Sheet`, or a popover holding GTK's grab.
+///
+/// A popover without a grab, such as a list of suggestions, leaves the keys to the
+/// window. So does one that has just closed, where the focus stays for a moment.
+fn is_host(widget: &gtk::Widget) -> bool {
+    widget.is::<adw::Dialog>()
+        || widget
+            .downcast_ref::<gtk::Popover>()
+            .is_some_and(|popover| popover.is_autohide() && popover.is_visible())
+}
+
+fn focus_of(window: &gtk::Widget) -> Option<gtk::Widget> {
     window
         .downcast_ref::<gtk::Window>()
         .and_then(gtk::prelude::GtkWindowExt::focus)
-        .is_some_and(|focus| focus.ancestor(adw::Dialog::static_type()).is_some())
 }
 
 /// Delivers `event` to the widgets around the window's focus and to the window, in
 /// naui's order. Used for real keys and by `Window::send_key`.
 pub(crate) fn dispatch(window: &gtk::Widget, event: &KeyEvent) -> EventResponse {
-    let focus = window
-        .downcast_ref::<gtk::Window>()
-        .and_then(gtk::prelude::GtkWindowExt::focus);
+    let focus = focus_of(window);
     if let Some(focus) = &focus {
         watch_preedit(focus);
         if is_composing(focus) {
@@ -226,7 +267,7 @@ pub(crate) fn dispatch(window: &gtk::Widget, event: &KeyEvent) -> EventResponse 
         }
     }
     let mut widgets = Vec::new();
-    let mut in_dialog = false;
+    let mut in_window = true;
     let mut current = focus;
     while let Some(widget) = current {
         if &widget == window {
@@ -236,18 +277,18 @@ pub(crate) fn dispatch(window: &gtk::Widget, event: &KeyEvent) -> EventResponse 
         if !target.is_empty() {
             widgets.push(target);
         }
-        // `Dialog` と `Sheet` は窓の中の `AdwDialog` に出る。ほかの環境では別の窓
-        // なので、その中のキーは窓へ渡さない。
-        if widget.is::<adw::Dialog>() {
-            in_dialog = true;
+        // `Dialog`・`Sheet` は窓の中の `AdwDialog` に、`Popover` は指しているウィジェット
+        // の子に出る。macOS と Windows では窓の外なので、その中のキーは外へ渡さない。
+        if is_host(&widget) {
+            in_window = false;
             break;
         }
         current = widget.parent();
     }
-    let window = if in_dialog {
-        KeyTarget::default()
-    } else {
+    let window = if in_window {
         target_of(&WINDOWS, &WINDOW_SHORTCUTS, window)
+    } else {
+        KeyTarget::default()
     };
     naui_core::deliver_key(event, &widgets, &window)
 }
