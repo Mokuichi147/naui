@@ -2154,7 +2154,7 @@ impl List {
 /// Creates a `<li>` that fills in for the rows outside the window.
 ///
 /// It only has a height and is hidden from screen readers.
-fn spacer_item(document: &Document) -> Result<HtmlElement> {
+pub(crate) fn spacer_item(document: &Document) -> Result<HtmlElement> {
     let item: HtmlElement = create(document, "li")?.unchecked_into();
     let _ = item.set_attribute("aria-hidden", "true");
     let _ = item.set_attribute("role", "presentation");
@@ -2163,7 +2163,7 @@ fn spacer_item(document: &Document) -> Result<HtmlElement> {
 }
 
 /// Writes the spacer's height. At 0 it is collapsed.
-fn set_spacer_height(item: &HtmlElement, height: f64) {
+pub(crate) fn set_spacer_height(item: &HtmlElement, height: f64) {
     style(item, "display", if height > 0.0 { "block" } else { "none" });
     style(item, "height", &format!("{height}px"));
 }
