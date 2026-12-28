@@ -17228,6 +17228,179 @@ pub mod Microsoft {
                         b"enum(Microsoft.UI.Xaml.ApplicationTheme;i4)",
                     );
             }
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct BringIntoViewOptions(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                BringIntoViewOptions,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            impl BringIntoViewOptions {
+                pub fn new() -> windows_core::Result<Self> {
+                    Self::IActivationFactory(|f| f.ActivateInstance::<Self>())
+                }
+                fn IActivationFactory<
+                    R,
+                    F: FnOnce(&windows_core::imp::IGenericFactory) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        BringIntoViewOptions,
+                        windows_core::imp::IGenericFactory,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+                pub fn AnimationDesired(&self) -> windows_core::Result<bool> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).AnimationDesired)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetAnimationDesired(&self, value: bool) -> windows_core::Result<()> {
+                    let this = self;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetAnimationDesired)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn TargetRect(
+                    &self,
+                ) -> windows_core::Result<windows::Foundation::IReference<windows::Foundation::Rect>>
+                {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).TargetRect)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::Type::from_abi(result__))
+                    }
+                }
+                pub fn SetTargetRect<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<
+                        windows::Foundation::IReference<windows::Foundation::Rect>,
+                    >,
+                {
+                    let this = self;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetTargetRect)(
+                            windows_core::Interface::as_raw(this),
+                            value.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn HorizontalAlignmentRatio(&self) -> windows_core::Result<f64> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).HorizontalAlignmentRatio)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetHorizontalAlignmentRatio(&self, value: f64) -> windows_core::Result<()> {
+                    let this = self;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetHorizontalAlignmentRatio)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn VerticalAlignmentRatio(&self) -> windows_core::Result<f64> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).VerticalAlignmentRatio)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetVerticalAlignmentRatio(&self, value: f64) -> windows_core::Result<()> {
+                    let this = self;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetVerticalAlignmentRatio)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn HorizontalOffset(&self) -> windows_core::Result<f64> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).HorizontalOffset)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetHorizontalOffset(&self, value: f64) -> windows_core::Result<()> {
+                    let this = self;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetHorizontalOffset)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn VerticalOffset(&self) -> windows_core::Result<f64> {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).VerticalOffset)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetVerticalOffset(&self, value: f64) -> windows_core::Result<()> {
+                    let this = self;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetVerticalOffset)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+            }
+            impl windows_core::RuntimeType for BringIntoViewOptions {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, IBringIntoViewOptions>();
+            }
+            unsafe impl windows_core::Interface for BringIntoViewOptions {
+                type Vtable = <IBringIntoViewOptions as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID =
+                    <IBringIntoViewOptions as windows_core::Interface>::IID;
+            }
+            impl windows_core::RuntimeName for BringIntoViewOptions {
+                const NAME: &'static str = "Microsoft.UI.Xaml.BringIntoViewOptions";
+            }
+            unsafe impl Send for BringIntoViewOptions {}
+            unsafe impl Sync for BringIntoViewOptions {}
             #[repr(C)]
             #[derive(Clone, Copy, Debug, Default, PartialEq)]
             pub struct CornerRadius {
@@ -21136,6 +21309,26 @@ pub mod Microsoft {
                         .ok()
                     }
                 }
+                pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                where
+                    P0: windows_core::Param<
+                        windows::Foundation::TypedEventHandler<
+                            UIElement,
+                            Input::GettingFocusEventArgs,
+                        >,
+                    >,
+                {
+                    let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).GettingFocus)(
+                            windows_core::Interface::as_raw(this),
+                            handler.param().abi(),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
                 pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                     let this = &windows_core::Interface::cast::<IUIElement>(self)?;
                     unsafe {
@@ -21372,6 +21565,22 @@ pub mod Microsoft {
                     unsafe {
                         (windows_core::Interface::vtable(this).StartBringIntoView)(
                             windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn StartBringIntoViewWithOptions<P0>(
+                    &self,
+                    options: P0,
+                ) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<BringIntoViewOptions>,
+                {
+                    let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                            windows_core::Interface::as_raw(this),
+                            options.param().abi(),
                         )
                         .ok()
                     }
@@ -22286,6 +22495,318 @@ pub mod Microsoft {
                 )
                     -> windows_core::HRESULT,
                 LoadComponentWithResourceLocation: usize,
+            }
+            windows_core::imp::define_interface!(
+                IBringIntoViewOptions,
+                IBringIntoViewOptions_Vtbl,
+                0xeeb4a447_eb9e_5003_a479_b9e3a886b708
+            );
+            impl windows_core::RuntimeType for IBringIntoViewOptions {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+            }
+            impl windows_core::RuntimeName for IBringIntoViewOptions {
+                const NAME: &'static str = "Microsoft.UI.Xaml.IBringIntoViewOptions";
+            }
+            pub trait IBringIntoViewOptions_Impl: windows_core::IUnknownImpl {
+                fn AnimationDesired(&self) -> windows_core::Result<bool>;
+                fn SetAnimationDesired(&self, value: bool) -> windows_core::Result<()>;
+                fn TargetRect(
+                    &self,
+                ) -> windows_core::Result<windows::Foundation::IReference<windows::Foundation::Rect>>;
+                fn SetTargetRect(
+                    &self,
+                    value: windows_core::Ref<
+                        '_,
+                        windows::Foundation::IReference<windows::Foundation::Rect>,
+                    >,
+                ) -> windows_core::Result<()>;
+                fn HorizontalAlignmentRatio(&self) -> windows_core::Result<f64>;
+                fn SetHorizontalAlignmentRatio(&self, value: f64) -> windows_core::Result<()>;
+                fn VerticalAlignmentRatio(&self) -> windows_core::Result<f64>;
+                fn SetVerticalAlignmentRatio(&self, value: f64) -> windows_core::Result<()>;
+                fn HorizontalOffset(&self) -> windows_core::Result<f64>;
+                fn SetHorizontalOffset(&self, value: f64) -> windows_core::Result<()>;
+                fn VerticalOffset(&self) -> windows_core::Result<f64>;
+                fn SetVerticalOffset(&self, value: f64) -> windows_core::Result<()>;
+            }
+            impl IBringIntoViewOptions_Vtbl {
+                pub const fn new<Identity: IBringIntoViewOptions_Impl, const OFFSET: isize>() -> Self
+                {
+                    unsafe extern "system" fn AnimationDesired<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut bool,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IBringIntoViewOptions_Impl::AnimationDesired(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn SetAnimationDesired<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        value: bool,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IBringIntoViewOptions_Impl::SetAnimationDesired(this, value).into()
+                        }
+                    }
+                    unsafe extern "system" fn TargetRect<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IBringIntoViewOptions_Impl::TargetRect(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    core::mem::forget(ok__);
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn SetTargetRect<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        value: *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IBringIntoViewOptions_Impl::SetTargetRect(
+                                this,
+                                core::mem::transmute_copy(&value),
+                            )
+                            .into()
+                        }
+                    }
+                    unsafe extern "system" fn HorizontalAlignmentRatio<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut f64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IBringIntoViewOptions_Impl::HorizontalAlignmentRatio(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn SetHorizontalAlignmentRatio<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        value: f64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IBringIntoViewOptions_Impl::SetHorizontalAlignmentRatio(this, value)
+                                .into()
+                        }
+                    }
+                    unsafe extern "system" fn VerticalAlignmentRatio<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut f64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IBringIntoViewOptions_Impl::VerticalAlignmentRatio(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn SetVerticalAlignmentRatio<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        value: f64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IBringIntoViewOptions_Impl::SetVerticalAlignmentRatio(this, value)
+                                .into()
+                        }
+                    }
+                    unsafe extern "system" fn HorizontalOffset<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut f64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IBringIntoViewOptions_Impl::HorizontalOffset(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn SetHorizontalOffset<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        value: f64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IBringIntoViewOptions_Impl::SetHorizontalOffset(this, value).into()
+                        }
+                    }
+                    unsafe extern "system" fn VerticalOffset<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        result__: *mut f64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IBringIntoViewOptions_Impl::VerticalOffset(this) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
+                    unsafe extern "system" fn SetVerticalOffset<
+                        Identity: IBringIntoViewOptions_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        value: f64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IBringIntoViewOptions_Impl::SetVerticalOffset(this, value).into()
+                        }
+                    }
+                    Self {
+                        base__: windows_core::IInspectable_Vtbl::new::<
+                            Identity,
+                            IBringIntoViewOptions,
+                            OFFSET,
+                        >(),
+                        AnimationDesired: AnimationDesired::<Identity, OFFSET>,
+                        SetAnimationDesired: SetAnimationDesired::<Identity, OFFSET>,
+                        TargetRect: TargetRect::<Identity, OFFSET>,
+                        SetTargetRect: SetTargetRect::<Identity, OFFSET>,
+                        HorizontalAlignmentRatio: HorizontalAlignmentRatio::<Identity, OFFSET>,
+                        SetHorizontalAlignmentRatio: SetHorizontalAlignmentRatio::<Identity, OFFSET>,
+                        VerticalAlignmentRatio: VerticalAlignmentRatio::<Identity, OFFSET>,
+                        SetVerticalAlignmentRatio: SetVerticalAlignmentRatio::<Identity, OFFSET>,
+                        HorizontalOffset: HorizontalOffset::<Identity, OFFSET>,
+                        SetHorizontalOffset: SetHorizontalOffset::<Identity, OFFSET>,
+                        VerticalOffset: VerticalOffset::<Identity, OFFSET>,
+                        SetVerticalOffset: SetVerticalOffset::<Identity, OFFSET>,
+                    }
+                }
+                pub fn matches(iid: &windows_core::GUID) -> bool {
+                    iid == &<IBringIntoViewOptions as windows_core::Interface>::IID
+                }
+            }
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IBringIntoViewOptions_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub AnimationDesired: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut bool,
+                )
+                    -> windows_core::HRESULT,
+                pub SetAnimationDesired: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    bool,
+                )
+                    -> windows_core::HRESULT,
+                pub TargetRect: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub SetTargetRect: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                pub HorizontalAlignmentRatio: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f64,
+                )
+                    -> windows_core::HRESULT,
+                pub SetHorizontalAlignmentRatio:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
+                pub VerticalAlignmentRatio: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f64,
+                )
+                    -> windows_core::HRESULT,
+                pub SetVerticalAlignmentRatio:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
+                pub HorizontalOffset: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f64,
+                )
+                    -> windows_core::HRESULT,
+                pub SetHorizontalOffset:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
+                pub VerticalOffset: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f64,
+                )
+                    -> windows_core::HRESULT,
+                pub SetVerticalOffset:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
             }
             windows_core::imp::define_interface!(
                 IDataTemplate,
@@ -27789,6 +28310,16 @@ pub mod Microsoft {
                 fn RemoveAccessKeyInvoked(&self, token: i64) -> windows_core::Result<()>;
                 fn RemoveProcessKeyboardAccelerators(&self, token: i64)
                     -> windows_core::Result<()>;
+                fn GettingFocus(
+                    &self,
+                    handler: windows_core::Ref<
+                        '_,
+                        windows::Foundation::TypedEventHandler<
+                            UIElement,
+                            Input::GettingFocusEventArgs,
+                        >,
+                    >,
+                ) -> windows_core::Result<i64>;
                 fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()>;
                 fn RemoveLosingFocus(&self, token: i64) -> windows_core::Result<()>;
                 fn RemoveNoFocusCandidateFound(&self, token: i64) -> windows_core::Result<()>;
@@ -27837,6 +28368,10 @@ pub mod Microsoft {
                     >,
                 >;
                 fn StartBringIntoView(&self) -> windows_core::Result<()>;
+                fn StartBringIntoViewWithOptions(
+                    &self,
+                    options: windows_core::Ref<'_, BringIntoViewOptions>,
+                ) -> windows_core::Result<()>;
                 fn Focus(&self, value: FocusState) -> windows_core::Result<bool>;
             }
             impl IUIElement_Vtbl {
@@ -30046,6 +30581,29 @@ pub mod Microsoft {
                             IUIElement_Impl::RemoveProcessKeyboardAccelerators(this, token).into()
                         }
                     }
+                    unsafe extern "system" fn GettingFocus<
+                        Identity: IUIElement_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        handler: *mut core::ffi::c_void,
+                        result__: *mut i64,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            match IUIElement_Impl::GettingFocus(
+                                this,
+                                core::mem::transmute_copy(&handler),
+                            ) {
+                                Ok(ok__) => {
+                                    result__.write(core::mem::transmute_copy(&ok__));
+                                    windows_core::HRESULT(0)
+                                }
+                                Err(err) => err.into(),
+                            }
+                        }
+                    }
                     unsafe extern "system" fn RemoveGettingFocus<
                         Identity: IUIElement_Impl,
                         const OFFSET: isize,
@@ -30364,6 +30922,23 @@ pub mod Microsoft {
                             IUIElement_Impl::StartBringIntoView(this).into()
                         }
                     }
+                    unsafe extern "system" fn StartBringIntoViewWithOptions<
+                        Identity: IUIElement_Impl,
+                        const OFFSET: isize,
+                    >(
+                        this: *mut core::ffi::c_void,
+                        options: *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            let this: &Identity =
+                                &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                            IUIElement_Impl::StartBringIntoViewWithOptions(
+                                this,
+                                core::mem::transmute_copy(&options),
+                            )
+                            .into()
+                        }
+                    }
                     unsafe extern "system" fn Focus<
                         Identity: IUIElement_Impl,
                         const OFFSET: isize,
@@ -30601,7 +31176,7 @@ pub mod Microsoft {
                             Identity,
                             OFFSET,
                         >,
-                        GettingFocus: 0,
+                        GettingFocus: GettingFocus::<Identity, OFFSET>,
                         RemoveGettingFocus: RemoveGettingFocus::<Identity, OFFSET>,
                         LosingFocus: 0,
                         RemoveLosingFocus: RemoveLosingFocus::<Identity, OFFSET>,
@@ -30630,7 +31205,10 @@ pub mod Microsoft {
                         CancelDirectManipulations: CancelDirectManipulations::<Identity, OFFSET>,
                         StartDragAsync: StartDragAsync::<Identity, OFFSET>,
                         StartBringIntoView: StartBringIntoView::<Identity, OFFSET>,
-                        StartBringIntoViewWithOptions: 0,
+                        StartBringIntoViewWithOptions: StartBringIntoViewWithOptions::<
+                            Identity,
+                            OFFSET,
+                        >,
                         TryInvokeKeyboardAccelerator: 0,
                         Focus: Focus::<Identity, OFFSET>,
                         StartAnimation: 0,
@@ -31240,7 +31818,12 @@ pub mod Microsoft {
                 ProcessKeyboardAccelerators: usize,
                 pub RemoveProcessKeyboardAccelerators:
                     unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
-                GettingFocus: usize,
+                pub GettingFocus: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut i64,
+                )
+                    -> windows_core::HRESULT,
                 pub RemoveGettingFocus:
                     unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
                 LosingFocus: usize,
@@ -31316,7 +31899,11 @@ pub mod Microsoft {
                     -> windows_core::HRESULT,
                 pub StartBringIntoView:
                     unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
-                StartBringIntoViewWithOptions: usize,
+                pub StartBringIntoViewWithOptions:
+                    unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT,
                 TryInvokeKeyboardAccelerator: usize,
                 pub Focus: unsafe extern "system" fn(
                     *mut core::ffi::c_void,
@@ -37593,6 +38180,26 @@ pub mod Microsoft {
                         .ok()
                     }
                 }
+                pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                where
+                    P0: windows_core::Param<
+                        windows::Foundation::TypedEventHandler<
+                            UIElement,
+                            Input::GettingFocusEventArgs,
+                        >,
+                    >,
+                {
+                    let this = self;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).GettingFocus)(
+                            windows_core::Interface::as_raw(this),
+                            handler.param().abi(),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
                 pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                     let this = self;
                     unsafe {
@@ -37829,6 +38436,22 @@ pub mod Microsoft {
                     unsafe {
                         (windows_core::Interface::vtable(this).StartBringIntoView)(
                             windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn StartBringIntoViewWithOptions<P0>(
+                    &self,
+                    options: P0,
+                ) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<BringIntoViewOptions>,
+                {
+                    let this = self;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                            windows_core::Interface::as_raw(this),
+                            options.param().abi(),
                         )
                         .ok()
                     }
@@ -46236,6 +46859,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -46478,6 +47121,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -50554,6 +51213,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -50796,6 +51475,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -54558,6 +55253,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -54800,6 +55515,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -59257,6 +59988,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -59499,6 +60250,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -63039,6 +63806,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -63281,6 +64068,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -67131,6 +67934,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -67373,6 +68196,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -71728,6 +72567,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -71970,6 +72829,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -78333,6 +79208,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -78575,6 +79470,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -81686,6 +82597,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -81928,6 +82859,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -85896,6 +86843,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -86138,6 +87105,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -90474,6 +91457,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -90716,6 +91719,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -95927,6 +96946,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -96169,6 +97208,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -99948,6 +101003,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -100190,6 +101265,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -104433,6 +105524,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -104675,6 +105786,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -108523,6 +109650,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -108765,6 +109912,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -113198,6 +114361,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -113440,6 +114623,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -117532,6 +118731,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -117774,6 +118993,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -121959,6 +123194,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -122201,6 +123456,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -126478,6 +127749,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -126720,6 +128011,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -130518,6 +131825,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -130760,6 +132087,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -134933,6 +136276,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -135175,6 +136538,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -138456,6 +139835,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -138698,6 +140097,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -142556,6 +143971,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -142798,6 +144233,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -209165,6 +210616,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -209407,6 +210878,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -212422,6 +213909,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -212664,6 +214171,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -216761,6 +218284,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -217003,6 +218546,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -221428,6 +222987,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -221670,6 +223249,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -225920,6 +227515,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -226162,6 +227777,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -229941,6 +231572,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -230183,6 +231834,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -234887,6 +236554,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -235129,6 +236816,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -240064,6 +241767,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -240306,6 +242029,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -244089,6 +245828,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -244331,6 +246090,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -248239,6 +250014,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -248481,6 +250276,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -252978,6 +254789,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -253220,6 +255051,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -256868,6 +258715,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -257110,6 +258977,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -260747,6 +262630,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -260989,6 +262892,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -264723,6 +266642,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -264965,6 +266904,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -270063,6 +272018,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -270305,6 +272280,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -274376,6 +276367,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -274618,6 +276629,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -278423,6 +280450,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -278665,6 +280712,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -282438,6 +284501,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -282680,6 +284763,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -286454,6 +288553,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -286696,6 +288815,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -291163,6 +293298,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -291405,6 +293560,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -295255,6 +297426,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -295497,6 +297688,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -298451,6 +300658,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -298693,6 +300920,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -302854,6 +305097,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -303096,6 +305359,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -307019,6 +309298,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -307261,6 +309560,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -311076,6 +313391,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -311318,6 +313653,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -315330,6 +317681,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -315572,6 +317943,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -321670,6 +324057,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -321912,6 +324319,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -326355,6 +328778,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -326597,6 +329040,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -329862,6 +332321,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -330104,6 +332583,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -333856,6 +336351,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -334098,6 +336613,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -338934,6 +341465,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -339176,6 +341727,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -343369,6 +345936,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -343611,6 +346198,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -347480,6 +350083,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -347722,6 +350345,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -351714,6 +354353,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -351956,6 +354615,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -356296,6 +358971,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -356538,6 +359233,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -361101,6 +363812,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -361343,6 +364074,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -365287,6 +368034,26 @@ pub mod Microsoft {
                             .ok()
                         }
                     }
+                    pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::TypedEventHandler<
+                                super::UIElement,
+                                super::Input::GettingFocusEventArgs,
+                            >,
+                        >,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
                     pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                         let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
                         unsafe {
@@ -365529,6 +368296,22 @@ pub mod Microsoft {
                         unsafe {
                             (windows_core::Interface::vtable(this).StartBringIntoView)(
                                 windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn StartBringIntoViewWithOptions<P0>(
+                        &self,
+                        options: P0,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::BringIntoViewOptions>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                                windows_core::Interface::as_raw(this),
+                                options.param().abi(),
                             )
                             .ok()
                         }
@@ -370370,6 +373153,27 @@ pub mod Microsoft {
                                 .ok()
                             }
                         }
+                        pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                        where
+                            P0: windows_core::Param<
+                                windows::Foundation::TypedEventHandler<
+                                    super::super::UIElement,
+                                    super::super::Input::GettingFocusEventArgs,
+                                >,
+                            >,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).GettingFocus)(
+                                    windows_core::Interface::as_raw(this),
+                                    handler.param().abi(),
+                                    &mut result__,
+                                )
+                                .map(|| result__)
+                            }
+                        }
                         pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                             let this =
                                 &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
@@ -370631,6 +373435,24 @@ pub mod Microsoft {
                             unsafe {
                                 (windows_core::Interface::vtable(this).StartBringIntoView)(
                                     windows_core::Interface::as_raw(this),
+                                )
+                                .ok()
+                            }
+                        }
+                        pub fn StartBringIntoViewWithOptions<P0>(
+                            &self,
+                            options: P0,
+                        ) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::BringIntoViewOptions>,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this)
+                                    .StartBringIntoViewWithOptions)(
+                                    windows_core::Interface::as_raw(this),
+                                    options.param().abi(),
                                 )
                                 .ok()
                             }
@@ -381245,6 +384067,27 @@ pub mod Microsoft {
                                 .ok()
                             }
                         }
+                        pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                        where
+                            P0: windows_core::Param<
+                                windows::Foundation::TypedEventHandler<
+                                    super::super::UIElement,
+                                    super::super::Input::GettingFocusEventArgs,
+                                >,
+                            >,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).GettingFocus)(
+                                    windows_core::Interface::as_raw(this),
+                                    handler.param().abi(),
+                                    &mut result__,
+                                )
+                                .map(|| result__)
+                            }
+                        }
                         pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                             let this =
                                 &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
@@ -381506,6 +384349,24 @@ pub mod Microsoft {
                             unsafe {
                                 (windows_core::Interface::vtable(this).StartBringIntoView)(
                                     windows_core::Interface::as_raw(this),
+                                )
+                                .ok()
+                            }
+                        }
+                        pub fn StartBringIntoViewWithOptions<P0>(
+                            &self,
+                            options: P0,
+                        ) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::BringIntoViewOptions>,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this)
+                                    .StartBringIntoViewWithOptions)(
+                                    windows_core::Interface::as_raw(this),
+                                    options.param().abi(),
                                 )
                                 .ok()
                             }
@@ -386073,6 +388934,27 @@ pub mod Microsoft {
                                 .ok()
                             }
                         }
+                        pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                        where
+                            P0: windows_core::Param<
+                                windows::Foundation::TypedEventHandler<
+                                    super::super::UIElement,
+                                    super::super::Input::GettingFocusEventArgs,
+                                >,
+                            >,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).GettingFocus)(
+                                    windows_core::Interface::as_raw(this),
+                                    handler.param().abi(),
+                                    &mut result__,
+                                )
+                                .map(|| result__)
+                            }
+                        }
                         pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                             let this =
                                 &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
@@ -386334,6 +389216,24 @@ pub mod Microsoft {
                             unsafe {
                                 (windows_core::Interface::vtable(this).StartBringIntoView)(
                                     windows_core::Interface::as_raw(this),
+                                )
+                                .ok()
+                            }
+                        }
+                        pub fn StartBringIntoViewWithOptions<P0>(
+                            &self,
+                            options: P0,
+                        ) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::BringIntoViewOptions>,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this)
+                                    .StartBringIntoViewWithOptions)(
+                                    windows_core::Interface::as_raw(this),
+                                    options.param().abi(),
                                 )
                                 .ok()
                             }
@@ -391028,6 +393928,27 @@ pub mod Microsoft {
                                 .ok()
                             }
                         }
+                        pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                        where
+                            P0: windows_core::Param<
+                                windows::Foundation::TypedEventHandler<
+                                    super::super::UIElement,
+                                    super::super::Input::GettingFocusEventArgs,
+                                >,
+                            >,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).GettingFocus)(
+                                    windows_core::Interface::as_raw(this),
+                                    handler.param().abi(),
+                                    &mut result__,
+                                )
+                                .map(|| result__)
+                            }
+                        }
                         pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                             let this =
                                 &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
@@ -391289,6 +394210,24 @@ pub mod Microsoft {
                             unsafe {
                                 (windows_core::Interface::vtable(this).StartBringIntoView)(
                                     windows_core::Interface::as_raw(this),
+                                )
+                                .ok()
+                            }
+                        }
+                        pub fn StartBringIntoViewWithOptions<P0>(
+                            &self,
+                            options: P0,
+                        ) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::BringIntoViewOptions>,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this)
+                                    .StartBringIntoViewWithOptions)(
+                                    windows_core::Interface::as_raw(this),
+                                    options.param().abi(),
                                 )
                                 .ok()
                             }
@@ -395511,6 +398450,27 @@ pub mod Microsoft {
                                 .ok()
                             }
                         }
+                        pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                        where
+                            P0: windows_core::Param<
+                                windows::Foundation::TypedEventHandler<
+                                    super::super::UIElement,
+                                    super::super::Input::GettingFocusEventArgs,
+                                >,
+                            >,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).GettingFocus)(
+                                    windows_core::Interface::as_raw(this),
+                                    handler.param().abi(),
+                                    &mut result__,
+                                )
+                                .map(|| result__)
+                            }
+                        }
                         pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                             let this =
                                 &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
@@ -395772,6 +398732,24 @@ pub mod Microsoft {
                             unsafe {
                                 (windows_core::Interface::vtable(this).StartBringIntoView)(
                                     windows_core::Interface::as_raw(this),
+                                )
+                                .ok()
+                            }
+                        }
+                        pub fn StartBringIntoViewWithOptions<P0>(
+                            &self,
+                            options: P0,
+                        ) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::BringIntoViewOptions>,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this)
+                                    .StartBringIntoViewWithOptions)(
+                                    windows_core::Interface::as_raw(this),
+                                    options.param().abi(),
                                 )
                                 .ok()
                             }
@@ -400207,6 +403185,27 @@ pub mod Microsoft {
                                 .ok()
                             }
                         }
+                        pub fn GettingFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                        where
+                            P0: windows_core::Param<
+                                windows::Foundation::TypedEventHandler<
+                                    super::super::UIElement,
+                                    super::super::Input::GettingFocusEventArgs,
+                                >,
+                            >,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                let mut result__ = core::mem::zeroed();
+                                (windows_core::Interface::vtable(this).GettingFocus)(
+                                    windows_core::Interface::as_raw(this),
+                                    handler.param().abi(),
+                                    &mut result__,
+                                )
+                                .map(|| result__)
+                            }
+                        }
                         pub fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()> {
                             let this =
                                 &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
@@ -400468,6 +403467,24 @@ pub mod Microsoft {
                             unsafe {
                                 (windows_core::Interface::vtable(this).StartBringIntoView)(
                                     windows_core::Interface::as_raw(this),
+                                )
+                                .ok()
+                            }
+                        }
+                        pub fn StartBringIntoViewWithOptions<P0>(
+                            &self,
+                            options: P0,
+                        ) -> windows_core::Result<()>
+                        where
+                            P0: windows_core::Param<super::super::BringIntoViewOptions>,
+                        {
+                            let this =
+                                &windows_core::Interface::cast::<super::super::IUIElement>(self)?;
+                            unsafe {
+                                (windows_core::Interface::vtable(this)
+                                    .StartBringIntoViewWithOptions)(
+                                    windows_core::Interface::as_raw(this),
+                                    options.param().abi(),
                                 )
                                 .ok()
                             }
@@ -408967,6 +411984,22 @@ pub mod Microsoft {
                             .ok()
                         })
                     }
+                    pub fn GettingFocus<P0>(handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<
+                            windows::Foundation::EventHandler<GettingFocusEventArgs>,
+                        >,
+                    {
+                        Self::IFocusManagerStatics(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).GettingFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        })
+                    }
                     pub fn RemoveGettingFocus(token: i64) -> windows_core::Result<()> {
                         Self::IFocusManagerStatics(|this| unsafe {
                             (windows_core::Interface::vtable(this).RemoveGettingFocus)(
@@ -409174,6 +412207,190 @@ pub mod Microsoft {
                             b"enum(Microsoft.UI.Xaml.Input.FocusNavigationDirection;i4)",
                         );
                 }
+                #[repr(transparent)]
+                #[derive(Clone, Debug, Eq, PartialEq)]
+                pub struct GettingFocusEventArgs(windows_core::IUnknown);
+                windows_core::imp::interface_hierarchy!(
+                    GettingFocusEventArgs,
+                    windows_core::IUnknown,
+                    windows_core::IInspectable
+                );
+                windows_core::imp::required_hierarchy!(
+                    GettingFocusEventArgs,
+                    super::RoutedEventArgs
+                );
+                impl GettingFocusEventArgs {
+                    pub fn OldFocusedElement(
+                        &self,
+                    ) -> windows_core::Result<super::DependencyObject> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).OldFocusedElement)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn NewFocusedElement(
+                        &self,
+                    ) -> windows_core::Result<super::DependencyObject> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).NewFocusedElement)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetNewFocusedElement<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::DependencyObject>,
+                    {
+                        let this = self;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetNewFocusedElement)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn FocusState(&self) -> windows_core::Result<super::FocusState> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).FocusState)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn Direction(&self) -> windows_core::Result<FocusNavigationDirection> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Direction)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn Handled(&self) -> windows_core::Result<bool> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Handled)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn SetHandled(&self, value: bool) -> windows_core::Result<()> {
+                        let this = self;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetHandled)(
+                                windows_core::Interface::as_raw(this),
+                                value,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn Cancel(&self) -> windows_core::Result<bool> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Cancel)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn SetCancel(&self, value: bool) -> windows_core::Result<()> {
+                        let this = self;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetCancel)(
+                                windows_core::Interface::as_raw(this),
+                                value,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn CorrelationId(&self) -> windows_core::Result<windows_core::GUID> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).CorrelationId)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn TryCancel(&self) -> windows_core::Result<bool> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).TryCancel)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn TrySetNewFocusedElement<P0>(
+                        &self,
+                        element: P0,
+                    ) -> windows_core::Result<bool>
+                    where
+                        P0: windows_core::Param<super::DependencyObject>,
+                    {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).TrySetNewFocusedElement)(
+                                windows_core::Interface::as_raw(this),
+                                element.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn OriginalSource(
+                        &self,
+                    ) -> windows_core::Result<windows_core::IInspectable> {
+                        let this = &windows_core::Interface::cast::<super::IRoutedEventArgs>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).OriginalSource)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                }
+                impl windows_core::RuntimeType for GettingFocusEventArgs {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_class::<Self, IGettingFocusEventArgs>();
+                }
+                unsafe impl windows_core::Interface for GettingFocusEventArgs {
+                    type Vtable = <IGettingFocusEventArgs as windows_core::Interface>::Vtable;
+                    const IID: windows_core::GUID =
+                        <IGettingFocusEventArgs as windows_core::Interface>::IID;
+                }
+                impl windows_core::RuntimeName for GettingFocusEventArgs {
+                    const NAME: &'static str = "Microsoft.UI.Xaml.Input.GettingFocusEventArgs";
+                }
+                unsafe impl Send for GettingFocusEventArgs {}
+                unsafe impl Sync for GettingFocusEventArgs {}
                 windows_core::imp::define_interface!(
                     IContextRequestedEventArgs,
                     IContextRequestedEventArgs_Vtbl,
@@ -409686,6 +412903,13 @@ pub mod Microsoft {
                 pub trait IFocusManagerStatics_Impl: windows_core::IUnknownImpl {
                     fn RemoveGotFocus(&self, token: i64) -> windows_core::Result<()>;
                     fn RemoveLostFocus(&self, token: i64) -> windows_core::Result<()>;
+                    fn GettingFocus(
+                        &self,
+                        handler: windows_core::Ref<
+                            '_,
+                            windows::Foundation::EventHandler<GettingFocusEventArgs>,
+                        >,
+                    ) -> windows_core::Result<i64>;
                     fn RemoveGettingFocus(&self, token: i64) -> windows_core::Result<()>;
                     fn RemoveLosingFocus(&self, token: i64) -> windows_core::Result<()>;
                     fn TryMoveFocusWithOptions(
@@ -409757,6 +412981,29 @@ pub mod Microsoft {
                                 let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
                                     as *const Identity);
                                 IFocusManagerStatics_Impl::RemoveLostFocus(this, token).into()
+                            }
+                        }
+                        unsafe extern "system" fn GettingFocus<
+                            Identity: IFocusManagerStatics_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            handler: *mut core::ffi::c_void,
+                            result__: *mut i64,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IFocusManagerStatics_Impl::GettingFocus(
+                                    this,
+                                    core::mem::transmute_copy(&handler),
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
                             }
                         }
                         unsafe extern "system" fn RemoveGettingFocus<
@@ -410035,7 +413282,7 @@ pub mod Microsoft {
                             RemoveGotFocus: RemoveGotFocus::<Identity, OFFSET>,
                             LostFocus: 0,
                             RemoveLostFocus: RemoveLostFocus::<Identity, OFFSET>,
-                            GettingFocus: 0,
+                            GettingFocus: GettingFocus::<Identity, OFFSET>,
                             RemoveGettingFocus: RemoveGettingFocus::<Identity, OFFSET>,
                             LosingFocus: 0,
                             RemoveLosingFocus: RemoveLosingFocus::<Identity, OFFSET>,
@@ -410080,7 +413327,12 @@ pub mod Microsoft {
                         i64,
                     )
                         -> windows_core::HRESULT,
-                    GettingFocus: usize,
+                    pub GettingFocus: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *mut i64,
+                    )
+                        -> windows_core::HRESULT,
                     pub RemoveGettingFocus: unsafe extern "system" fn(
                         *mut core::ffi::c_void,
                         i64,
@@ -410157,6 +413409,353 @@ pub mod Microsoft {
                             *mut core::ffi::c_void,
                             *mut *mut core::ffi::c_void,
                         ) -> windows_core::HRESULT,
+                }
+                windows_core::imp::define_interface!(
+                    IGettingFocusEventArgs,
+                    IGettingFocusEventArgs_Vtbl,
+                    0x37fd3af0_bd3c_5bf5_a9cd_71a1e87af950
+                );
+                impl windows_core::RuntimeType for IGettingFocusEventArgs {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                impl windows_core::RuntimeName for IGettingFocusEventArgs {
+                    const NAME: &'static str = "Microsoft.UI.Xaml.Input.IGettingFocusEventArgs";
+                }
+                pub trait IGettingFocusEventArgs_Impl: windows_core::IUnknownImpl {
+                    fn OldFocusedElement(&self) -> windows_core::Result<super::DependencyObject>;
+                    fn NewFocusedElement(&self) -> windows_core::Result<super::DependencyObject>;
+                    fn SetNewFocusedElement(
+                        &self,
+                        value: windows_core::Ref<'_, super::DependencyObject>,
+                    ) -> windows_core::Result<()>;
+                    fn FocusState(&self) -> windows_core::Result<super::FocusState>;
+                    fn Direction(&self) -> windows_core::Result<FocusNavigationDirection>;
+                    fn Handled(&self) -> windows_core::Result<bool>;
+                    fn SetHandled(&self, value: bool) -> windows_core::Result<()>;
+                    fn Cancel(&self) -> windows_core::Result<bool>;
+                    fn SetCancel(&self, value: bool) -> windows_core::Result<()>;
+                    fn CorrelationId(&self) -> windows_core::Result<windows_core::GUID>;
+                    fn TryCancel(&self) -> windows_core::Result<bool>;
+                    fn TrySetNewFocusedElement(
+                        &self,
+                        element: windows_core::Ref<'_, super::DependencyObject>,
+                    ) -> windows_core::Result<bool>;
+                }
+                impl IGettingFocusEventArgs_Vtbl {
+                    pub const fn new<Identity: IGettingFocusEventArgs_Impl, const OFFSET: isize>(
+                    ) -> Self {
+                        unsafe extern "system" fn OldFocusedElement<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IGettingFocusEventArgs_Impl::OldFocusedElement(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn NewFocusedElement<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IGettingFocusEventArgs_Impl::NewFocusedElement(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        core::mem::forget(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn SetNewFocusedElement<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            value: *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IGettingFocusEventArgs_Impl::SetNewFocusedElement(
+                                    this,
+                                    core::mem::transmute_copy(&value),
+                                )
+                                .into()
+                            }
+                        }
+                        unsafe extern "system" fn FocusState<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut super::FocusState,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IGettingFocusEventArgs_Impl::FocusState(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn Direction<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut FocusNavigationDirection,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IGettingFocusEventArgs_Impl::Direction(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn Handled<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IGettingFocusEventArgs_Impl::Handled(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn SetHandled<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            value: bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IGettingFocusEventArgs_Impl::SetHandled(this, value).into()
+                            }
+                        }
+                        unsafe extern "system" fn Cancel<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IGettingFocusEventArgs_Impl::Cancel(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn SetCancel<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            value: bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IGettingFocusEventArgs_Impl::SetCancel(this, value).into()
+                            }
+                        }
+                        unsafe extern "system" fn CorrelationId<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut windows_core::GUID,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IGettingFocusEventArgs_Impl::CorrelationId(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn TryCancel<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            result__: *mut bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IGettingFocusEventArgs_Impl::TryCancel(this) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn TrySetNewFocusedElement<
+                            Identity: IGettingFocusEventArgs_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            element: *mut core::ffi::c_void,
+                            result__: *mut bool,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IGettingFocusEventArgs_Impl::TrySetNewFocusedElement(
+                                    this,
+                                    core::mem::transmute_copy(&element),
+                                ) {
+                                    Ok(ok__) => {
+                                        result__.write(core::mem::transmute_copy(&ok__));
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => err.into(),
+                                }
+                            }
+                        }
+                        Self {
+                            base__: windows_core::IInspectable_Vtbl::new::<
+                                Identity,
+                                IGettingFocusEventArgs,
+                                OFFSET,
+                            >(),
+                            OldFocusedElement: OldFocusedElement::<Identity, OFFSET>,
+                            NewFocusedElement: NewFocusedElement::<Identity, OFFSET>,
+                            SetNewFocusedElement: SetNewFocusedElement::<Identity, OFFSET>,
+                            FocusState: FocusState::<Identity, OFFSET>,
+                            Direction: Direction::<Identity, OFFSET>,
+                            Handled: Handled::<Identity, OFFSET>,
+                            SetHandled: SetHandled::<Identity, OFFSET>,
+                            InputDevice: 0,
+                            Cancel: Cancel::<Identity, OFFSET>,
+                            SetCancel: SetCancel::<Identity, OFFSET>,
+                            CorrelationId: CorrelationId::<Identity, OFFSET>,
+                            TryCancel: TryCancel::<Identity, OFFSET>,
+                            TrySetNewFocusedElement: TrySetNewFocusedElement::<Identity, OFFSET>,
+                        }
+                    }
+                    pub fn matches(iid: &windows_core::GUID) -> bool {
+                        iid == &<IGettingFocusEventArgs as windows_core::Interface>::IID
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IGettingFocusEventArgs_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub OldFocusedElement: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub NewFocusedElement: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetNewFocusedElement: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub FocusState: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut super::FocusState,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Direction: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut FocusNavigationDirection,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Handled: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut bool,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetHandled: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        bool,
+                    )
+                        -> windows_core::HRESULT,
+                    InputDevice: usize,
+                    pub Cancel: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut bool,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetCancel: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        bool,
+                    )
+                        -> windows_core::HRESULT,
+                    pub CorrelationId: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut windows_core::GUID,
+                    )
+                        -> windows_core::HRESULT,
+                    pub TryCancel: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut bool,
+                    )
+                        -> windows_core::HRESULT,
+                    pub TrySetNewFocusedElement: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *mut bool,
+                    )
+                        -> windows_core::HRESULT,
                 }
                 windows_core::imp::define_interface!(
                     IKeyRoutedEventArgs,

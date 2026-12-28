@@ -66,6 +66,7 @@ use windows::System::VirtualKey;
 use windows_core::{IInspectable, Interface, HSTRING};
 
 use crate::drag::{At, Landing, Mark, RowTarget};
+use crate::focus_reveal::{reveal_around, TabbedInto};
 use crate::layout::ListScrollTarget;
 use crate::table::selection_gesture;
 use crate::to_error;
@@ -703,6 +704,8 @@ struct ListInner {
     failed_window: Cell<Option<RowWindow>>,
     /// Whether rows are being built right now. Prevents nested rebuilds.
     rebuilding: Cell<bool>,
+    /// Whether Tab is what brings the focus in, for [`List::reveal_tabbed_focus`].
+    tabbed_into: TabbedInto,
     /// The selected rows (ascending). Rows outside the window are included, so this is
     /// the source of truth, not the `ListView`.
     selected: RefCell<Vec<usize>>,
@@ -845,6 +848,7 @@ impl List {
             built_start: Cell::new(0),
             failed_window: Cell::new(None),
             rebuilding: Cell::new(false),
+            tabbed_into: TabbedInto::default(),
             selected: RefCell::new(Vec::new()),
             anchor: Cell::new(None),
             pointer_row: Cell::new(None),
@@ -895,10 +899,17 @@ impl List {
         this.install_reorder_events()?;
 
         let state = UiThreadCell::new(Rc::downgrade(&this.0));
-        let got_focus = RoutedEventHandler::new(move |_, _| {
+        let got_focus = RoutedEventHandler::new(move |_, args| {
+            let source = args.as_ref().and_then(|args| args.OriginalSource().ok());
             let _ = state.try_with_mut(|weak| {
                 if let Some(inner) = weak.upgrade() {
-                    List(inner).keep_focus_on_screen();
+                    let list = List(inner);
+                    // 行へ付け直すと、その移動で印が書き換わる。先に読む。
+                    let tabbed = list.0.tabbed_into.take();
+                    list.keep_focus_on_screen();
+                    if tabbed {
+                        list.reveal_tabbed_focus(source);
+                    }
                 }
             });
             Ok(())
@@ -906,6 +917,10 @@ impl List {
         this.0
             .list_view
             .GotFocus(&got_focus)
+            .map_err(|e| to_error("subscribe to List focus changes", e))?;
+        this.0
+            .tabbed_into
+            .watch(&this.0.list_view)
             .map_err(|e| to_error("subscribe to List focus changes", e))?;
 
         // `layout` のホイール補助は、子要素の上でも `ScrollViewer` を動かせる
@@ -1751,6 +1766,34 @@ impl List {
         self.focus_nearest(target, index, state, false);
     }
 
+    /// Shows the element Tab moved the focus to in the `Scroll` around, if this one scrolls
+    /// itself. `source` is what got the focus: a row, or a control in one.
+    fn reveal_tabbed_focus(&self, source: Option<IInspectable>) {
+        if !self.height_is_limited() {
+            return;
+        }
+        // 画面の中の行へ移し直した (`keep_focus_on_screen`) あとなら、そちらを見せる。
+        if self.reveal_focused_row() {
+            return;
+        }
+        if let Some(source) = source.and_then(|source| source.cast::<UIElement>().ok()) {
+            reveal_around(&self.native_element(), &self.0.scroll, &source);
+        }
+    }
+
+    /// Shows the row holding the focus in the `Scroll` around. `false` if no row has it.
+    fn reveal_focused_row(&self) -> bool {
+        let row = self.focused_row().and_then(|(index, _)| {
+            let offset = index.checked_sub(self.0.built_start.get())?;
+            self.0.native_rows.borrow().get(offset).cloned()
+        });
+        let Some(row) = row.and_then(|row| row.cast::<UIElement>().ok()) else {
+            return false;
+        };
+        reveal_around(&self.native_element(), &self.0.scroll, &row);
+        true
+    }
+
     /// Whether built row `index` is drawn over the visible part of the list, going by where
     /// the row itself is placed rather than by `VerticalOffset`.
     ///
@@ -1855,6 +1898,7 @@ impl List {
         // 行が窓から外れると XAML が画面の外の行へフォーカスを移し、遅れてそこへ飛ぶので、
         // 押下と解放の間だとクリックまで失われる。キーで移るときの位置は `move_cursor` が
         // 決める。高さが行に従うリストをスクロールするのは親なので、そのまま任せる。
+        // 止めると外側の `Scroll` へも伝わらなくなるので、そちらは `focus_reveal` で頼む。
         let _ = self
             .0
             .scroll
@@ -2050,7 +2094,12 @@ impl List {
                     && state
                         .try_with_mut(|weak| {
                             weak.upgrade().is_some_and(|inner| {
-                                List(inner).move_cursor(index, motion, modifiers)
+                                let list = List(inner);
+                                let moved = list.move_cursor(index, motion, modifiers);
+                                if moved {
+                                    list.reveal_focused_row();
+                                }
+                                moved
                             })
                         })
                         .unwrap_or(false);

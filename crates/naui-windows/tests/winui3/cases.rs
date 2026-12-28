@@ -218,6 +218,14 @@ const CASES: &[Case] = &[
         list_tab_focuses_a_row_on_screen,
     ),
     (
+        "Tab で入ったリストの行を外側の Scroll が見せる",
+        list_tab_shows_the_row_in_the_outer_scroll,
+    ),
+    (
+        "クリックで呼んだ focus_previous で入ったリストの行も外側の Scroll が見せる",
+        list_focus_previous_from_a_click_shows_the_row_in_the_outer_scroll,
+    ),
+    (
         "組み立ての途中で失敗しても、残った行を管理し続ける",
         list_keeps_the_rows_a_failed_build_left,
     ),
@@ -328,6 +336,14 @@ const CASES: &[Case] = &[
     (
         "表へ Tab で入ると画面の中の行へフォーカスが付く",
         table_tab_focuses_a_row_on_screen,
+    ),
+    (
+        "Tab で入った表の行を外側の Scroll が見せる",
+        table_tab_shows_the_row_in_the_outer_scroll,
+    ),
+    (
+        "クリックで呼んだ focus_previous で入った表の行も外側の Scroll が見せる",
+        table_focus_previous_from_a_click_shows_the_row_in_the_outer_scroll,
     ),
     (
         "トーストが消えるとフォーカスは操作ボタンへ入る前の場所へ戻る",
@@ -15305,6 +15321,329 @@ fn tab_focus_scenario(ui: &Ui, list: &(impl RowsForInput + Widget)) -> Result<()
         std::panic::resume_unwind(panic);
     }
     Ok(())
+}
+
+/// A list out of view in the `Scroll` around it comes into view when keys bring the focus
+/// into it. Focus changes do not scroll a list that scrolls itself, and that must not keep
+/// the outer `Scroll` from showing where the focus went.
+fn list_tab_shows_the_row_in_the_outer_scroll(ui: &Ui) -> Result<()> {
+    outer_scroll_scenario(ui, &outer_scroll_list(ui)?)
+}
+
+fn outer_scroll_list(ui: &Ui) -> Result<naui_windows::List> {
+    let list = ui.list()?;
+    list.set_items(&naui_core::ListItem::list(
+        (0..1_000).map(|index| format!("行 {index}")),
+    ));
+    list.set_sizing(Sizing::fixed(240.0, 160.0));
+    Ok(list)
+}
+
+/// [`list_tab_shows_the_row_in_the_outer_scroll`] on a `Table`.
+fn table_tab_shows_the_row_in_the_outer_scroll(ui: &Ui) -> Result<()> {
+    outer_scroll_scenario(ui, &outer_scroll_table(ui)?)
+}
+
+fn outer_scroll_table(ui: &Ui) -> Result<naui_windows::Table> {
+    let table = ui.table()?;
+    table.set_columns(&[naui_core::TableColumn::new("名前")]);
+    table.set_row_builder(1_000, |index| {
+        Ok(naui_windows::TableCells::new().text(format!("行 {index}")))
+    });
+    table.set_sizing(Sizing::fixed(240.0, 160.0));
+    Ok(table)
+}
+
+/// An app may move the focus itself, from the click of a button. XAML then moves it in the
+/// `Pointer` state, as a click in the list would, and it lands on a row out of view in a list
+/// that never had the focus. naui moving it on to a row in view must not hide that it came
+/// from outside.
+fn list_focus_previous_from_a_click_shows_the_row_in_the_outer_scroll(ui: &Ui) -> Result<()> {
+    outer_scroll_click_scenario(ui, &outer_scroll_list(ui)?)
+}
+
+/// [`list_focus_previous_from_a_click_shows_the_row_in_the_outer_scroll`] on a `Table`.
+fn table_focus_previous_from_a_click_shows_the_row_in_the_outer_scroll(ui: &Ui) -> Result<()> {
+    outer_scroll_click_scenario(ui, &outer_scroll_table(ui)?)
+}
+
+fn outer_scroll_click_scenario(ui: &Ui, list: &(impl RowsForInput + Widget)) -> Result<()> {
+    use windows::Foundation::Point as XamlPoint;
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
+    use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+
+    let (window, outer, _, after) = outer_scroll_window(ui, list)?;
+    let moved = Rc::new(Cell::new(false));
+    {
+        let window = window.clone();
+        let moved = moved.clone();
+        after.on_click(move || moved.set(window.focus_previous()));
+    }
+    run_shown_for_input(&window, list, |hwnd, list| {
+        let settle = || pump_until(Duration::from_millis(500), || false);
+        let corner = |element: &FrameworkElement, to: Option<&UIElement>, x: f32, y: f32| {
+            element
+                .TransformToVisual(to)
+                .and_then(|to| to.TransformPoint(XamlPoint { X: x, Y: y }))
+                .expect("位置")
+        };
+        let frame = native::<UIElement>(&outer);
+        let button = native::<FrameworkElement>(&after);
+        let list_bottom = || {
+            let list = native::<FrameworkElement>(list);
+            let height = list.ActualHeight().expect("高さ") as f32;
+            corner(&list, Some(&frame), 0.0, height).Y
+        };
+        // フォーカスの行の下端。行に無ければ `None`。
+        let row_bottom = || {
+            let row = built_list_row(list, focused_list_row(list)?)?;
+            let height = row.ActualHeight().ok()? as f32;
+            Some(corner(&row.cast().ok()?, Some(&frame), 0.0, height).Y)
+        };
+        list.scroll_to_row(500);
+        settle();
+        let inner_before = list.scroller().VerticalOffset().expect("位置");
+        let top = f64::from(corner(&button, Some(&frame), 0.0, 0.0).Y);
+        outer.scroll_to(0.0, outer.metrics().y + top);
+        settle();
+        assert!(list_bottom() <= 1.0, "一覧が上へ隠れていること");
+
+        let at = corner(&button, None, 12.0, 12.0);
+        // SAFETY: HWND は window が閉じるまで有効で、UI スレッドから読んでいる。
+        let scale = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
+        let mut point = POINT {
+            x: (at.X * scale) as i32,
+            y: (at.Y * scale) as i32,
+        };
+        if !foreground_is_ours() {
+            println!("     (前面を取られたので、確かめずに通す)");
+            return None;
+        }
+        // SAFETY: `point` はこの関数の中で生きている。ほかの引数は値だけ。
+        unsafe {
+            let _ = ClientToScreen(hwnd, &mut point);
+            let _ = SetCursorPos(point.x, point.y);
+        }
+        pump_until(Duration::from_millis(150), || false);
+        send_input(mouse_input(MOUSEEVENTF_LEFTDOWN, 0));
+        send_input(mouse_input(MOUSEEVENTF_LEFTUP, 0));
+        pump_until(Duration::from_secs(3), || {
+            row_bottom().is_some_and(|bottom| bottom > 1.0)
+        });
+        settle();
+        assert!(moved.get(), "クリックで focus_previous が移すこと");
+        assert!(
+            row_bottom().is_some_and(|bottom| bottom > 1.0),
+            "フォーカスの行が外側の Scroll で見えること: 行 {:?} の下端 {:?}",
+            focused_list_row(list),
+            row_bottom()
+        );
+        let inner_after = list.scroller().VerticalOffset().expect("位置");
+        assert!(
+            (inner_after - inner_before).abs() < 1.0,
+            "一覧の中の位置は変わらないこと: {inner_before} → {inner_after}"
+        );
+        Some(())
+    })
+}
+
+/// A window with `list` far down a `Scroll`, and the buttons right before and after it in
+/// the Tab order.
+fn outer_scroll_window(
+    ui: &Ui,
+    list: &impl Widget,
+) -> Result<(
+    naui_windows::Window,
+    naui_windows::Scroll,
+    naui_windows::Button,
+    naui_windows::Button,
+)> {
+    let window = ui.window("外側の Scroll と Tab", 320.0, 320.0)?;
+    let outer = ui.scroll()?;
+    let stack = ui.stack(Orientation::Vertical)?;
+    let before = ui.button("手前")?;
+    let after = ui.button("すぐ後ろ")?;
+    let filler = |count: usize| -> Result<()> {
+        for index in 0..count {
+            stack.append(&ui.label(&format!("間の文字 {index}"))?);
+        }
+        Ok(())
+    };
+    stack.append(&before);
+    filler(20)?;
+    stack.append(list);
+    stack.append(&after);
+    filler(20)?;
+    outer.set_child(&stack);
+    outer.set_sizing(Sizing::fill());
+    window.set_child(&outer);
+    Ok((window, outer, before, after))
+}
+
+fn outer_scroll_scenario(ui: &Ui, list: &(impl RowsForInput + Widget)) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
+    use naui_winui3::Microsoft::UI::Xaml::FocusState;
+    use windows::Foundation::Point as XamlPoint;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_SHIFT, VK_TAB};
+
+    let (window, outer, before, after) = outer_scroll_window(ui, list)?;
+
+    run_shown_for_input(&window, list, |hwnd, list| {
+        let inner = list.scroller();
+        let settle = || pump_until(Duration::from_millis(500), || false);
+        let inner_offset = || inner.VerticalOffset().expect("位置");
+        // 外側の表示領域の上端から測った、要素の上端と下端。
+        let span = |element: &FrameworkElement| {
+            let top = element
+                .TransformToVisual(&native::<UIElement>(&outer))
+                .and_then(|to| to.TransformPoint(XamlPoint { X: 0.0, Y: 0.0 }))
+                .expect("位置");
+            let top = f64::from(top.Y);
+            (top, top + element.ActualHeight().expect("高さ"))
+        };
+        let list_span = || span(&native::<FrameworkElement>(list));
+        let viewport = outer.metrics().viewport_height;
+        // 行の一部は一覧の中でも切れていることがある。外側が見せるのは残りの部分。
+        let row_in_view = || {
+            let (inner_top, inner_bottom) =
+                span(&inner.cast::<FrameworkElement>().expect("ScrollViewer"));
+            focused_list_row(list)
+                .and_then(|index| built_list_row(list, index))
+                .and_then(|row| row.cast::<FrameworkElement>().ok())
+                .is_some_and(|row| {
+                    let (top, bottom) = span(&row);
+                    let (top, bottom) = (top.max(inner_top), bottom.min(inner_bottom));
+                    bottom > top && top > -1.0 && bottom < viewport + 1.0
+                })
+        };
+        let focus = |button: &naui_windows::Button| {
+            let _ = native::<XamlButton>(button).Focus(FocusState::Keyboard);
+            pump_until(FOCUS_TIMEOUT, || {
+                native::<Control>(button).FocusState() != Ok(FocusState::Unfocused)
+            });
+            settle();
+        };
+
+        list.scroll_to_row(500);
+        settle();
+        list.set_selection(&[3]);
+        let inner_before = inner_offset();
+        let entered = |what: &str| -> Option<()> {
+            pump_until(Duration::from_secs(3), row_in_view);
+            settle();
+            let Some(row) = focused_list_row(list) else {
+                println!("     (Tab で行へ入らない環境なので、確かめずに通す)");
+                return None;
+            };
+            assert!(
+                row_in_view(),
+                "{what}: フォーカスの行 {row} が外側の Scroll で見えること: 一覧 {:?} 表示領域の高さ {viewport}",
+                list_span()
+            );
+            assert!(
+                (inner_offset() - inner_before).abs() < 1.0,
+                "{what}: 一覧の中の位置は変わらないこと: {inner_before} → {}",
+                inner_offset()
+            );
+            assert_eq!(list.selection(), [3], "{what}: 選択は変わらないこと");
+            Some(())
+        };
+
+        // 下へスクロールして一覧を見えなくし、すぐ後ろのボタンから戻る。
+        focus(&after);
+        let (top, _) = span(&native::<FrameworkElement>(&after));
+        outer.scroll_to(0.0, outer.metrics().y + top);
+        settle();
+        assert!(
+            list_span().1 <= 1.0,
+            "一覧が上へ隠れていること: {:?}",
+            list_span()
+        );
+        press_nav_key(&[VK_SHIFT], VK_TAB)?;
+        entered("Shift+Tab")?;
+
+        // 上からも同じ。
+        focus(&before);
+        outer.scroll_to(0.0, 0.0);
+        settle();
+        assert!(
+            list_span().0 >= viewport,
+            "一覧が下へ隠れていること: {:?}",
+            list_span()
+        );
+        press_nav_key(&[], VK_TAB)?;
+        entered("Tab")?;
+
+        // 行を組み立て直すとフォーカスを付け直すが、キーで移ったのではないので引き戻さない。
+        // 外側が少し動くことはある: 行が無い間に XAML が後ろのボタンへフォーカスを移し、
+        // それを見せようとする。
+        let away = outer.metrics().y + list_span().1 + 20.0;
+        outer.scroll_to(0.0, away);
+        settle();
+        assert!(
+            list_span().1 <= 1.0,
+            "一覧が上へ隠れていること: {:?}",
+            list_span()
+        );
+        list.refresh();
+        settle();
+        assert!(
+            !row_in_view(),
+            "refresh でフォーカスの行まで戻らないこと: {:?}",
+            list_span()
+        );
+
+        // 見えなくなった一覧の中でキーを押すと、移った先の行を見せる。
+        if let Some(row) = focused_list_row(list) {
+            press_nav_key(&[], VK_DOWN)?;
+            pump_until(Duration::from_secs(3), row_in_view);
+            assert_eq!(list.selection(), [row + 1], "↓: 次の行を選ぶこと");
+            assert!(
+                row_in_view(),
+                "↓: 移った先の行が見えること: {:?}",
+                list_span()
+            );
+        } else {
+            panic!("refresh のあともフォーカスは行にあること");
+        }
+
+        // 端で半分隠れた行をクリックしても、外側は動かない。
+        focus(&after);
+        let half_hidden = (inner_offset() / list.row_height()).ceil() as usize;
+        let row = built_list_row(list, half_hidden).expect("一覧の中で見えている最初の行");
+        let (top, bottom) = span(&row.cast::<FrameworkElement>().expect("行"));
+        outer.scroll_to(0.0, outer.metrics().y + (top + bottom) / 2.0);
+        settle();
+        let clicked_at = outer.metrics().y;
+        for index in [half_hidden + 1, half_hidden] {
+            let press = || {
+                use windows::Win32::UI::Input::KeyboardAndMouse::{
+                    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+                };
+                send_input(mouse_input(MOUSEEVENTF_LEFTDOWN, 0));
+                send_input(mouse_input(MOUSEEVENTF_LEFTUP, 0));
+            };
+            for _ in 0..3 {
+                aim_at_row_spot(hwnd, list, index, 40.0, 0.9)?;
+                press();
+                pump_until(Duration::from_secs(1), || list.selection() == [index]);
+                if list.selection() == [index] {
+                    break;
+                }
+            }
+            settle();
+            assert_eq!(list.selection(), [index], "クリックした行を選ぶこと");
+            assert!(
+                (outer.metrics().y - clicked_at).abs() < 1.0,
+                "クリックで外側が動かないこと: {clicked_at} → {}",
+                outer.metrics().y
+            );
+        }
+        Some(())
+    })
 }
 
 /// [`list_refresh_inside_the_builder_starts_over`] on a `Table`.

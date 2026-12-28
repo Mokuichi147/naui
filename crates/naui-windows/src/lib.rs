@@ -59,6 +59,7 @@ mod file_saver;
 mod flow;
 mod focus;
 mod focus_return;
+mod focus_reveal;
 mod group;
 mod interaction;
 mod keys;
