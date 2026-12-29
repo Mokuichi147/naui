@@ -68,7 +68,30 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSString",
     "NSUndoManager",
 ] }
-objc2-ui-kit = "0.3"
+objc2-ui-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSAttributedString",
+    "NSLayoutManager",
+    "NSParagraphStyle",
+    "NSText",
+    "NSTextContainer",
+    "NSTextStorage",
+    "UIColor",
+    "UIContentSizeCategoryAdjusting",
+    "UIFont",
+    "UIFontDescriptor",
+    "UIFontMetrics",
+    "UIGeometry",
+    "UIInterface",
+    "UIResponder",
+    "UIScrollView",
+    "UITextInput",
+    "UITextInputTraits",
+    "UITextView",
+    "UIView",
+    "objc2-core-foundation",
+    "objc2-quartz-core",
+] }
 
 # GtkSourceView 5。naui-gtk と同じ gtk4 0.9 / glib 0.20 と組むのは 0.9。
 # 配色を暗い外観に合わせるため、naui-gtk と同じ libadwaita の StyleManager を見る。

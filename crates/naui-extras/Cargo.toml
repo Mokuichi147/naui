@@ -65,7 +65,24 @@ objc2 = "0.6"
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "objc2"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "objc2-core-foundation"] }
-objc2-ui-kit = "0.3"
+objc2-ui-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSParagraphStyle",
+    "NSText",
+    "UIAccessibility",
+    "UIAccessibilityConstants",
+    "UIColor",
+    "UIFont",
+    "UIFontDescriptor",
+    "UIFontMetrics",
+    "UIInterface",
+    "UILabel",
+    "UIResponder",
+    "UITraitCollection",
+    "UIView",
+    "objc2-core-foundation",
+    "objc2-quartz-core",
+] }
 
 # Linux: CSS のクラスを付けた GtkLabel。naui-gtk と同じ gtk4 の系列に揃える。
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
