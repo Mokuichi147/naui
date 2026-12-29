@@ -87,6 +87,7 @@ fn main() {
     println!("{} を書き出しました (投影できなかったメンバー: {skipped} 件)", out.display());
 
     fix_collection_paths(&out);
+    inline_methods(&out);
 }
 
 /// `windows_collections` と `windows_numerics` に無い型への参照を `windows` 側へ向け直す。
@@ -105,6 +106,26 @@ fn fix_collection_paths(out: &Path) {
         );
     }
     std::fs::write(out, source).expect("bindings.rs を書き戻せません");
+}
+
+/// 公開メソッドへ `#[inline]` を付ける。
+///
+/// 投影は継承元のメソッドを各クラスへ複製するので 2 万個を超えるが、使うのは
+/// ごく一部。付けないと全部が naui-winui3 のコンパイルで機械語になり、naui を使う
+/// アプリのビルド時間と `target` の容量を押し上げる。付ければ、呼んだものだけが
+/// 呼んだ側で機械語になる。
+fn inline_methods(out: &Path) {
+    let source = std::fs::read_to_string(out).expect("生成した bindings.rs を読めません");
+    let mut inlined = String::with_capacity(source.len() + source.len() / 16);
+    for line in source.split_inclusive('\n') {
+        let body = line.trim_start_matches(' ');
+        if body.starts_with("pub fn ") || body.starts_with("pub unsafe fn ") {
+            inlined.push_str(&line[..line.len() - body.len()]);
+            inlined.push_str("#[inline]\n");
+        }
+        inlined.push_str(line);
+    }
+    std::fs::write(out, inlined).expect("bindings.rs を書き戻せません");
 }
 
 /// このツールから見たリポジトリのルート。
