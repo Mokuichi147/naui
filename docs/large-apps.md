@@ -552,6 +552,29 @@ Crates that do not depend on each other (the three screens and the store) are
 compiled in parallel, so a wide, shallow graph also makes a full rebuild of the
 app's own crates faster than a deep chain.
 
+## Build settings for your app
+
+Cargo reads `[profile]` only from the `Cargo.toml` at the root of the workspace being
+built. naui cannot set these for you, so put them in your app's:
+
+```toml
+# Backtraces keep file names and line numbers; a debugger no longer shows the
+# values of variables. Set CARGO_PROFILE_DEV_DEBUG=full for a build that does.
+[profile.dev]
+debug = "line-tables-only"
+
+# No debug information for dependencies, naui included.
+[profile.dev.package."*"]
+debug = false
+```
+
+This makes `target` smaller; it does not make builds noticeably faster. For a
+one-window app on macOS, `target` took 213 MB with these settings instead of 370 MB.
+
+The `objc2` crates have a feature for each class, and naui turns on only the ones it
+uses. If your app calls AppKit or UIKit itself through those crates, list the
+features it needs in its own `Cargo.toml`.
+
 ## Where to draw the boundaries
 
 From the table above:
