@@ -4172,7 +4172,7 @@ fn toast_puts_focus_back_where_it_came_from(ui: &Ui) -> Result<()> {
 /// button and press Enter. `on_action` runs and focus goes back to that button.
 fn toast_action_by_keys_puts_focus_back(ui: &Ui) -> Result<()> {
     use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
-    use naui_winui3::Microsoft::UI::Xaml::FocusState;
+    use naui_winui3::Microsoft::UI::Xaml::{FocusState, RoutedEventHandler, UIElement};
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_TAB};
 
     with_toast_focus_window(
@@ -4204,15 +4204,31 @@ fn toast_action_by_keys_puts_focus_back(ui: &Ui) -> Result<()> {
             pump_until(FOCUS_TIMEOUT, || {
                 toast_action_button(&toast, "元に戻す").is_some()
             });
+            // naui は `LostFocus` で戻り先を覚える。フォーカスが移ったあとに遅れて届くので、
+            // それを待ってから Enter を押す。
+            let left = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let _ = native::<UIElement>(origin).LostFocus(&RoutedEventHandler::new({
+                let left = left.clone();
+                move |_, _| {
+                    left.store(true, std::sync::atomic::Ordering::Relaxed);
+                    Ok(())
+                }
+            }));
             let outcome = (|| {
                 press_nav_key(&[], VK_TAB)?;
-                let on_action = toast_action_button(&toast, "元に戻す")
-                    .and_then(|b| b.FocusState().ok())
-                    .is_some_and(|s| s != FocusState::Unfocused);
-                if !on_action {
+                let on_action = || {
+                    toast_action_button(&toast, "元に戻す")
+                        .and_then(|b| b.FocusState().ok())
+                        .is_some_and(|s| s != FocusState::Unfocused)
+                };
+                pump_until(Duration::from_secs(1), on_action);
+                if !on_action() {
                     println!("     (Tab で操作ボタンへ入らない環境なので、確かめずに通す)");
                     return None;
                 }
+                pump_until(Duration::from_secs(1), || {
+                    left.load(std::sync::atomic::Ordering::Relaxed)
+                });
                 press_nav_key(&[], VK_RETURN)?;
                 Some(())
             })();
@@ -8453,10 +8469,81 @@ pub(crate) fn pump_until(timeout: Duration, mut done: impl FnMut() -> bool) {
                 let _ = TranslateMessage(&message);
                 DispatchMessageW(&message);
             } else {
-                std::thread::sleep(Duration::from_millis(5));
+                wait_for_message();
             }
         }
     }
+}
+
+/// Sleeps until a message comes, for at most 5 ms so the caller can check its condition.
+///
+/// It must not be a plain sleep: WinUI works through what is queued a message at a time and
+/// posts the next one as it handles the last, so each step would cost the whole sleep.
+fn wait_for_message() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MsgWaitForMultipleObjectsEx, MWMO_INPUTAVAILABLE, QS_ALLINPUT,
+    };
+
+    // SAFETY: 待つハンドルは無く、残りの引数は値だけ。
+    unsafe { MsgWaitForMultipleObjectsEx(None, 5, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+}
+
+/// How long nothing may happen for [`settle`] to take the window as settled: a few frames.
+const QUIET: Duration = Duration::from_millis(50);
+
+/// A message handled faster than this did nothing. WinUI keeps sending such messages, well
+/// over a hundred a second, for as long as a window is shown.
+const IDLE_MESSAGE: Duration = Duration::from_micros(100);
+
+/// Handles messages until none has done anything for [`QUIET`], for at most `limit`.
+///
+/// For letting what was just done take effect. To check that something does *not* happen,
+/// wait a fixed time with [`pump_until`] instead: this returns before a late effect.
+fn settle(limit: Duration) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    };
+
+    let deadline = std::time::Instant::now() + limit;
+    let mut last = std::time::Instant::now();
+    while last.elapsed() < QUIET && std::time::Instant::now() < deadline {
+        let mut message = MSG::default();
+        // SAFETY: MSG はこの関数の中で生きており、UI スレッドから呼んでいる。
+        unsafe {
+            if PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&message);
+                let handling = std::time::Instant::now();
+                DispatchMessageW(&message);
+                if handling.elapsed() >= IDLE_MESSAGE {
+                    last = std::time::Instant::now();
+                }
+            } else {
+                wait_for_message();
+            }
+        }
+    }
+}
+
+/// Waits long enough for a late effect to show, before checking that nothing happened.
+fn wait_for_late_effects() {
+    pump_until(Duration::from_millis(300), || false);
+}
+
+/// `assert_eq!` that first gives the two up to a second to become equal, for what real
+/// input leads to: it takes effect at once here and later on a slow machine.
+macro_rules! assert_eq_soon {
+    ($left:expr, $right:expr $(, $($message:tt)+)?) => {{
+        pump_until(Duration::from_secs(1), || $left == $right);
+        assert_eq!($left, $right $(, $($message)+)?);
+    }};
+}
+
+/// [`assert_eq_soon`] for a condition.
+macro_rules! assert_soon {
+    ($condition:expr $(, $($message:tt)+)?) => {{
+        pump_until(Duration::from_secs(1), || $condition);
+        assert!($condition $(, $($message)+)?);
+    }};
 }
 
 /// A 2×1 24-bit BMP, red on the left and blue on the right.
@@ -9451,13 +9538,13 @@ fn list_reorder_by_keyboard(ui: &Ui) -> Result<()> {
         pump_until(Duration::from_secs(1), || moves.borrow().len() == 1);
         assert_eq!(moves.borrow()[..], [RowMove::new([2], 4)], "1 つ下へ");
         RowMove::new([2], 4).apply(&mut expected);
-        assert_eq!(
+        assert_eq_soon!(
             list_texts(list),
             expected,
             "ListView の行も naui の並びと同じ"
         );
-        assert_eq!(list.selection(), vec![3], "選択は動いた行についていく");
-        assert_eq!(
+        assert_eq_soon!(list.selection(), vec![3], "選択は動いた行についていく");
+        assert_eq_soon!(
             focused_list_row(list),
             Some(3),
             "フォーカスは動いた行に残る"
@@ -9474,9 +9561,9 @@ fn list_reorder_by_keyboard(ui: &Ui) -> Result<()> {
         );
         RowMove::new([3], 2).apply(&mut expected);
         RowMove::new([2], 1).apply(&mut expected);
-        assert_eq!(list_texts(list), expected);
-        assert_eq!(list.selection(), vec![1]);
-        assert_eq!(focused_list_row(list), Some(1));
+        assert_eq_soon!(list_texts(list), expected);
+        assert_eq_soon!(list.selection(), vec![1]);
+        assert_eq_soon!(focused_list_row(list), Some(1));
 
         // 選んだ行の上では、ドラッグと同じく選択ごと動く。
         click_list_row_expecting(hwnd, list, 5, &[VK_CONTROL], &[1, 5], "Ctrl で足す")?;
@@ -9484,14 +9571,14 @@ fn list_reorder_by_keyboard(ui: &Ui) -> Result<()> {
         pump_until(Duration::from_secs(1), || moves.borrow().len() == 4);
         assert_eq!(moves.borrow()[3], RowMove::new([1, 5], 4), "選択ごと上へ");
         RowMove::new([1, 5], 4).apply(&mut expected);
-        assert_eq!(list_texts(list), expected);
-        assert_eq!(list.selection(), vec![3, 4]);
-        assert_eq!(focused_list_row(list), Some(4));
+        assert_eq_soon!(list_texts(list), expected);
+        assert_eq_soon!(list.selection(), vec![3, 4]);
+        assert_eq_soon!(focused_list_row(list), Some(4));
 
         // 先頭より上へは動かず、`ListView` も行を動かさない。
         click_list_row_expecting(hwnd, list, 0, &[], &[0], "先頭の行")?;
         press_nav_key(&reorder, VK_UP)?;
-        pump_until(Duration::from_millis(300), || false);
+        wait_for_late_effects();
         assert_eq!(moves.borrow().len(), 4, "先頭では何も起きない");
         assert_eq!(list_texts(list), expected);
 
@@ -9500,7 +9587,7 @@ fn list_reorder_by_keyboard(ui: &Ui) -> Result<()> {
         press_nav_key(&reorder, VK_LEFT)?;
         press_nav_key(&reorder, VK_RIGHT)?;
         press_nav_key(&reorder, VK_RIGHT)?;
-        pump_until(Duration::from_millis(300), || false);
+        wait_for_late_effects();
         assert_eq!(moves.borrow().len(), 4, "左右では動かない");
         assert_eq!(list_texts(list), expected, "ListView の行も動かない");
         assert_eq!(list.selection(), vec![2]);
@@ -10844,8 +10931,7 @@ fn tree_keys_and_shift_select_rows_off_the_screen(ui: &Ui) -> Result<()> {
             tree.on_select(move |path: &[usize]| seen.borrow_mut().push(path.to_vec()));
         }
         let go_to = |index: usize| {
-            tree.scroll_to_row(index);
-            pump_until(Duration::from_millis(500), || false);
+            scroll_to_row_and_settle(tree, index);
         };
 
         first_click_on_list_row(hwnd, tree, 2)?;
@@ -12801,7 +12887,8 @@ pub(crate) fn bring_to_front(
             SWP_NOMOVE | SWP_NOSIZE,
         )
     };
-    pump_until(Duration::from_millis(300), || false);
+    pump_until(Duration::from_millis(300), foreground_is_ours);
+    settle(Duration::from_millis(300));
     if !foreground_is_ours() {
         println!("     (テストのウィンドウを前面に出せないので、入力を送らずに通す)");
         return None;
@@ -12812,11 +12899,58 @@ pub(crate) fn bring_to_front(
 /// Sends one input event and lets it arrive. Sent one at a time with messages pumped in
 /// between, like a person's, because `ListView` reads the modifier keys as it handles them.
 fn send_input(input: windows::Win32::UI::Input::KeyboardAndMouse::INPUT) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+
+    post_input(input);
+    // `GetKeyState` はこのスレッドが取り出したところまでの状態なので、変われば届いている。
+    // ホイールと移動には見分ける状態が無く、続けて送ると溜まって後からまとめて流れるので、
+    // 決まった時間を空ける。
+    let sent = pressed_or_released(&input);
+    pump_until(Duration::from_millis(60), || {
+        // SAFETY: 引数は値だけ。
+        sent.is_some_and(|(key, down)| (unsafe { GetKeyState(i32::from(key.0)) } < 0) == down)
+    });
+}
+
+/// Sends one input event without waiting for it to arrive.
+fn post_input(input: windows::Win32::UI::Input::KeyboardAndMouse::INPUT) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT};
 
     // SAFETY: `input` は送り終わるまで生きている。
     unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
-    pump_until(Duration::from_millis(60), || false);
+}
+
+/// The key or mouse button an input presses (`true`) or releases (`false`), if it does.
+fn pressed_or_released(
+    input: &windows::Win32::UI::Input::KeyboardAndMouse::INPUT,
+) -> Option<(
+    windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY,
+    bool,
+)> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT_KEYBOARD, INPUT_MOUSE, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+        VK_LBUTTON,
+    };
+
+    match input.r#type {
+        INPUT_KEYBOARD => {
+            // SAFETY: 種類がキーボードなので、入っているのは `ki`。
+            let key = unsafe { input.Anonymous.ki };
+            Some((key.wVk, !key.dwFlags.contains(KEYEVENTF_KEYUP)))
+        }
+        INPUT_MOUSE => {
+            // SAFETY: 種類がマウスなので、入っているのは `mi`。
+            let flags = unsafe { input.Anonymous.mi }.dwFlags;
+            if flags.contains(MOUSEEVENTF_LEFTDOWN) {
+                Some((VK_LBUTTON, true))
+            } else if flags.contains(MOUSEEVENTF_LEFTUP) {
+                Some((VK_LBUTTON, false))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
 
 /// A key press or release, for [`send_input`].
@@ -12873,11 +13007,14 @@ fn with_modifiers(
         send_input(key_input(modifier, KEYBD_EVENT_FLAGS(0)));
     }
     act();
-    pump_until(Duration::from_millis(150), || false);
+    settle(Duration::from_millis(150));
+    if modifiers.is_empty() {
+        return;
+    }
     for &modifier in modifiers {
         send_input(key_input(modifier, KEYEVENTF_KEYUP));
     }
-    pump_until(Duration::from_millis(100), || false);
+    settle(Duration::from_millis(100));
 }
 
 /// Presses a navigation key with real input. `None`, without sending anything, once the
@@ -13043,10 +13180,18 @@ fn aim_at_row_spot(
 ) -> Option<()> {
     use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
 
-    let point = row_screen_point(hwnd, list, index, x, fraction)?;
-    // SAFETY: 引数は値だけ。
-    let _ = unsafe { SetCursorPos(point.x, point.y) };
-    pump_until(Duration::from_millis(150), || false);
+    let mut point = row_screen_point(hwnd, list, index, x, fraction)?;
+    for _ in 0..10 {
+        // SAFETY: 引数は値だけ。
+        let _ = unsafe { SetCursorPos(point.x, point.y) };
+        settle(Duration::from_millis(150));
+        // 待つ間に行が動いていたら、ほかの行を押してしまうので狙い直す。
+        let now = row_screen_point(hwnd, list, index, x, fraction)?;
+        if now == point {
+            break;
+        }
+        point = now;
+    }
     Some(())
 }
 
@@ -13153,10 +13298,10 @@ fn first_click_on_list_row(
 ) -> Option<()> {
     for _ in 0..3 {
         click_list_row(hwnd, list, index, &[])?;
+        pump_until(Duration::from_millis(500), || list.selection() == [index]);
         if list.selection() == [index] {
             return Some(());
         }
-        pump_until(Duration::from_millis(300), || false);
     }
     println!("     (クリックが届かない環境なので、確かめずに通す)");
     None
@@ -13257,7 +13402,7 @@ fn run_shown_for_input<R: RowsForInput>(
             return;
         }
         if let Some(hwnd) = bring_to_front(window) {
-            pump_until(Duration::from_millis(500), || false);
+            settle(Duration::from_millis(500));
             let _ = scenario(hwnd, rows);
         }
     }));
@@ -13319,46 +13464,47 @@ fn page_keys_scenario(
     for _ in 0..8 {
         press_nav_key(&[], VK_NEXT)?;
         at += page;
-        assert_eq!(list.selection(), [at], "{rows} 行: Page Down の選択");
-        assert_eq!(focused_list_row(list), Some(at), "{rows} 行: フォーカス");
-        assert!(on_screen(at), "{rows} 行: {at} 行目が見えていること");
-        assert_eq!(seen.borrow().last().expect("通知"), &[at], "通知");
+        assert_eq_soon!(list.selection(), [at], "{rows} 行: Page Down の選択");
+        assert_eq_soon!(focused_list_row(list), Some(at), "{rows} 行: フォーカス");
+        assert_soon!(on_screen(at), "{rows} 行: {at} 行目が見えていること");
+        assert_eq_soon!(seen.borrow().last().expect("通知"), &[at], "通知");
     }
     for _ in 0..3 {
         press_nav_key(&[], VK_PRIOR)?;
         at -= page;
-        assert_eq!(list.selection(), [at], "{rows} 行: Page Up の選択");
-        assert_eq!(focused_list_row(list), Some(at), "{rows} 行: フォーカス");
-        assert!(on_screen(at), "{rows} 行: {at} 行目が見えていること");
+        assert_eq_soon!(list.selection(), [at], "{rows} 行: Page Up の選択");
+        assert_eq_soon!(focused_list_row(list), Some(at), "{rows} 行: フォーカス");
+        assert_soon!(on_screen(at), "{rows} 行: {at} 行目が見えていること");
     }
 
     // 矢印キーは `ListView` のまま、移った行から続く。
     press_nav_key(&[], VK_DOWN)?;
     at += 1;
-    assert_eq!(list.selection(), [at], "{rows} 行: 移った行から続く");
+    assert_eq_soon!(list.selection(), [at], "{rows} 行: 移った行から続く");
 
     // Shift は移った行までの範囲、Ctrl はフォーカスだけ。
     press_nav_key(&[VK_SHIFT], VK_NEXT)?;
     let range: Vec<usize> = (at..=at + page).collect();
-    assert_eq!(list.selection(), range, "{rows} 行: Shift + Page Down");
-    assert_eq!(focused_list_row(list), Some(at + page), "{rows} 行");
+    assert_eq_soon!(list.selection(), range, "{rows} 行: Shift + Page Down");
+    assert_eq_soon!(focused_list_row(list), Some(at + page), "{rows} 行");
     press_nav_key(&[VK_CONTROL], VK_NEXT)?;
+    wait_for_late_effects();
     assert_eq!(
         list.selection(),
         range,
         "{rows} 行: Ctrl で選択は変わらない"
     );
-    assert_eq!(focused_list_row(list), Some(at + page * 2), "{rows} 行");
+    assert_eq_soon!(focused_list_row(list), Some(at + page * 2), "{rows} 行");
 
     // 端では止まり、同じ選択を通知し直さない。
-    list.scroll_to_row(rows - 1);
-    pump_until(Duration::from_millis(500), || false);
+    scroll_to_row_and_settle(list, rows - 1);
     let what = format!("{rows} 行: 最後の手前の行");
     click_list_row_expecting(hwnd, list, rows - 2, &[], &[rows - 2], &what)?;
     press_nav_key(&[], VK_NEXT)?;
-    assert_eq!(list.selection(), [rows - 1], "{rows} 行: 最後の行で止まる");
+    assert_eq_soon!(list.selection(), [rows - 1], "{rows} 行: 最後の行で止まる");
     let notified = seen.borrow().len();
     press_nav_key(&[], VK_NEXT)?;
+    wait_for_late_effects();
     assert_eq!(list.selection(), [rows - 1]);
     assert_eq!(
         seen.borrow().len(),
@@ -13366,28 +13512,28 @@ fn page_keys_scenario(
         "{rows} 行: 変わらなければ黙る"
     );
 
-    list.scroll_to_row(0);
-    pump_until(Duration::from_millis(500), || false);
+    scroll_to_row_and_settle(list, 0);
     let what = format!("{rows} 行: 先頭の次の行");
     click_list_row_expecting(hwnd, list, 1, &[], &[1], &what)?;
     press_nav_key(&[], VK_PRIOR)?;
-    assert_eq!(list.selection(), [0], "{rows} 行: 最初の行で止まる");
+    assert_eq_soon!(list.selection(), [0], "{rows} 行: 最初の行で止まる");
 
     // Home / End は全行の端へ動き、移った行を見せる。
     press_nav_key(&[], VK_END)?;
-    assert_eq!(list.selection(), [rows - 1], "{rows} 行: End の選択");
-    assert_eq!(focused_list_row(list), Some(rows - 1), "{rows} 行: End");
-    assert!(on_screen(rows - 1), "{rows} 行: End の行が見えていること");
+    assert_eq_soon!(list.selection(), [rows - 1], "{rows} 行: End の選択");
+    assert_eq_soon!(focused_list_row(list), Some(rows - 1), "{rows} 行: End");
+    assert_soon!(on_screen(rows - 1), "{rows} 行: End の行が見えていること");
     press_nav_key(&[], VK_HOME)?;
-    assert_eq!(list.selection(), [0], "{rows} 行: Home の選択");
-    assert_eq!(focused_list_row(list), Some(0), "{rows} 行: Home");
-    assert!(on_screen(0), "{rows} 行: Home の行が見えていること");
+    assert_eq_soon!(list.selection(), [0], "{rows} 行: Home の選択");
+    assert_eq_soon!(focused_list_row(list), Some(0), "{rows} 行: Home");
+    assert_soon!(on_screen(0), "{rows} 行: Home の行が見えていること");
 
     // Ctrl + A は組み立てていない行も選ぶ。
     press_ctrl_a()?;
+    wait_for_late_effects();
     let every: Vec<usize> = (0..rows).collect();
-    assert_eq!(list.selection(), every, "{rows} 行: Ctrl + A");
-    assert_eq!(seen.borrow().last().expect("通知"), &every, "通知");
+    assert_eq_soon!(list.selection(), every, "{rows} 行: Ctrl + A");
+    assert_eq_soon!(seen.borrow().last().expect("通知"), &every, "通知");
     assert_eq!(
         focused_list_row(list),
         Some(0),
@@ -13436,8 +13582,7 @@ fn shift_range_scenario(
             list.on_select(move |picked: &[usize]| seen.borrow_mut().push(picked.to_vec()));
         }
         let go_to = |index: usize| {
-            list.scroll_to_row(index);
-            pump_until(Duration::from_millis(500), || false);
+            scroll_to_row_and_settle(list, index);
         };
 
         // 起点が窓の中にある間も、同じ結果になる。
@@ -13455,12 +13600,12 @@ fn shift_range_scenario(
             &span(2, ROWS - 2),
             "窓の外の起点からの範囲",
         )?;
-        assert_eq!(
+        assert_eq_soon!(
             seen.borrow().last().expect("通知"),
             &span(2, ROWS - 2),
             "利用者へ渡す選択も同じ"
         );
-        assert_eq!(focused_list_row(list), Some(ROWS - 2), "押した行へ移る");
+        assert_eq_soon!(focused_list_row(list), Some(ROWS - 2), "押した行へ移る");
 
         // 起点は動かない。
         click_list_row_expecting(
@@ -13474,12 +13619,12 @@ fn shift_range_scenario(
 
         // キーで動かしても同じ起点から伸びる。
         press_nav_key(&[VK_SHIFT], VK_UP)?;
-        assert_eq!(list.selection(), span(2, ROWS - 5), "Shift + ↑");
+        assert_eq_soon!(list.selection(), span(2, ROWS - 5), "Shift + ↑");
         press_nav_key(&[VK_SHIFT], VK_DOWN)?;
-        assert_eq!(list.selection(), span(2, ROWS - 4), "Shift + ↓");
+        assert_eq_soon!(list.selection(), span(2, ROWS - 4), "Shift + ↓");
         press_nav_key(&[VK_SHIFT], VK_PRIOR)?;
         let page = (scroll.ViewportHeight().expect("高さ") / list.row_height()).floor() as usize;
-        assert_eq!(
+        assert_eq_soon!(
             list.selection(),
             span(2, ROWS - 4 - page),
             "Shift + Page Up"
@@ -13487,15 +13632,15 @@ fn shift_range_scenario(
 
         // Shift + Home / End は、組み立てていない行を越えて全行の端まで。
         press_nav_key(&[VK_SHIFT], VK_END)?;
-        assert_eq!(list.selection(), span(2, ROWS - 1), "Shift + End");
-        assert_eq!(
+        assert_eq_soon!(list.selection(), span(2, ROWS - 1), "Shift + End");
+        assert_eq_soon!(
             focused_list_row(list),
             Some(ROWS - 1),
             "Shift + End のフォーカス"
         );
         press_nav_key(&[VK_SHIFT], VK_HOME)?;
-        assert_eq!(list.selection(), span(0, 2), "Shift + Home");
-        assert_eq!(focused_list_row(list), Some(0), "Shift + Home のフォーカス");
+        assert_eq_soon!(list.selection(), span(0, 2), "Shift + Home");
+        assert_eq_soon!(focused_list_row(list), Some(0), "Shift + Home のフォーカス");
 
         // 手前へ戻って選び直すと、起点が変わる。上へ伸ばしても順序は昇順。
         go_to(ROWS - 1);
@@ -13665,7 +13810,7 @@ fn shift_range_scenario(
             }
             // フォーカスの移り先を直すのは `GotFocus` で、あとから届く。
             pump_until(Duration::from_millis(500), || false);
-            assert_eq!(
+            assert_eq_soon!(
                 focused_list_row(list),
                 Some(shown),
                 "画面に出ている行のフォーカスは動かない (ホイールのあと、位置 {})",
@@ -13693,7 +13838,7 @@ fn shift_range_scenario(
             return None;
         }
         let target = hit().unwrap_or(pointed);
-        assert_eq!(
+        assert_eq_soon!(
             list.selection(),
             span(7, target),
             "ポインターの下の行まで (候補 {candidates:?})"
@@ -13702,7 +13847,7 @@ fn shift_range_scenario(
         pump_until(Duration::from_secs(1), || {
             focused_list_row(list) == Some(target)
         });
-        assert_eq!(
+        assert_eq_soon!(
             focused_list_row(list),
             Some(target),
             "押した行へ移る (ホイールのあと)"
@@ -13710,7 +13855,7 @@ fn shift_range_scenario(
 
         // 押した行から、キーでも同じ起点のまま伸びる。
         press_nav_key(&[VK_SHIFT], VK_NEXT)?;
-        assert_eq!(
+        assert_eq_soon!(
             list.selection(),
             span(7, target + page),
             "Shift + Page Down"
@@ -13719,17 +13864,18 @@ fn shift_range_scenario(
         // Space は `ListView` の覚えている位置ではなく、フォーカスの行に効く。
         let cursor = target + page;
         press_nav_key(&[], VK_SPACE)?;
-        assert_eq!(list.selection(), [cursor], "Space はその行だけを選ぶ");
+        assert_eq_soon!(list.selection(), [cursor], "Space はその行だけを選ぶ");
         press_nav_key(&[VK_CONTROL], VK_DOWN)?;
+        wait_for_late_effects();
         assert_eq!(list.selection(), [cursor], "Ctrl + ↓ はフォーカスだけ");
         press_nav_key(&[VK_CONTROL], VK_SPACE)?;
-        assert_eq!(
+        assert_eq_soon!(
             list.selection(),
             [cursor, cursor + 1],
             "Ctrl + Space で足す"
         );
         press_nav_key(&[VK_CONTROL], VK_SPACE)?;
-        assert_eq!(list.selection(), [cursor], "Ctrl + Space で引く");
+        assert_eq_soon!(list.selection(), [cursor], "Ctrl + Space で引く");
         Some(())
     }
 }
@@ -13774,16 +13920,15 @@ fn table_view_stays_when_the_focus_is_off_screen(ui: &Ui) -> Result<()> {
                     break;
                 }
             }
-            assert_eq!(table.selection(), [index], "{what}: クリックが届くこと");
-            assert_eq!(focused_list_row(table), Some(index), "{what}: フォーカス");
+            assert_eq_soon!(table.selection(), [index], "{what}: クリックが届くこと");
+            assert_eq_soon!(focused_list_row(table), Some(index), "{what}: フォーカス");
             Some(())
         };
 
         first_click_on_list_row(hwnd, table, 2)?;
 
         // XAML がするのと同じく、組み立て済みで画面の外にある行へフォーカスを移す。
-        table.scroll_to_row(900);
-        pump_until(Duration::from_millis(500), || false);
+        scroll_to_row_and_settle(table, 900);
         let off_screen = table
             .list_view()
             .Items()
@@ -13823,8 +13968,7 @@ fn table_view_stays_when_the_focus_is_off_screen(ui: &Ui) -> Result<()> {
         hold_and_release(first_in_view(), "画面の外にフォーカスがあるとき")?;
 
         // ホイールでフォーカスの行を窓の外へ出す。端に着かないよう、先の行を残して始める。
-        table.scroll_to_row(300);
-        pump_until(Duration::from_millis(500), || false);
+        scroll_to_row_and_settle(table, 300);
         hold_and_release(first_in_view(), "ホイールの前")?;
         for round in 0..2 {
             let what = format!("ホイール {round} 回目");
@@ -13872,8 +14016,7 @@ fn table_view_stays_when_the_focus_is_off_screen(ui: &Ui) -> Result<()> {
         // `scroll_to_row` でフォーカスの行を窓の外へ出す。
         for round in 0..4 {
             let what = format!("scroll_to_row {round} 回目");
-            table.scroll_to_row(if round % 2 == 0 { 300 } else { 900 });
-            pump_until(Duration::from_millis(500), || false);
+            scroll_to_row_and_settle(table, if round % 2 == 0 { 300 } else { 900 });
             hold_and_release(first_in_view() + round % 3, &what)?;
         }
         Some(())
@@ -13958,8 +14101,11 @@ fn window_settles_scenario(window: &naui_windows::Window, list: &impl RowsForInp
         };
         // 高さの低い行の位置から、窓の先頭が高い行へ来るところへ送る。
         for target in [1_000, 3_000, 40, 7_000] {
+            // 高さが行ごとに違うと、送った行そのものが見えるとは限らない。
+            let before = first_row_place(list);
             list.scroll_to_row(target);
-            pump_until(Duration::from_millis(500), || false);
+            pump_until(Duration::from_secs(2), || first_row_place(list) != before);
+            settle_rows(list, Duration::from_secs(2));
             let settled = state();
             pump_until(Duration::from_millis(500), || false);
             assert_eq!(
@@ -14090,8 +14236,7 @@ fn real_height_pages_scenario(
             .expect("行の高さ")
     };
 
-    list.scroll_to_row(20);
-    pump_until(Duration::from_millis(500), || false);
+    scroll_to_row_and_settle(list, 20);
     click_list_row_expecting(hwnd, list, 20, &[], &[20], "高さの違う行")?;
 
     // Page Down: 今の行の上端から 1 画面下にある行へ、表示も 1 画面ぶん進む。
@@ -14102,7 +14247,10 @@ fn real_height_pages_scenario(
         .expect("1 画面下の行");
     let before = position();
     press_nav_key(&[], VK_NEXT)?;
-    assert_eq!(list.selection(), [expected], "Page Down の行");
+    assert_eq_soon!(list.selection(), [expected], "Page Down の行");
+    pump_until(Duration::from_secs(1), || {
+        (position() - before - viewport).abs() <= 1.0
+    });
     let moved = position() - before;
     assert!(
         (moved - viewport).abs() <= 1.0,
@@ -14117,7 +14265,10 @@ fn real_height_pages_scenario(
         .expect("1 画面上の行");
     let before = position();
     press_nav_key(&[], VK_PRIOR)?;
-    assert_eq!(list.selection(), [expected], "Page Up の行");
+    assert_eq_soon!(list.selection(), [expected], "Page Up の行");
+    pump_until(Duration::from_secs(1), || {
+        (before - position() - viewport).abs() <= 1.0
+    });
     let moved = before - position();
     assert!(
         (moved - viewport).abs() <= 1.0,
@@ -14195,9 +14346,7 @@ fn custom_rows_click_scenario(
     hwnd: windows::Win32::Foundation::HWND,
     list: &impl RowsForInput,
 ) -> Option<()> {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL,
-    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
 
     // ポインターを一覧の上に置いてから、同じ場所で回す。
     aim_at_row_point(hwnd, list, 2, 40.0)?;
@@ -14206,10 +14355,9 @@ fn custom_rows_click_scenario(
             println!("     (テストのウィンドウが前面に無いので、ホイールを送らずに通す)");
             return None;
         }
-        send_input(mouse_input(MOUSEEVENTF_WHEEL, (-480_i32) as u32));
-        pump_until(Duration::from_millis(120), || false);
+        turn_wheel(list, -480);
     }
-    pump_until(Duration::from_secs(2), || false);
+    settle_rows(list, Duration::from_secs(2));
 
     let targets = visible_built_rows(list);
     println!(
@@ -14248,9 +14396,7 @@ fn custom_rows_click_while_scrolling(
     hwnd: windows::Win32::Foundation::HWND,
     list: &impl RowsForInput,
 ) -> Option<()> {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL,
-    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
 
     aim_at_row_point(hwnd, list, 2, 40.0)?;
     let mut failed = Vec::new();
@@ -14266,10 +14412,9 @@ fn custom_rows_click_while_scrolling(
             (5, -480_i32)
         };
         for _ in 0..notches {
-            send_input(mouse_input(MOUSEEVENTF_WHEEL, delta as u32));
-            pump_until(Duration::from_millis(120), || false);
+            turn_wheel(list, delta);
         }
-        pump_until(Duration::from_millis(600), || false);
+        settle_rows(list, Duration::from_secs(2));
         let targets = visible_built_rows(list);
         // 表示中の行が組み立てられていないのは、それ自体が不具合。押さずに進むと、
         // 1 度も押さないまま通ってしまう。
@@ -14297,6 +14442,84 @@ fn custom_rows_click_while_scrolling(
         "行き来しながらクリックで選べなかった (段, 行): {failed:?}"
     );
     Some(())
+}
+
+/// Turns the wheel over the rows and waits for them to move, for at least a frame.
+fn turn_wheel(list: &impl RowsForInput, delta: i32) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_WHEEL;
+
+    let before = first_row_place(list);
+    post_input(mouse_input(MOUSEEVENTF_WHEEL, delta as u32));
+    pump_until(Duration::from_millis(16), || false);
+    pump_until(Duration::from_millis(160), || {
+        first_row_place(list) != before
+    });
+}
+
+/// How long the rows must stay in place for [`settle_rows`] to take a scroll as over.
+const STILL: Duration = Duration::from_millis(150);
+
+/// Waits until the rows have stopped moving, for at most `limit`.
+///
+/// [`settle`] does not see a scroll: it is animated outside the UI thread, and the
+/// messages that report it can be further apart than [`QUIET`].
+fn settle_rows(list: &impl RowsForInput, limit: Duration) {
+    let place = || (list.scroller().VerticalOffset().ok(), first_row_place(list));
+    let mut last = place();
+    let mut since = std::time::Instant::now();
+    pump_until(limit, || {
+        let now = place();
+        if now != last {
+            last = now;
+            since = std::time::Instant::now();
+        }
+        since.elapsed() >= STILL
+    });
+}
+
+/// Whether the middle of a row is on screen.
+fn row_is_in_view(list: &impl RowsForInput, index: usize) -> bool {
+    use windows::Foundation::Point as XamlPoint;
+
+    let scroll = list.scroller();
+    let place = || {
+        let row = built_list_row(list, index)?;
+        let middle = row.ActualHeight().ok()? as f32 / 2.0;
+        let at = row
+            .TransformToVisual(None)
+            .ok()?
+            .TransformPoint(XamlPoint { X: 0.0, Y: middle })
+            .ok()?;
+        let top = scroll
+            .TransformToVisual(None)
+            .ok()?
+            .TransformPoint(XamlPoint { X: 0.0, Y: 0.0 })
+            .ok()?;
+        Some((at.Y - top.Y, scroll.ViewportHeight().ok()? as f32))
+    };
+    place().is_some_and(|(at, viewport)| at > 0.0 && at < viewport)
+}
+
+/// Scrolls to a row, and waits until it is on screen and has stopped moving.
+fn scroll_to_row_and_settle(list: &impl RowsForInput, index: usize) {
+    list.scroll_to_row(index);
+    pump_until(SCROLL_LAYOUT_TIMEOUT, || row_is_in_view(list, index));
+    settle_rows(list, Duration::from_secs(2));
+}
+
+/// The first row built and where it is drawn, to see a scroll move the rows.
+/// `VerticalOffset` can stay at an old value while they move.
+fn first_row_place(list: &impl RowsForInput) -> Option<(i32, f32)> {
+    use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
+    use windows::Foundation::Point as XamlPoint;
+
+    let row = list.list_view().Items().ok()?.GetAt(0).ok()?;
+    let row = row.cast::<ListViewItem>().ok()?;
+    let at = row
+        .TransformToVisual(None)
+        .and_then(|to| to.TransformPoint(XamlPoint { X: 0.0, Y: 0.0 }))
+        .ok()?;
+    Some((AutomationProperties::GetPositionInSet(&row).ok()?, at.Y))
 }
 
 /// The rows of the whole list that are built and lie inside the visible part of the scroll.
@@ -14379,7 +14602,7 @@ fn shift_click_in_margin_scenario(
 
     aim_at_row_point(hwnd, list, 2, MARGIN)?;
     click("余白の行", &|| list.selection() == [2], &[]);
-    assert_eq!(list.selection(), [2], "余白を押して選べること");
+    assert_eq_soon!(list.selection(), [2], "余白を押して選べること");
 
     // ポインターを動かさずにスクロールする。
     let aimed = pointer_at();
@@ -14470,11 +14693,11 @@ fn shift_click_in_margin_scenario(
         (Some(2), Some(target), range.len()),
         "余白の Shift クリックの範囲"
     );
-    assert_eq!(focused_list_row(list), Some(target), "押した行へ移る");
+    assert_eq_soon!(focused_list_row(list), Some(target), "押した行へ移る");
 
     // ポインターのイベントが何も起きないスクロールのあとでも、同じ。
     click("選び直し", &|| list.selection() == [target], &[]);
-    assert_eq!(list.selection(), [target], "選び直せること");
+    assert_eq_soon!(list.selection(), [target], "選び直せること");
     for (round, to) in [400, 800, 200, 600].into_iter().enumerate() {
         let anchor = list.selection()[0];
         list.scroll_to_row(to);
@@ -14508,7 +14731,7 @@ fn shift_click_in_margin_scenario(
             (range.first().copied(), range.last().copied(), range.len()),
             "{round} 回目: {anchor} 行目から {under} 行目までの範囲"
         );
-        assert_eq!(
+        assert_eq_soon!(
             focused_list_row(list),
             Some(under),
             "{round} 回目: 押した行へ移る"
@@ -14546,8 +14769,8 @@ fn shift_click_in_margin_scenario(
         println!("     (ポインターがほかから動かされたので、確かめずに通す)");
         return None;
     }
-    assert_eq!(list.selection(), range, "上へ戻った Shift クリックの範囲");
-    assert_eq!(focused_list_row(list), Some(under), "上へ戻った行へ移る");
+    assert_eq_soon!(list.selection(), range, "上へ戻った Shift クリックの範囲");
+    assert_eq_soon!(focused_list_row(list), Some(under), "上へ戻った行へ移る");
     Some(())
 }
 
@@ -14579,27 +14802,25 @@ fn real_place_scenario(ui: &Ui, list: &(impl RowsForInput + Widget)) -> Result<(
             bottom > 0.0 && f64::from(top.Y) < scroll.ViewportHeight().expect("高さ")
         };
         let target = 50;
-        list.scroll_to_row(target);
-        pump_until(Duration::from_millis(500), || false);
-        assert!(visible(target), "{target} 行目が見えていること");
+        scroll_to_row_and_settle(list, target);
+        assert_soon!(visible(target), "{target} 行目が見えていること");
         click_list_row_expecting(hwnd, list, target, &[], &[target], "高さの違う行")?;
-        assert_eq!(focused_list_row(list), Some(target), "押した行へ移る");
+        assert_eq_soon!(focused_list_row(list), Some(target), "押した行へ移る");
 
         // 組み立て直しても、見えている行のフォーカスは戻る。
         list.refresh();
         pump_until(Duration::from_millis(500), || false);
-        assert_eq!(
+        assert_eq_soon!(
             focused_list_row(list),
             Some(target),
             "組み立て直したあともフォーカスが残ること"
         );
         press_nav_key(&[], VK_DOWN)?;
-        assert_eq!(list.selection(), [target + 1], "次のキーが効くこと");
-        assert!(visible(target + 1), "移った行が見えていること");
+        assert_eq_soon!(list.selection(), [target + 1], "次のキーが効くこと");
+        assert_soon!(visible(target + 1), "移った行が見えていること");
 
         // 手前のボタンから Tab で入っても、見えている行へ付く。
-        list.scroll_to_row(20);
-        pump_until(Duration::from_millis(500), || false);
+        scroll_to_row_and_settle(list, 20);
         let _ = native::<XamlButton>(&button).Focus(FocusState::Keyboard);
         pump_until(FOCUS_TIMEOUT, || {
             native::<Control>(&button).FocusState() != Ok(FocusState::Unfocused)
@@ -14636,12 +14857,12 @@ fn table_arrow_keys_go_past_the_rows_built(ui: &Ui) -> Result<()> {
         let built = table.list_view().Items().expect("行").Size().expect("行数") as usize;
         for at in 1..=built + 6 {
             press_nav_key(&[], VK_DOWN)?;
-            assert_eq!(table.selection(), [at], "↓");
-            assert_eq!(focused_list_row(table), Some(at), "↓ のフォーカス");
-            assert!(on_screen(at), "{at} 行目が見えていること");
+            assert_eq_soon!(table.selection(), [at], "↓");
+            assert_eq_soon!(focused_list_row(table), Some(at), "↓ のフォーカス");
+            assert_soon!(on_screen(at), "{at} 行目が見えていること");
         }
         press_nav_key(&[], VK_UP)?;
-        assert_eq!(table.selection(), [built + 5], "↑");
+        assert_eq_soon!(table.selection(), [built + 5], "↑");
         Some(())
     })
 }
@@ -14665,7 +14886,7 @@ fn table_keys_depend_on_whether_it_scrolls(ui: &Ui) -> Result<()> {
         let page = (scroll.ViewportHeight().expect("高さ") / table.row_height()).floor() as usize;
         first_click_on_list_row(hwnd, table, 1)?;
         press_nav_key(&[], VK_NEXT)?;
-        assert_eq!(table.selection(), [1 + page], "Auto の高さの Page Down");
+        assert_eq_soon!(table.selection(), [1 + page], "Auto の高さの Page Down");
         Some(())
     })?;
 
@@ -14680,9 +14901,9 @@ fn table_keys_depend_on_whether_it_scrolls(ui: &Ui) -> Result<()> {
         assert_eq!(scroll.ScrollableHeight().expect("高さ"), 0.0, "動かない");
         first_click_on_list_row(hwnd, table, 0)?;
         press_nav_key(&[], VK_DOWN)?;
-        assert_eq!(table.selection(), [1], "↓");
+        assert_eq_soon!(table.selection(), [1], "↓");
         press_nav_key(&[], VK_NEXT)?;
-        assert_eq!(table.selection(), [3], "Page Down は最後の行まで");
+        assert_eq_soon!(table.selection(), [3], "Page Down は最後の行まで");
         Some(())
     })
 }
@@ -14705,16 +14926,15 @@ fn table_single_selection_stays_one_row(ui: &Ui) -> Result<()> {
     run_shown_for_input(&window, &table, |hwnd, table| {
         first_click_on_list_row(hwnd, table, 1)?;
         press_nav_key(&[], VK_DOWN)?;
-        assert_eq!(table.selection(), [2], "↓");
+        assert_eq_soon!(table.selection(), [2], "↓");
         press_nav_key(&[], VK_DOWN)?;
-        assert_eq!(table.selection(), [4], "無効の行を飛ばす");
+        assert_eq_soon!(table.selection(), [4], "無効の行を飛ばす");
         press_nav_key(&[], VK_UP)?;
-        assert_eq!(table.selection(), [2], "手前へも飛ばす");
+        assert_eq_soon!(table.selection(), [2], "手前へも飛ばす");
         press_nav_key(&[VK_SHIFT], VK_DOWN)?;
-        assert_eq!(table.selection(), [4], "単一選択では Shift でも 1 行");
+        assert_eq_soon!(table.selection(), [4], "単一選択では Shift でも 1 行");
 
-        table.scroll_to_row(800);
-        pump_until(Duration::from_millis(500), || false);
+        scroll_to_row_and_settle(table, 800);
         assert!(built_list_row(table, 4).is_none(), "選んだ行が窓の外にある");
         click_list_row_expecting(hwnd, table, 799, &[VK_CONTROL], &[799], "Ctrl クリック")
     })
@@ -14905,17 +15125,17 @@ fn list_arrow_keys_pass_over_disabled_rows(ui: &Ui) -> Result<()> {
         window.show();
         pump_until(SCROLL_LAYOUT_TIMEOUT, || list.row_height() > 0.0);
         let hwnd = bring_to_front(&window)?;
-        pump_until(Duration::from_millis(500), || false);
+        settle(Duration::from_millis(500));
 
         first_click_on_list_row(hwnd, &list, 1)?;
         press_nav_key(&[], VK_DOWN)?;
-        assert_eq!(list.selection(), [2], "↓");
+        assert_eq_soon!(list.selection(), [2], "↓");
         press_nav_key(&[], VK_DOWN)?;
-        assert_eq!(list.selection(), [4], "無効の行を飛ばす");
+        assert_eq_soon!(list.selection(), [4], "無効の行を飛ばす");
         press_nav_key(&[], VK_UP)?;
-        assert_eq!(list.selection(), [2], "手前へも飛ばす");
+        assert_eq_soon!(list.selection(), [2], "手前へも飛ばす");
         press_nav_key(&[VK_SHIFT], VK_DOWN)?;
-        assert_eq!(list.selection(), [4], "単一選択では Shift でも 1 行");
+        assert_eq_soon!(list.selection(), [4], "単一選択では Shift でも 1 行");
         Some(())
     }));
     // SAFETY: 引数は値だけ。
@@ -15072,16 +15292,16 @@ fn no_row_ahead_scenario(
             .collect::<Vec<usize>>()
     };
 
-    list.scroll_to_row(299);
-    pump_until(Duration::from_millis(500), || false);
+    scroll_to_row_and_settle(list, 299);
     click_list_row_expecting(hwnd, list, 299, &[], &[299], "最後の選べる行")?;
     // Ctrl はフォーカスだけなので、選べない行へ移れる。
     press_nav_key(&[VK_CONTROL], VK_DOWN)?;
-    assert_eq!(focused_list_row(list), Some(300), "Ctrl + ↓ で選べない行へ");
+    assert_eq_soon!(focused_list_row(list), Some(300), "Ctrl + ↓ で選べない行へ");
     let before = scroll.VerticalOffset().expect("位置");
 
     // その先は最後まで選べない。探しても見つからない。
     press_nav_key(&[], VK_DOWN)?;
+    wait_for_late_effects();
     assert_eq!(list.selection(), [299], "選択は変わらない");
     assert_eq!(focused_list_row(list), Some(300), "フォーカスも動かない");
     assert_eq!(
@@ -15103,8 +15323,8 @@ fn no_row_ahead_scenario(
 
     // 次のキーもその行から続く。
     press_nav_key(&[], VK_UP)?;
-    assert_eq!(list.selection(), [299], "↑ で手前の選べる行へ");
-    assert_eq!(focused_list_row(list), Some(299), "↑ のフォーカス");
+    assert_eq_soon!(list.selection(), [299], "↑ で手前の選べる行へ");
+    assert_eq_soon!(focused_list_row(list), Some(299), "↑ のフォーカス");
     Some(())
 }
 
@@ -15122,17 +15342,16 @@ fn keys_over_long_unknown_runs_scenario(
         index as f64 * height >= top - 1.0 && (index + 1) as f64 * height <= bottom + 1.0
     };
     let check = |expected: usize, what: &str| {
-        assert_eq!(list.selection(), [expected], "{what}: 選択");
-        assert_eq!(focused_list_row(list), Some(expected), "{what}: フォーカス");
-        assert!(
+        assert_eq_soon!(list.selection(), [expected], "{what}: 選択");
+        assert_eq_soon!(focused_list_row(list), Some(expected), "{what}: フォーカス");
+        assert_soon!(
             on_screen(expected),
             "{what}: {expected} 行目が見えていること"
         );
     };
 
     // 先へ: 組み立てた行の端を越えて続く。
-    list.scroll_to_row(19);
-    pump_until(Duration::from_millis(500), || false);
+    scroll_to_row_and_settle(list, 19);
     click_list_row_expecting(hwnd, list, 19, &[], &[19], "長い行の手前")?;
     press_nav_key(&[], VK_DOWN)?;
     check(301, "↓ で先の選べる行へ");
@@ -15140,8 +15359,7 @@ fn keys_over_long_unknown_runs_scenario(
     check(19, "↑ で手前の選べる行へ");
 
     // 手前へ: まだ組み立てていない行を越える。
-    list.scroll_to_row(481);
-    pump_until(Duration::from_millis(500), || false);
+    scroll_to_row_and_settle(list, 481);
     click_list_row_expecting(hwnd, list, 481, &[], &[481], "手前へ越える行")?;
     press_nav_key(&[], VK_UP)?;
     check(349, "↑ で手前の選べる行へ (未構築)");
@@ -15150,6 +15368,7 @@ fn keys_over_long_unknown_runs_scenario(
     press_nav_key(&[], VK_END)?;
     check(899, "End は選べる最後の行へ");
     press_nav_key(&[], VK_DOWN)?;
+    wait_for_late_effects();
     check(899, "その先に選べる行が無ければ動かない");
     Some(())
 }
@@ -15165,42 +15384,42 @@ fn keys_over_unselectable_rows_scenario(
     const ROWS: usize = UNSELECTABLE_ROWS;
     first_click_on_list_row(hwnd, list, 2)?;
     press_nav_key(&[], VK_DOWN)?;
-    assert_eq!(list.selection(), [4], "↓ は選べない行を飛ばす");
-    assert_eq!(focused_list_row(list), Some(4), "フォーカスも飛ばす");
+    assert_eq_soon!(list.selection(), [4], "↓ は選べない行を飛ばす");
+    assert_eq_soon!(focused_list_row(list), Some(4), "フォーカスも飛ばす");
     press_nav_key(&[], VK_UP)?;
-    assert_eq!(list.selection(), [2], "↑ も選べない行を飛ばす");
+    assert_eq_soon!(list.selection(), [2], "↑ も選べない行を飛ばす");
     press_nav_key(&[], VK_HOME)?;
-    assert_eq!(list.selection(), [1], "Home は選べる最初の行へ");
+    assert_eq_soon!(list.selection(), [1], "Home は選べる最初の行へ");
 
     // Ctrl はフォーカスだけなので止まれる。その上の Space は選択を変えない。
     press_nav_key(&[VK_CONTROL], VK_DOWN)?;
     press_nav_key(&[VK_CONTROL], VK_DOWN)?;
-    assert_eq!(
+    assert_eq_soon!(
         focused_list_row(list),
         Some(3),
         "Ctrl は選べない行にも止まる"
     );
     assert_eq!(list.selection(), [1], "選択は変わらない");
     press_nav_key(&[], VK_SPACE)?;
+    wait_for_late_effects();
     assert_eq!(list.selection(), [1], "選べない行の上の Space は何もしない");
     press_nav_key(&[], VK_DOWN)?;
-    assert_eq!(list.selection(), [4], "そこから次の選べる行へ");
+    assert_eq_soon!(list.selection(), [4], "そこから次の選べる行へ");
 
     // Shift も止まらない。範囲に選べない行は入らない。
     click_list_row_expecting(hwnd, list, 2, &[], &[2], "Shift の前の選択")?;
     press_nav_key(&[VK_SHIFT], VK_DOWN)?;
-    assert_eq!(list.selection(), [2, 4], "Shift + ↓");
-    assert_eq!(focused_list_row(list), Some(4), "Shift + ↓ のフォーカス");
+    assert_eq_soon!(list.selection(), [2, 4], "Shift + ↓");
+    assert_eq_soon!(focused_list_row(list), Some(4), "Shift + ↓ のフォーカス");
 
     // 窓より長く続く選べない行も越える。
-    list.scroll_to_row(19);
-    pump_until(Duration::from_millis(500), || false);
+    scroll_to_row_and_settle(list, 19);
     click_list_row_expecting(hwnd, list, 19, &[], &[19], "長い選べない行の手前")?;
     press_nav_key(&[], VK_DOWN)?;
-    assert_eq!(list.selection(), [81], "窓より先の選べる行へ");
-    assert_eq!(focused_list_row(list), Some(81), "移った行にフォーカス");
+    assert_eq_soon!(list.selection(), [81], "窓より先の選べる行へ");
+    assert_eq_soon!(focused_list_row(list), Some(81), "移った行にフォーカス");
     press_nav_key(&[], VK_UP)?;
-    assert_eq!(list.selection(), [19], "手前へも越える");
+    assert_eq_soon!(list.selection(), [19], "手前へも越える");
     press_nav_key(&[], VK_NEXT)?;
     assert!(
         is_selectable_in_scenario(list.selection()[0]),
@@ -15209,8 +15428,9 @@ fn keys_over_unselectable_rows_scenario(
 
     // 端の行が選べないときは、その手前で止まる。
     press_nav_key(&[], VK_END)?;
-    assert_eq!(list.selection(), [ROWS - 2], "End は選べる最後の行へ");
+    assert_eq_soon!(list.selection(), [ROWS - 2], "End は選べる最後の行へ");
     press_nav_key(&[], VK_DOWN)?;
+    wait_for_late_effects();
     assert_eq!(
         list.selection(),
         [ROWS - 2],
@@ -15274,9 +15494,8 @@ fn tab_focus_scenario(ui: &Ui, list: &(impl RowsForInput + Widget)) -> Result<()
             return None;
         }
         bring_to_front(&window)?;
-        pump_until(Duration::from_millis(500), || false);
-        list.scroll_to_row(500);
-        pump_until(Duration::from_millis(500), || false);
+        settle(Duration::from_millis(500));
+        scroll_to_row_and_settle(list, 500);
         let before = scroll.VerticalOffset().expect("位置");
         let height = list.row_height();
         let on_screen = |index: usize| {
@@ -15306,12 +15525,13 @@ fn tab_focus_scenario(ui: &Ui, list: &(impl RowsForInput + Widget)) -> Result<()
         assert!((after_tab - before).abs() < 1.0, "Tab で表示が動かないこと");
 
         press_nav_key(&[], VK_DOWN)?;
+        wait_for_late_effects();
         let after_key = scroll.VerticalOffset().expect("位置");
         assert!(
             (after_key - before).abs() <= height + 1.0,
             "次のキーで表示が飛ばないこと: {before} → {after_key}"
         );
-        assert_eq!(list.selection(), [focused + 1], "その行から続くこと");
+        assert_eq_soon!(list.selection(), [focused + 1], "その行から続くこと");
         Some(())
     }));
     // SAFETY: 引数は値だけ。
