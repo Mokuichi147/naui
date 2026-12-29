@@ -1,6 +1,6 @@
 # Roadmap
 
-This lists features commonly expected of a GUI toolkit that naui (as of v0.20.1)
+This lists features commonly expected of a GUI toolkit that naui (as of v0.22.0)
 does not have yet, with priorities.
 
 The native counterparts written for each item are estimates. When work starts,
@@ -72,7 +72,7 @@ one or two panes.
 
 ### Order
 
-What remains is the display shape (v0.24.0), now that there is a mobile
+What remains is the display shape (v0.25.0), now that there is a mobile
 target. `Stack::set_breakpoint`, `AdaptivePanes`, `Sidebar` collapsing and `Flow`
 are released, and the narrow navigation rail turned out to need nothing beyond
 `Sidebar` collapsing (v0.19.0). The composition swap and the bottom bar were
@@ -106,8 +106,8 @@ the drawing is done by separate crates.
   | Crate | Role | Needs from naui |
   | --- | --- | --- |
   | `naui-charts` | Line, bar and scatter charts (released in v0.19.0) | Nothing new (draws on `Canvas`) |
-  | `naui-extras` | Tags and badges (v0.22.0); other widgets no platform has can follow | Nothing new (`NativeHost` and `AsWidget`) |
-  | `naui-wgpu` | Fast 2D and 3D drawing with wgpu (v0.21.0) | Nothing new (`NativeHost`) |
+  | `naui-extras` | Tags and badges (released in v0.22.0); other widgets no platform has can follow | Nothing new (`NativeHost` and `AsWidget`) |
+  | `naui-wgpu` | Fast 2D and 3D drawing with wgpu (released in v0.21.0) | Nothing new (`NativeHost`) |
   | A scene crate | 3D models, cameras, lights | Nothing beyond `naui-wgpu` |
   | Game crates | ECS, physics, audio, game loop | Nothing beyond `naui-wgpu` |
 
@@ -116,269 +116,24 @@ the drawing is done by separate crates.
 ### Order
 
 `NativeHost`, which the other crates build on, was released in v0.20.0, along
-with `AsWidget` for passing their types to containers. What remains is in this
-order:
-
-1. **`naui-wgpu`** (v0.21.0), connecting a GPU surface through `NativeHost` and
-   checking basic 2D and 3D drawing and resizing. Done for v0.21.0.
-2. **The extension widget crate, `naui-extras`** (v0.22.0), building its widgets
-   from native pieces through `NativeHost`. Done for v0.22.0 with tags and badges.
-
-`naui-charts`, released in v0.19.0, draws on `Canvas`, so it does not wait for
-these; its tooltips and zooming (v0.21.0) are built on what `Canvas` already has,
-and take up cursor shapes on `Canvas` once those are in.
-
-## v0.21.0
-
-Items that build on `NativeHost`, cursor shapes for `Canvas` and the chart
-interactions that use them, and the items that depend on how an app is
-distributed.
-
-- [x] *(drawing)* **`naui-wgpu`.** A separate crate that connects a wgpu surface
-      through `NativeHost` on all four platforms, and checks basic 2D and 3D
-      drawing, resizing and scale-factor changes. `NativeHost` (v0.20.0) takes
-      any view as it is and reports the size with the display scale, so the
-      surface is the crate's own choice: a `CAMetalLayer`-backed `NSView`, a
-      `SwapChainPanel` passed as a `UIElement`, a `<canvas>`, and on Linux,
-      where GTK 4 has no native child windows, a `GtkGLArea` with wgpu's GL
-      backend or a `GtkPicture` of frames rendered offscreen
-      (`GdkDmabufTexture` from GTK 4.14). Which of the two Linux ways it takes
-      is decided first. *Done: on Linux it renders offscreen and shows the
-      frames as GTK textures, copied back from the GPU for now (the README of
-      `naui-wgpu` gives the reasons and what a zero-copy DMA-BUF path needs).*
-- [x] **WebView, a code editor, Markdown rendering.** Markdown can use `RichText`
-      (added in v0.16.0) for inline parts and `Stack` for blocks, so it fits a
-      separate crate. A WebView builds on `NativeHost` (`WKWebView`, WebKitGTK,
-      WebView2, `<iframe>`), and a code editor is a separate crate too. None of
-      them needs the core.
-      Markdown is done as `crates/naui-markdown`: CommonMark with GitHub's
-      tables, task lists and strikethrough (read by pulldown-cmark), each
-      paragraph a `Label` with `RichText`, headings in `TextStyle`s, code blocks
-      in a `Group`, quotes beside a `Separator`, tables in a `Grid` and task
-      items with a disabled `Checkbox`. New text builds again only the blocks
-      that changed, so it follows an editor. Italic, inline code and
-      strikethrough show as plain text and code blocks are not monospaced until
-      `TextRun` has those looks.
-      The WebView is done as `crates/naui-webview`, on `NativeHost`:
-      `WKWebView`, WebKitGTK 6.0, WinUI's `WebView2` (projected by hand in the
-      crate, since naui-winui3 does not have it) and an `<iframe>`. What all
-      four share is what an `<iframe>` allows: loading a URL or HTML, reloading,
-      being told when a page has loaded and reading its URL. Going back and
-      forward, running scripts and messages are left for later. On Windows the
-      crate's build script places WebView2's `Microsoft.Web.WebView2.Core.dll`
-      next to the exe, which neither the installed nor the bundled Windows App
-      SDK runtime includes.
-      The code editor is done as `crates/naui-code-editor`, on `NativeHost`
-      and each platform's own text view, not on an editor running in the
-      WebView: GtkSourceView 5 on Linux (`sourceview5` 0.9, which pairs with
-      naui's gtk4 0.9), `NSTextView` with colors set on its text storage on
-      macOS, a `TextBox` with a `RichEditBox` laid over it on Windows and a
-      `<textarea>` on the Web, without colors. Like the WebView, its API is
-      what all four share: the text, a change handler, read-only and the language, picked by a file extension, a file
-      name or the language's name. The highlighter is syntect with the Sublime
-      Text grammars it bundles, read through fancy-regex: pure Rust, so nothing
-      in C to build, and it builds for wasm too. It keeps the parser's state at
-      the start of each line, so a change colors again only the lines it
-      reaches. Its scopes are sorted into seven kinds, painted in AppKit's
-      system colors on macOS; GtkSourceView colors with its own grammars and an
-      Adwaita style scheme. Windows was first built on `RichEditBox`, colored
-      the same way, but a rich edit records each change of format in its undo
-      history, and on a real device WinUI 3's document answered neither the
-      Text Object Model's `ITextDocument` (whose `Undo(tomSuspend)` stops the
-      recording) nor a lower `UndoLimit`: Ctrl+Z took back colors and hardly
-      any text. So the user types into a plain `TextBox` (Consolas, no
-      wrapping, Tab typed in), whose undo is the typing alone, and a
-      `RichEditBox` laid over it, taking no input, draws the text colored in
-      Visual Studio Code's palettes. The `TextBox` draws only the caret, the
-      selection and the IME's composition. The overlay's text follows each
-      change (`TextChanging`), its scroll offsets the `TextBox`'s, and its line
-      heights are held to the `TextBox`'s uniform Consolas line, which a rich
-      edit leaves for any line drawn partly in a fallback font (Japanese,
-      emoji): set exactly, alternating 245 and 246 twips. Line numbers, the tab
-      width and the other editor settings are left for later.
-- [x] **Pointer cursor shapes on `Canvas`.** A drawing that can be dragged or
-      resized cannot show it: the cursor over a `Canvas` stays the arrow.
-      `NSCursor` with cursor rects, `gtk_widget_set_cursor` and CSS `cursor`
-      take a shape per view. WinUI has only `UIElement.ProtectedCursor`, which
-      is protected, so whether naui's `Canvas` element can set it through the
-      projection is checked first, along with which shapes all four name
-      (WinUI's `InputSystemCursorShape` is the shortest list). Other widgets
-      keep the cursors their controls choose.
-      Done as `Canvas::set_cursor` with `CursorShape`. The projection reaches
-      `ProtectedCursor` through `IUIElementProtected`, which every `UIElement`
-      answers to. The shapes are the arrow, I-beam, crosshairs, pointing hand,
-      "not allowed", the open and closed hand (the four-way arrow on Windows)
-      and the four resize arrows (the diagonals need macOS 15).
-- [x] *(drawing)* **Tooltips and zooming in `naui-charts`.** Left out of the
-      first release in v0.19.0. Both are built in the crate on what `Canvas`
-      already has: pointer and wheel events with modifier keys, and drawing
-      again. Showing the value under the pointer needs the series' points to be
-      found from a position, and zooming by wheel or by dragging a range needs
-      the visible range of the axes to be set from outside the drawing. Decided
-      first: whether a tooltip is drawn on the `Canvas` or shown with a native
-      widget (`Popover` anchored at a point, if all four can), and how a drag
-      is shown, which the cursor shapes above help with.
-      Done in the crate: `Chart::hit_test` finds the point at a position, and
-      `ChartView` draws its value in a tooltip on the `Canvas`. A `Popover`
-      opens beside a widget, not at a point, and closes on a click outside, so
-      it does not fit a readout that follows the pointer. `Zoom` and
-      `Chart::draw_zoomed` show part of the axes, set from outside with
-      `ChartView::set_zoom`; after `ChartView::set_zoomable`, a drag zooms into
-      the range of `x` dragged over (with ⇧, the rectangle), shown as a
-      translucent band in the accent color while dragging, and the wheel zooms
-      only with ⌘ or Ctrl held, so a chart in a `Scroll` leaves plain scrolling
-      to it. The tooltip goes away when the pointer moves off the plot, but a
-      `Canvas` is not told when the pointer leaves it, so a quick move straight
-      off its edge can leave it shown.
-- [x] **Single instance, file associations, URL schemes.** `Settings::single_instance`
-      (on by default), `Ui::on_open` with `OpenTarget` (files as paths, other URLs
-      as they came) and `Ui::on_reopen`, through `application:openURLs:` and
-      `applicationShouldHandleReopen:` on macOS, `GApplication`'s uniqueness on
-      Linux, `AppInstance` key redirection and activations on
-      Windows, and the command line everywhere. What each distribution method
-      (`cargo run`, `.app`, a `.desktop` file, Flatpak, a plain exe, MSIX) provides
-      is in [Single instance, opening files and URLs](distribution/opening-files-and-urls.md);
-      the Web has none of it. Recent documents and the Dock menu and jump list,
-      looked at with it, are left for [v0.23.0](#v0230).
-- [x] **Desktop notifications.** macOS needs a bundle, Linux a `.desktop` file, and
-      Windows registration, so the conditions for each distribution method need to
-      be documented.
-
-## v0.22.0
-
-Printing and dragging between widgets, the heaviest of the features, with
-building only the `Tree` rows on screen before the dragging, what windows tell
-and take about activation and focus, and the extension crate for widgets no
-platform has.
-
-- [x] **Pages that go back to the one under them (`PageStack`).** A settings
-      page over a document, an item's detail over a list. iOS pushes each page
-      on the `UINavigationController` the content is in, Linux uses an
-      `AdwNavigationView` and Windows a `Frame`; macOS and the Web, with no
-      such control, put the page in the root's place under a back button, as
-      System Settings does.
-- [x] **One app icon for every platform (`Settings::icon`).** From one PNG, for the
-      running app: `applicationIconImage` on macOS, `WM_SETICON` on Windows,
-      `gdk_toplevel_set_icon_list` on Linux and `<link rel="icon">` on the Web.
-      iOS takes the icon only from the bundle. What the packages need is in
-      [The app icon](distribution/app-icon.md).
-- [x] **Building only the `Tree` rows on screen.** `Tree` built every item
-      when it was passed, including the widgets of every `TreeRow` and items
-      inside collapsed branches, while `List` and `Table` build only the rows
-      on screen (`List::set_row_builder`); it was left out of `TreeRow` in
-      v0.20.0.
-      Done with `Tree::set_row_builder` and `Tree::refresh`. The shape of the
-      tree (`&[TreeItem]`) is still passed whole, and only the rows' content is
-      built per visible row, as in `List`. Building a branch's children when it
-      is first expanded was not enough by itself, since the roots are always
-      visible and one open branch can hold every item; and `len`, `expand_all`
-      and selecting or scrolling to a path need the shape without asking the
-      app. So paths and the selection work the same for items not built yet.
-      `set_items` and `set_rows` go through the same code. naui-core lists the
-      visible items (`VisibleItems`); the Web and Linux then use the same window
-      as `List`, and `NSOutlineView`, `UITableView` and WinUI's `TreeView` ask
-      for rows by themselves. Linux stays on `GtkListBox` rather than moving to
-      `GtkListView` with `GtkTreeListModel`, which would change the widget apps
-      reach natively and redo the rules for rows that cannot be selected and for
-      selections hidden in a collapsed branch.
-- [x] **Dragging between widgets and out of the app.** The items of a `Tree`
-      are rearranged by dragging (`Tree::set_reorderable`), and the rows of a
-      `List` or `Tree` go to another `List` or `Tree`, onto any widget
-      (`on_drop`), and out to other apps as files or text (text only on the
-      Web). A drag carries what the app attaches to it (`List::set_row_drag`,
-      `Tree::set_item_drag`): a value of the app's own type, told apart by that
-      type, beside the text and files other apps get. naui moves items only
-      inside one widget; between widgets it tells the app where the data was
-      dropped.
-- [x] **Printing.** All five have a print pipeline (`NSPrintOperation`,
-      `UIPrintInteractionController`, `GtkPrintOperation`, Windows'
-      `PrintManager` through window interop, and CSS for `window.print()`).
-      None can print a naui widget tree directly, so an app would print what
-      `Canvas` draws or a separate document; which of the two naui offers is
-      decided first.
-      Done as `Window::print` with a `PrintJob`, whose closure draws the pages
-      with the `Painter` a `Canvas` uses. A separate document was not chosen:
-      the kinds the toolkits print (attributed text, HTML, XAML) share no
-      form, so naui would have to define and lay out one of its own, while
-      every backend already replays a `Painter`'s commands, and they reach
-      the printer as lines and text. The closure runs again when the user
-      picks another paper; the printer, copies and page ranges stay in the
-      system's dialog.
-- [x] **Telling when a window becomes active or inactive.** For pausing work
-      while the app is in the background and refreshing on return. It joins
-      `on_state_change`, which tells minimizing but not being covered or
-      switched away from.
-      Done as `Window::on_active_change` and `Window::is_active`, with
-      `Window::simulate_active` for tests. The app's own dialogs, sheets,
-      popovers and menus leave the window active everywhere, so macOS follows
-      the main window (`windowDidBecomeMain:`) rather than the key window,
-      which a sheet takes. Windows uses `WM_ACTIVATE` through a subclass, since
-      the projection does not include `Window.Activated`; Linux uses
-      `is-active`, iOS the scene's state and which window is on top, and the Web
-      `focus`, `blur` and `visibilitychange` with `document.hasFocus()`, which
-      stays true inside an `<iframe>`. File dialogs are windows of their own on
-      the desktops and make the window inactive.
-- [x] **Moving focus to the next widget, and the Tab order.** `request_focus`
-      names one widget; nothing moves focus forward or back from where it is,
-      and the Tab order is the order the widgets were added in. AppKit has
-      `selectNextKeyView:` and `nextKeyView`, WinUI `FocusManager.TryMoveFocus`
-      and `TabIndex`, GTK `child_focus`, and the Web `tabindex`. GTK 4 dropped
-      the focus chain and the Web has no call that moves focus to the next
-      element, so what all four can do is checked first: moving may be offered
-      without setting the order, or the item moves to
-      [Not planned](#not-planned) with "add the widgets in Tab order".
-      Done as `Window::focus_next` and `Window::focus_previous`, without a way to set
-      the order, which moved to [Not planned](#not-planned). They call what Tab does
-      on macOS (`selectKeyViewFollowingView:` from the field being edited, since
-      `selectNextKeyView:` starts over from a field editor), Windows
-      (`TryMoveFocus`, which in a desktop app needs `XamlRoot.Content` as its search
-      root) and Linux (`gtk_widget_child_focus` on the window). The Web and iOS have
-      no such call, so naui goes through what can take the focus, in the order
-      of each container's children. On macOS, Tab did not reach widgets added after their window
-      was shown; its windows, sheets and popovers now keep their key view loop up to
-      date.
-- [x] *(drawing)* **An extension crate for widgets no platform has.** Tags,
-      badges, avatars and the like are common in current UIs but are not
-      controls of any of the four toolkits, so naui itself does not carry
-      them. A separate crate offers them on top of naui. It builds each from
-      the platform's own pieces through `NativeHost` (v0.20.0): an element
-      styled with CSS on the Web, a label with a CSS class on GTK, a `Border`
-      around a `TextBlock` with theme resources on WinUI, a layer-backed view
-      on AppKit. The text is then a real text element, so the platform's
-      font, light and dark, and assistive technology come with it, which a
-      `Canvas` drawing would have to be given by hand; `Canvas` is the
-      fallback where a platform has no piece to build from. The colors and
-      corner radii naui does not set per widget are set here with each
-      platform's API. Its widgets implement `AsWidget` (v0.20.0), so they are
-      passed to containers as naui's own are. Decided first: which widgets
-      come first (tags and badges are the candidates), and how the crate
-      depends on the native crates: on Windows it needs naui's own WinUI
-      projection (`naui-winui3`), so its versions move with naui's.
-      Done as `naui-extras`, with `Tag` (text on a tint) and `Badge` (a count or a
-      dot on a solid color) in five tones. These two came first because no platform
-      offers them for use anywhere in a window except WinUI's `InfoBadge`, which
-      shows only a number or an icon and is not in naui's projection; an avatar does
-      have a control on two (`AdwAvatar`, `PersonPicture`), so it is looked at on
-      its own. The crate depends on `naui` and, per platform, on the same native
-      crates as naui's backend, as `naui-wgpu` does; on Windows that is
-      `naui-winui3`, so it is released with naui at the same version. The colored
-      part sits inside a transparent one that takes the room, since the host
-      stretches what it holds. `Canvas` was not needed on any platform. Tags that
-      are clicked or removed, and badges on the corner of another widget (naui has
-      no container that overlays), are left out.
+with `AsWidget` for passing their types to containers. `naui-charts` (v0.19.0),
+`naui-wgpu` (v0.21.0) and `naui-extras` (v0.22.0) are released. What remains is
+telling a `Canvas` that the pointer left it, which the tooltips of `naui-charts`
+need, and more widgets in `naui-extras`, both in v0.24.0.
 
 ## v0.23.0
 
 Small pieces of OS integration. Several are missing on one or two platforms, so
-each says what is checked before it is built.
+each says what is checked before it is built. They were first looked at before
+naui had an iOS backend, so what iOS offers is checked again with each.
 
 - [ ] **Keeping the system awake** while a task runs (playback, a long export).
       `NSProcessInfo`'s `beginActivityWithOptions:`, `gtk_application_inhibit`,
-      Win32's `SetThreadExecutionState` (WinUI has none of its own), and the
-      Web's Screen Wake Lock, which holds only while the page is visible and
-      keeps the screen on rather than the system. Whether one request with a
-      reason covers both "keep the display on" and "do not sleep" is decided
-      first.
+      Win32's `SetThreadExecutionState` (WinUI has none of its own), iOS's
+      `idleTimerDisabled`, and the Web's Screen Wake Lock, which holds only
+      while the page is visible. The last two keep the screen on rather than
+      the system. Whether one request with a reason covers both "keep the
+      display on" and "do not sleep" is decided first.
 - [ ] **Showing a file in the file manager, and opening one with its default
       app.** `Ui::open_url` is documented for `https:` and `mailto:`; whether
       a `file:` URL already opens through it on every platform is checked
@@ -386,58 +141,100 @@ each says what is checked before it is built.
       (`activateFileViewerSelectingURLs:`, `openURL:`), `GtkFileLauncher`
       (`open_containing_folder`, GTK 4.10) and Windows's
       `SHOpenFolderAndSelectItems` and `Launcher` exist. The Web has neither
-      (a page cannot reach the file manager), so it would return an error
-      there and be listed in [Known limitations](known-limitations.md).
+      (a page cannot reach the file manager), and iOS has no call that shows
+      a file in the Files app, so they would return an error there and be
+      listed in [Known limitations](known-limitations.md).
 - [ ] **Reading the "reduce motion" setting.** naui animates nothing itself,
       but an app that animates a `Canvas` with a `Timer` should stop when the
       user asks for less motion. `NSWorkspace`'s
       `accessibilityDisplayShouldReduceMotion`, GTK's `gtk-enable-animations`,
-      Windows's `UISettings.AnimationsEnabled` and the `prefers-reduced-motion`
-      media query. Whether it is read once or also told when it changes, and
+      Windows's `UISettings.AnimationsEnabled`, `UIAccessibility`'s
+      `isReduceMotionEnabled` on iOS and the `prefers-reduced-motion` media
+      query. Whether it is read once or also told when it changes, and
       whether it sits with the appearance from v0.19.0, is decided first.
 - [ ] **Asking for the user's attention** when a background window finishes
       something. `NSApplication`'s `requestUserAttention:` (the Dock icon
       bounces) and Win32's `FlashWindowEx` exist. GTK 4 dropped the urgency
-      hint and the Web has nothing but the tab's title, so whether desktop
-      notifications (v0.21.0) cover the need is checked first; if they do,
-      this moves to [Not planned](#not-planned).
+      hint, iOS has only notifications and the Web nothing but the tab's title,
+      so whether desktop notifications (v0.21.0) cover the need is checked
+      first; if they do, this moves to [Not planned](#not-planned).
 - [ ] **Telling when the system sleeps and wakes, and its power state** (for
       dropping connections before sleep and refreshing after, or doing less
       work on battery). `NSWorkspace`'s `willSleep` and `didWake`
       notifications and `NSProcessInfo`'s low power mode and thermal state,
-      and Windows's `PowerManager` and suspend and resume notifications. Linux
-      has it only over DBus (logind's `PrepareForSleep`, UPower), not in GTK,
-      and the Web tells only page visibility. Which of the three (sleep and
-      wake, low power, thermal state) enough platforms share is checked
-      first.
+      and Windows's `PowerManager` and suspend and resume notifications. iOS
+      has the same low power mode and thermal state, but does not tell an app
+      that the device sleeps. Linux has it only over DBus (logind's
+      `PrepareForSleep`, UPower), not in GTK, and the Web tells only page
+      visibility. Which of the three (sleep and wake, low power, thermal
+      state) enough platforms share is checked first.
 - [ ] **Recent documents.** Looked at with opening files in v0.21.0, and hung on
       the same registration: `NSDocumentController`'s
       `noteNewRecentDocumentURL:` (listed in the Dock menu and an Open Recent
       menu for the types a `.app` declares), `GtkRecentManager`, and
       `SHAddToRecentDocs` on Windows (in the jump list only for file types
-      registered to the app). The Web has none. Decided first: whether
+      registered to the app). iOS and the Web have none. Decided first: whether
       `MenuBar` carries an Open Recent menu the platform fills, which macOS
       does by itself and the others would have to build.
 - [ ] **The Dock menu and the taskbar's jump list.** macOS builds the Dock menu
       while the app runs (`applicationDockMenu:`), Windows's `JumpList` needs a
       package identity (an unpackaged app uses `ICustomDestinationList`), and
       Linux has only the static `Actions=` of a `.desktop` file, which GTK cannot
-      change. Whether naui offers a fixed list of actions declared in the
-      package, the one form all three share, is decided first; if it is not
+      change. iOS has the Home Screen quick actions
+      (`UIApplicationShortcutItem`), fixed in `Info.plist` or set while the app
+      runs. Whether naui offers a fixed list of actions declared in the
+      package, the one form they all share, is decided first; if it is not
       worth it, this moves to [Not planned](#not-planned).
 
 ## v0.24.0
 
-Backends beyond the desktop and the Web.
+What was left out of the crates released in v0.21.0 and v0.22.0, starting with
+the two items they need from naui itself.
 
-- [x] **iOS and iPadOS.** `naui-ios`, on UIKit, with every widget. CI runs its
-      tests in the iOS Simulator. It has been tried on an iPhone 13 Pro.
+- [ ] **Italic, monospaced and struck-through text in `TextRun`.** A run has only
+      bold, a color role and a link, so `naui-markdown` shows emphasis, inline
+      code and strikethrough as plain text, and its code blocks are not
+      monospaced. Attributed strings on macOS and iOS, Pango attributes, WinUI's
+      `Run` (`FontStyle`, `FontFamily`, `TextDecorations`) and `<em>`, `<code>`
+      and `<s>` on the Web have all three. Decided first: which monospaced font
+      each platform gets where the system does not name one, and what italic does
+      in fonts without it (the Japanese system fonts).
+- [ ] *(drawing)* **Telling a `Canvas` that the pointer left it.** `PointerPhase`
+      has only pressing, moving, releasing and the wheel, so a quick move
+      straight off the edge can leave a tooltip of `naui-charts` shown.
+      `mouseExited:`, `GtkEventControllerMotion`'s `leave`, `PointerExited`,
+      `UIHoverGestureRecognizer` and `pointerleave` exist. Decided first: whether
+      it is a new `PointerPhase` (which is `#[non_exhaustive]`, so adding one
+      breaks nothing) or a callback of its own, and what is told when the pointer
+      leaves during a drag.
+- [ ] **Going back and forward, scripts and messages in `naui-webview`.** It
+      offers only what an `<iframe>` allows. `WKWebView`, WebKitGTK and WebView2
+      have all three, while an `<iframe>` runs no scripts from outside for a page
+      of another origin and exchanges messages only with a page that listens for
+      them. Decided first: which of them return an error on the Web.
+- [ ] **Line numbers and the tab width in `naui-code-editor`.** GtkSourceView has
+      both. `NSTextView` takes the tab width from its paragraph style and needs a
+      ruler view for the numbers, and `UITextView`, WinUI's `TextBox` and the
+      Web's `<textarea>` have no line numbers of their own. Decided first:
+      whether numbers beside the text can follow its lines and scrolling on
+      those, or only the tab width is offered.
+- [ ] *(drawing)* **More in `naui-extras`:** tags that are clicked or removed, and
+      an avatar. An avatar has a control on two platforms (`AdwAvatar`,
+      `PersonPicture`) and would be built from pieces on the others. Badges on
+      the corner of another widget need a container that overlays, which naui
+      does not have, so whether they are worth one is decided first.
+
+## v0.25.0
+
+Backends beyond the desktop, the Web and iOS.
+
 - [ ] **Android, or an embedded device.** Each would need a new backend, and a way
       to check it in CI is decided first.
 - [ ] *(adaptive)* **Display shape: safe areas, folds and hinges**, through
-      the common API. Only the Web exposes it today, through the Viewport
-      Segments API, available only in Chrome and Edge from version 138, marked
-      experimental by MDN, and not checkable in CI.
+      the common API. The iOS backend keeps the content inside the safe area
+      without telling the app. Folds and hinges are exposed on the Web through
+      the Viewport Segments API, available only in Chrome and Edge from version
+      138, marked experimental by MDN, and not checkable in CI.
 
 ## v1.0.0
 
@@ -504,7 +301,7 @@ Things that do not fit naui's approach.
 - **Widgets no platform has, in naui itself** (tags, badges, avatars, skeleton
   placeholders, ratings). naui composes a widget only where most platforms
   have the control and one lacks it (as `Toast` on the Web). The others are
-  left to `naui-extras`, which has tags and badges (see v0.22.0).
+  left to `naui-extras`, which has tags and badges.
 - **Window chrome that only some platforms have:** always on top, transparent
   or blurred backgrounds, custom title bars, native window tabs, the
   document-edited mark. Each exists on one or two platforms, and an app that
