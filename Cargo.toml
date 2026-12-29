@@ -64,6 +64,19 @@ naui-code-editor = { path = "crates/naui-code-editor", version = "0.22.0" }
 naui-wgpu = { path = "crates/naui-wgpu", version = "0.22.0" }
 naui-extras = { path = "crates/naui-extras", version = "0.22.0" }
 
+# `target` の容量を抑える。バックトレースのファイル名と行番号は残り、デバッガで変数の
+# 中身は見えなくなる。見たいときは `CARGO_PROFILE_DEV_DEBUG=full` を付けてビルドする。
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# 生成した 45 万行の投影で、差分ビルドの控えだけで 1 組 300 MB 近くになる。
+# 作り直すのは WinUI の型を足すときだけなので、控えを持たない。
+[profile.dev.package.naui-winui3]
+incremental = false
+
 [profile.release]
 opt-level = 3
 lto = "thin"

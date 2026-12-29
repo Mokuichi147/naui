@@ -23,16 +23,16 @@ wgpu = "30"
 # macOS: CAMetalLayer を裏打ちの層に持つ NSView。naui-macos と同じ objc2 の系列に揃える。
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
-objc2-app-kit = { version = "0.3", features = ["NSResponder", "NSView", "objc2-quartz-core"] }
-objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "objc2-quartz-core"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer"] }
 
 # iOS: CAMetalLayer を自分の層に持つ UIView。naui-ios と同じ objc2 の系列に揃える。
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSObject"] }
-objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer", "objc2-core-foundation"] }
-objc2-ui-kit = { version = "0.3", features = ["UIApplication", "UIResponder", "UIView", "objc2-quartz-core"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "objc2-core-foundation"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder", "UIView", "objc2-quartz-core"] }
 
 # Linux: 画面の外で描いた絵を GTK のテクスチャにして見せる (README の「Linux」)。
 # naui-gtk と同じ gtk4 の系列に揃える。
@@ -71,10 +71,10 @@ harness = false
 
 # macOS ではテストの間 AppKit のイベントを配る (tests/ui.rs の macos)。
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSResponder", "NSWindow"] }
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSDate", "NSObjCRuntime", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDate", "NSObjCRuntime", "NSString"] }
 # 面の大きさを CAMetalLayer の drawableSize と contentsScale で確かめる。
-objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer", "objc2-core-foundation"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "objc2-core-foundation"] }
 
 # Linux では GTK が見せているテクスチャを読み出して画素を確かめる。
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dev-dependencies]

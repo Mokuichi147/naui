@@ -21,7 +21,11 @@ block2 = "0.6"
 # 別スレッドから UI スレッドへ仕事を投げるため (メインキュー)。
 # objc2-av-foundation の feature 経由で既に依存グラフへ入っているものと同じ版に解決される。
 dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
-objc2-foundation = { version = "0.3", features = [
+# objc2 系は既定の feature だと全クラスをコンパイルする (AppKit は 305、UIKit は 452)。naui を
+# 使うアプリのビルド時間と容量に直に響くので、使う分だけを挙げる。足りなければ
+# 「method not found」になり、注記の `#[cfg(feature = ...)]` が要る feature を示す。
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
     # 描画面の変換 (`Painter::rotate` など)。
     "NSAffineTransform",
     "NSArray",
@@ -33,6 +37,7 @@ objc2-foundation = { version = "0.3", features = [
     "NSDictionary",
     "NSError",
     "NSIndexSet",
+    "NSPathUtilities",
     "NSString",
     "NSKeyValueObserving",
     "NSLocale",
@@ -44,8 +49,11 @@ objc2-foundation = { version = "0.3", features = [
     "NSURL",
     "NSUserDefaults",
     "NSValue",
+    "objc2-core-foundation",
+    "block2",
 ] }
-objc2-app-kit = { version = "0.3", features = [
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
     "NSAccessibilityProtocols",
     "NSActionCell",
     "NSAffineTransform",
@@ -84,8 +92,10 @@ objc2-app-kit = { version = "0.3", features = [
     "NSImage",
     "NSImageRep",
     "NSImageView",
+    "NSNib",
     "NSOpenPanel",
     "NSOutlineView",
+    "NSParagraphStyle",
     "NSPasteboard",
     "NSPasteboardItem",
     "NSPanel",
@@ -94,6 +104,7 @@ objc2-app-kit = { version = "0.3", features = [
     "NSLayoutGuide",
     "NSMenu",
     "NSMenuItem",
+    "NSPathCell",
     "NSPathControl",
     "NSPathControlItem",
     "NSPopover",
@@ -105,6 +116,8 @@ objc2-app-kit = { version = "0.3", features = [
     "NSPrinter",
     "NSProgressIndicator",
     "NSResponder",
+    "NSRunningApplication",
+    "NSScreen",
     "NSScrollView",
     "NSSavePanel",
     "NSSearchField",
@@ -130,12 +143,14 @@ objc2-app-kit = { version = "0.3", features = [
     "NSTextField",
     "NSText",
     "NSTextContainer",
+    "NSTextInputClient",
     "NSTextView",
     "NSTintProminence",
     "NSToolbar",
     "NSToolbarItem",
     "NSTrackingArea",
     "NSUserInterfaceItemIdentification",
+    "NSUserInterfaceLayout",
     "NSView",
     "NSViewController",
     "NSVisualEffectView",
@@ -143,6 +158,9 @@ objc2-app-kit = { version = "0.3", features = [
     "NSWorkspace",
     # トーストの角を丸めるため、NSView から CALayer をたどれるようにする。
     "objc2-quartz-core",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "block2",
 ] }
 
 # トーストの角丸 (CALayer)。
@@ -194,7 +212,8 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 
 [dev-dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = [
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
     "NSAlert",
     "NSBitmapImageRep",
     "NSColor",
@@ -228,6 +247,7 @@ objc2-app-kit = { version = "0.3", features = [
     "NSSecureTextField",
     "NSStepper",
     "NSSwitch",
+    "NSTableRowView",
     "NSText",
     "NSTextField",
     "NSTextInputClient",
@@ -245,10 +265,12 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = [
     "CGEvent",
     "CGEventTypes",
 ] }
-objc2-foundation = { version = "0.3", features = [
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
     "NSAttributedString",
     "NSDate",
     "NSDictionary",
+    "NSProcessInfo",
     "NSString",
     "NSUserDefaults",
     "NSArray",
