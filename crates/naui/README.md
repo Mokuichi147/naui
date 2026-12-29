@@ -63,7 +63,7 @@ Enable the `self-contained` feature to ship the runtime alongside your exe.
 
 ```toml
 [dependencies]
-naui = { version = "0.21", features = ["self-contained"] }
+naui = { version = "0.22", features = ["self-contained"] }
 ```
 
 The [guide](https://docs.rs/naui/latest/naui/guide/) (in Japanese) continues

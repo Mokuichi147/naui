@@ -77,8 +77,8 @@ resolver = "2"
 members = ["app", "core", "screens/*", "services/*"]
 
 [workspace.dependencies]
-naui = "0.21"
-naui-app = "0.21"
+naui = "0.22"
+naui-app = "0.22"
 notes-core = { path = "core" }
 ```
 
@@ -97,7 +97,7 @@ naui included:
 
 ```sh
 $ cargo tree -p notes-core
-notes-core v0.21.0 (examples/notes/core)
+notes-core v0.22.0 (examples/notes/core)
 ```
 
 This is what makes it the core:
